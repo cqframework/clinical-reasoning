@@ -1,5 +1,6 @@
 package org.opencds.cqf.fhir.cr.hapi.dstu3.measure;
 
+import static org.opencds.cqf.fhir.cr.hapi.common.CrExceptionTranslator.execute;
 import static org.opencds.cqf.fhir.utility.EndpointHelper.getEndpoint;
 
 import ca.uhn.fhir.context.FhirVersionEnum;
@@ -74,7 +75,7 @@ public class MeasureOperationsProvider {
             throws InternalErrorException, FHIRException {
         var terminologyEndpointParam = (Endpoint) getEndpoint(fhirVersion, terminologyEndpoint);
         var environment = new MeasureEnvironment(null, terminologyEndpointParam, null, additionalData);
-        return dstu3MeasureProcessorFactory
+        return execute(() -> dstu3MeasureProcessorFactory
                 .create(requestDetails, environment)
                 .evaluateMeasure(
                         id,
@@ -85,6 +86,6 @@ public class MeasureOperationsProvider {
                         practitioner,
                         lastReceivedOn,
                         productLine,
-                        parameters);
+                        parameters));
     }
 }

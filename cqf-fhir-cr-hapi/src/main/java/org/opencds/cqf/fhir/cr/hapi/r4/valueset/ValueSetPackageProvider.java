@@ -1,6 +1,7 @@
 package org.opencds.cqf.fhir.cr.hapi.r4.valueset;
 
 import static org.opencds.cqf.fhir.cr.hapi.common.CanonicalHelper.getCanonicalType;
+import static org.opencds.cqf.fhir.cr.hapi.common.CrExceptionTranslator.execute;
 import static org.opencds.cqf.fhir.cr.hapi.common.IdHelper.getIdType;
 import static org.opencds.cqf.fhir.utility.EndpointHelper.getEndpoint;
 import static org.opencds.cqf.fhir.utility.PackageHelper.packageParameters;
@@ -63,14 +64,14 @@ public class ValueSetPackageProvider {
             RequestDetails requestDetails) {
         asyncHelper.executeOrRespondAsync(
                 requestDetails,
-                rd -> valueSetProcessorFactory
+                rd -> execute(() -> valueSetProcessorFactory
                         .create(rd)
                         .packageValueSet(
                                 Eithers.forMiddle3(id),
                                 packageParameters(
                                         fhirVersion,
                                         getEndpoint(fhirVersion, terminologyEndpoint),
-                                        usePut == null ? Boolean.FALSE : usePut.booleanValue())));
+                                        usePut == null ? Boolean.FALSE : usePut.booleanValue()))));
     }
 
     /**
@@ -104,7 +105,7 @@ public class ValueSetPackageProvider {
             RequestDetails requestDetails) {
         asyncHelper.executeOrRespondAsync(
                 requestDetails,
-                rd -> valueSetProcessorFactory
+                rd -> execute(() -> valueSetProcessorFactory
                         .create(rd)
                         .packageValueSet(
                                 Eithers.for3(
@@ -114,6 +115,6 @@ public class ValueSetPackageProvider {
                                 packageParameters(
                                         fhirVersion,
                                         getEndpoint(fhirVersion, terminologyEndpoint),
-                                        usePut == null ? Boolean.FALSE : usePut.booleanValue())));
+                                        usePut == null ? Boolean.FALSE : usePut.booleanValue()))));
     }
 }

@@ -1,5 +1,6 @@
 package org.opencds.cqf.fhir.cr.hapi.r4.implementationguide;
 
+import static org.opencds.cqf.fhir.cr.hapi.common.CrExceptionTranslator.execute;
 import static org.opencds.cqf.fhir.cr.hapi.common.IdHelper.getIdType;
 import static org.opencds.cqf.fhir.cr.hapi.common.ParameterHelper.getStringValue;
 import static org.opencds.cqf.fhir.utility.Constants.CRMI_OPERATION_RELEASE;
@@ -136,9 +137,9 @@ public class ImplementationGuideReleaseProvider {
                 getStringValue(releaseLabel));
         asyncHelper.executeOrRespondAsync(
                 requestDetails,
-                rd -> implementationGuideProcessorFactory
+                rd -> execute(() -> implementationGuideProcessorFactory
                         .create(rd)
-                        .releaseImplementationGuide(Eithers.forMiddle3(id), params));
+                        .releaseImplementationGuide(Eithers.forMiddle3(id), params)));
     }
 
     private static Parameters getReleaseParameters(

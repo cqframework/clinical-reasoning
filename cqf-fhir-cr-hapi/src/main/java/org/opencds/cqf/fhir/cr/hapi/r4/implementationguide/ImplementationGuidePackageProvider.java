@@ -1,6 +1,7 @@
 package org.opencds.cqf.fhir.cr.hapi.r4.implementationguide;
 
 import static org.opencds.cqf.fhir.cr.hapi.common.CanonicalHelper.getCanonicalType;
+import static org.opencds.cqf.fhir.cr.hapi.common.CrExceptionTranslator.execute;
 import static org.opencds.cqf.fhir.cr.hapi.common.IdHelper.getIdType;
 import static org.opencds.cqf.fhir.utility.EndpointHelper.getEndpoint;
 import static org.opencds.cqf.fhir.utility.PackageHelper.packageParameters;
@@ -69,14 +70,14 @@ public class ImplementationGuidePackageProvider {
             throws InternalErrorException, FHIRException {
         asyncHelper.executeOrRespondAsync(
                 requestDetails,
-                rd -> implementationGuideProcessorFactory
+                rd -> execute(() -> implementationGuideProcessorFactory
                         .create(rd)
                         .packageImplementationGuide(
                                 Eithers.forMiddle3(id),
                                 packageParameters(
                                         fhirVersion,
                                         getEndpoint(fhirVersion, terminologyEndpoint),
-                                        usePut == null ? Boolean.FALSE : usePut.booleanValue())));
+                                        usePut == null ? Boolean.FALSE : usePut.booleanValue()))));
     }
 
     /**
@@ -111,7 +112,7 @@ public class ImplementationGuidePackageProvider {
             throws InternalErrorException, FHIRException {
         asyncHelper.executeOrRespondAsync(
                 requestDetails,
-                rd -> implementationGuideProcessorFactory
+                rd -> execute(() -> implementationGuideProcessorFactory
                         .create(rd)
                         .packageImplementationGuide(
                                 Eithers.for3(
@@ -121,6 +122,6 @@ public class ImplementationGuidePackageProvider {
                                 packageParameters(
                                         fhirVersion,
                                         getEndpoint(fhirVersion, terminologyEndpoint),
-                                        usePut == null ? Boolean.FALSE : usePut.booleanValue())));
+                                        usePut == null ? Boolean.FALSE : usePut.booleanValue()))));
     }
 }

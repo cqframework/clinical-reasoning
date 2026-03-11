@@ -1,6 +1,7 @@
 package org.opencds.cqf.fhir.cr.hapi.r4.plandefinition;
 
 import static org.opencds.cqf.fhir.cr.hapi.common.CanonicalHelper.getCanonicalType;
+import static org.opencds.cqf.fhir.cr.hapi.common.CrExceptionTranslator.execute;
 import static org.opencds.cqf.fhir.cr.hapi.common.IdHelper.getIdType;
 import static org.opencds.cqf.fhir.utility.EndpointHelper.getEndpoint;
 import static org.opencds.cqf.fhir.utility.PackageHelper.packageParameters;
@@ -66,14 +67,14 @@ public class PlanDefinitionPackageProvider {
             throws InternalErrorException, FHIRException {
         asyncHelper.executeOrRespondAsync(
                 requestDetails,
-                rd -> planDefinitionProcessorFactory
+                rd -> execute(() -> planDefinitionProcessorFactory
                         .create(rd)
                         .packagePlanDefinition(
                                 Eithers.forMiddle3(id),
                                 packageParameters(
                                         fhirVersion,
                                         getEndpoint(fhirVersion, terminologyEndpoint),
-                                        usePut == null ? Boolean.FALSE : usePut.booleanValue())));
+                                        usePut == null ? Boolean.FALSE : usePut.booleanValue()))));
     }
 
     /**
@@ -108,7 +109,7 @@ public class PlanDefinitionPackageProvider {
             throws InternalErrorException, FHIRException {
         asyncHelper.executeOrRespondAsync(
                 requestDetails,
-                rd -> planDefinitionProcessorFactory
+                rd -> execute(() -> planDefinitionProcessorFactory
                         .create(rd)
                         .packagePlanDefinition(
                                 Eithers.for3(
@@ -118,6 +119,6 @@ public class PlanDefinitionPackageProvider {
                                 packageParameters(
                                         fhirVersion,
                                         getEndpoint(fhirVersion, terminologyEndpoint),
-                                        usePut == null ? Boolean.FALSE : usePut.booleanValue())));
+                                        usePut == null ? Boolean.FALSE : usePut.booleanValue()))));
     }
 }

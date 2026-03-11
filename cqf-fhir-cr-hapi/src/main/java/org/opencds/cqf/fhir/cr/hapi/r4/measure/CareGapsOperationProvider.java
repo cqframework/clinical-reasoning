@@ -1,5 +1,7 @@
 package org.opencds.cqf.fhir.cr.hapi.r4.measure;
 
+import static org.opencds.cqf.fhir.cr.hapi.common.CrExceptionTranslator.execute;
+
 import ca.uhn.fhir.model.api.annotation.Description;
 import ca.uhn.fhir.rest.annotation.Operation;
 import ca.uhn.fhir.rest.annotation.OperationParam;
@@ -91,7 +93,7 @@ public class CareGapsOperationProvider {
                 ? null
                 : measureUrl.stream().map(CanonicalType::getValueAsString).toList();
         var measureRefs = MeasureReference.fromOperationParams(measureIds, measureIdentifier, measureUrls);
-        return r4CareGapsProcessorFactory
+        return execute(() -> r4CareGapsProcessorFactory
                 .create(requestDetails)
                 .getCareGapsReport(
                         stringTimePeriodHandler.getStartZonedDateTime(reriodStart, requestDetails),
@@ -101,6 +103,6 @@ public class CareGapsOperationProvider {
                         measureRefs,
                         Optional.ofNullable(nonDocument)
                                 .map(BooleanType::getValue)
-                                .orElse(false));
+                                .orElse(false)));
     }
 }

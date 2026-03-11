@@ -1,5 +1,6 @@
 package org.opencds.cqf.fhir.cr.hapi.r4.structuredefinition;
 
+import static org.opencds.cqf.fhir.cr.hapi.common.CrExceptionTranslator.execute;
 import static org.opencds.cqf.fhir.utility.EndpointHelper.getEndpoint;
 
 import ca.uhn.fhir.context.FhirVersionEnum;
@@ -51,7 +52,7 @@ public class StructureDefinitionQuestionnaireProvider {
             @OperationParam(name = "contentEndpoint") ParametersParameterComponent contentEndpoint,
             @OperationParam(name = "terminologyEndpoint") ParametersParameterComponent terminologyEndpoint,
             RequestDetails requestDetails) {
-        return (Questionnaire) questionnaireProcessorFactory
+        return execute(() -> (Questionnaire) questionnaireProcessorFactory
                 .create(requestDetails)
                 .generateQuestionnaire(
                         resource,
@@ -60,6 +61,6 @@ public class StructureDefinitionQuestionnaireProvider {
                         minimalOnly == null ? Boolean.FALSE : minimalOnly.booleanValue(),
                         getEndpoint(fhirVersion, contentEndpoint),
                         getEndpoint(fhirVersion, terminologyEndpoint),
-                        null);
+                        null));
     }
 }

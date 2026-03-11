@@ -1,5 +1,6 @@
 package org.opencds.cqf.fhir.cr.hapi.r4.measure;
 
+import static org.opencds.cqf.fhir.cr.hapi.common.CrExceptionTranslator.execute;
 import static org.opencds.cqf.fhir.utility.EndpointHelper.getEndpoint;
 
 import ca.uhn.fhir.context.FhirVersionEnum;
@@ -90,7 +91,7 @@ public class MeasureOperationsProvider {
         var dataEndpointParam = (Endpoint) getEndpoint(fhirVersion, dataEndpoint);
         var environment = new MeasureEnvironment(
                 contentEndpointParam, terminologyEndpointParam, dataEndpointParam, additionalData);
-        return r4MeasureServiceFactory
+        return execute(() -> r4MeasureServiceFactory
                 .create(requestDetails, environment)
                 .evaluate(
                         new MeasureReference.ById(id),
@@ -101,7 +102,7 @@ public class MeasureOperationsProvider {
                         lastReceivedOn,
                         parameters,
                         productLine,
-                        practitioner);
+                        practitioner));
     }
 
     /**
@@ -158,7 +159,7 @@ public class MeasureOperationsProvider {
         var measureRefs = MeasureReference.fromOperationParams(measureId, measureIdentifier, measureUrl);
         var environment = new MeasureEnvironment(
                 contentEndpointParam, terminologyEndpointParam, dataEndpointParam, additionalData);
-        return r4MultiMeasureServiceFactory
+        return execute(() -> r4MultiMeasureServiceFactory
                 .create(requestDetails, environment)
                 .evaluate(
                         measureRefs,
@@ -168,6 +169,6 @@ public class MeasureOperationsProvider {
                         subject,
                         parameters,
                         productLine,
-                        reporter);
+                        reporter));
     }
 }

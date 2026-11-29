@@ -20,7 +20,7 @@ class DirectoryBundlerTests {
         FhirContext fhirContext = FhirContext.forCached(FhirVersionEnum.R4);
         DirectoryBundler bundler = new DirectoryBundler(fhirContext);
 
-        String file = new File("src/test/resources/r4/bundleDirectory").getAbsolutePath();
+        String file = new File("src/jvmTest/resources/r4/bundleDirectory").getAbsolutePath();
 
         IBaseBundle bundle = bundler.bundle(file);
 

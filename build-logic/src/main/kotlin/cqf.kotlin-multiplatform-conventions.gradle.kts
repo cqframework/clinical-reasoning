@@ -28,3 +28,10 @@ mapOf(
     }
 
 apply(plugin = "cqf.jvm-common-conventions")
+
+// Like cqf.java-conventions, don't run checkstyle on the test sources.
+tasks.withType<Checkstyle>().configureEach {
+    if (name.endsWith("Test")) {
+        enabled = false
+    }
+}

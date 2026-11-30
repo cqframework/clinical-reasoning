@@ -1,4 +1,9 @@
-plugins { alias(libs.plugins.kotlin.multiplatform) }
+plugins {
+    alias(libs.plugins.kotlin.multiplatform)
+    alias(libs.plugins.kover)
+}
+
+kover { reports { total { xml { onCheck = true } } } }
 
 kotlin {
     jvmToolchain(17)

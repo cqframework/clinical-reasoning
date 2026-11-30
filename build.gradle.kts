@@ -18,7 +18,11 @@ sonar {
         property("sonar.java.target", "17")
         property(
             "sonar.coverage.jacoco.xmlReportPaths",
-            "${layout.buildDirectory.get()}/reports/jacoco/jacocoAggregateReport/jacocoAggregateReport.xml",
+            listOf(
+                    "${layout.buildDirectory.get()}/reports/jacoco/jacocoAggregateReport/jacocoAggregateReport.xml",
+                    "*/build/reports/kover/report.xml",
+                )
+                .joinToString(","),
         )
         property("sonar.java.coveragePlugin", "jacoco")
         property("sonar.exclusions", "**/generated/**,**/benchmark/**")
@@ -27,7 +31,12 @@ sonar {
 }
 
 // Ensure the sonar task generates the aggregate JaCoCo report first so coverage data is available
-tasks.named("sonar") { dependsOn("jacocoAggregateReport") }
+tasks.named("sonar") {
+    dependsOn("jacocoAggregateReport")
+    dependsOn(
+        provider { subprojects.flatMap { it.tasks.matching { t -> t.name == "koverXmlReport" } } }
+    )
+}
 
 // Aggregate JaCoCo reports from all subprojects that apply the jacoco plugin
 tasks.register<JacocoReport>("jacocoAggregateReport") {

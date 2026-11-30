@@ -44,6 +44,10 @@ See the [ARCHITECTURE.md](ARCHITECTURE.md) document for a detailed overview of t
 ./gradlew assemble
 ```
 
+### Kotlin Multiplatform Modules
+
+Modules that apply `cqf.kotlin-multiplatform-conventions` use the standard Kotlin Multiplatform layout (`src/commonMain`, `src/jvmMain`, `src/jvmTest`).
+
 ### Code Formatting and Quality
 ```bash
 # Check code formatting (runs in CI on PRs)

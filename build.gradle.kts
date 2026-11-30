@@ -20,7 +20,7 @@ sonar {
             "sonar.coverage.jacoco.xmlReportPaths",
             listOf(
                     "${layout.buildDirectory.get()}/reports/jacoco/jacocoAggregateReport/jacocoAggregateReport.xml",
-                    "*/build/reports/kover/report.xml",
+                    "build/reports/kover/report.xml",
                 )
                 .joinToString(","),
         )

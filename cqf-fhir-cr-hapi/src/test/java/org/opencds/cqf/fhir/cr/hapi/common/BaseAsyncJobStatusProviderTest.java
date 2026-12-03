@@ -21,6 +21,7 @@ import ca.uhn.fhir.rest.server.exceptions.ResourceNotFoundException;
 import java.time.Instant;
 import org.hl7.fhir.instance.model.api.IBaseResource;
 import org.hl7.fhir.r4.model.Binary;
+import org.hl7.fhir.r4.model.Bundle;
 import org.hl7.fhir.r4.model.OperationOutcome;
 import org.hl7.fhir.r4.model.StringType;
 import org.junit.jupiter.api.BeforeEach;
@@ -149,5 +150,23 @@ class BaseAsyncJobStatusProviderTest {
         assertThrows(InvalidRequestException.class, () -> provider.createChangelogStatus(null, requestDetails));
         var missingJobId = new StringType(" ");
         assertThrows(InvalidRequestException.class, () -> provider.createChangelogStatus(missingJobId, requestDetails));
+        var nullValuedJobId = new StringType();
+        assertThrows(
+                InvalidRequestException.class, () -> provider.createChangelogStatus(nullValuedJobId, requestDetails));
+    }
+
+    @Test
+    void packageStatusProvider_servesThePackageStatusOperation() {
+        when(jobService.getOperationName()).thenReturn("$package");
+        var job = new AsyncJob("job-1", Instant.now());
+        var bundle = new Bundle();
+        job.markCompleted(bundle, Instant.now());
+        when(jobService.get("job-1")).thenReturn(job);
+
+        assertEquals("$package-status", PackageAsyncJobStatusProvider.OPERATION_NAME);
+        try (MockedStatic<RestfulServerUtils> util = Mockito.mockStatic(RestfulServerUtils.class)) {
+            new PackageAsyncJobStatusProvider(jobService).packageStatus(JOB_ID, requestDetails);
+            verifyWritten(util, bundle, Constants.STATUS_HTTP_200_OK);
+        }
     }
 }

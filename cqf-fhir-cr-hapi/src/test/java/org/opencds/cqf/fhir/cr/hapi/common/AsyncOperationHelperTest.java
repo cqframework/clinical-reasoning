@@ -5,9 +5,11 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
@@ -24,7 +26,9 @@ import ca.uhn.fhir.rest.api.server.SystemRequestDetails;
 import ca.uhn.fhir.rest.server.IRestfulServerDefaults;
 import ca.uhn.fhir.rest.server.RestfulServer;
 import ca.uhn.fhir.rest.server.RestfulServerUtils;
+import ca.uhn.fhir.rest.server.exceptions.InternalErrorException;
 import ca.uhn.fhir.rest.server.servlet.ServletRequestDetails;
+import java.io.IOException;
 import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
@@ -119,6 +123,24 @@ class AsyncOperationHelperTest {
         assertEquals(
                 "http://localhost:8080/fhir/$package-status?_jobId=abc-123",
                 AsyncOperationHelper.buildPollUrl(requestDetails, "$package-status", "abc-123"));
+    }
+
+    @Test
+    void writeResource_wrapsIoFailureInInternalError() {
+        var requestDetails = mock(RequestDetails.class);
+        var resource = new Binary();
+
+        try (MockedStatic<RestfulServerUtils> util = mockStatic(RestfulServerUtils.class)) {
+            util.when(() -> RestfulServerUtils.streamResponseAsResource(
+                            any(), any(), any(), anyInt(), anyBoolean(), anyBoolean(), any()))
+                    .thenThrow(new IOException("connection reset"));
+
+            var ex = assertThrows(
+                    InternalErrorException.class,
+                    () -> AsyncOperationHelper.writeResource(requestDetails, resource, Constants.STATUS_HTTP_200_OK));
+            assertTrue(ex.getMessage().contains("connection reset"), ex.getMessage());
+            assertInstanceOf(IOException.class, ex.getCause());
+        }
     }
 
     @Test

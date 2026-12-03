@@ -63,6 +63,34 @@ class AsyncOperationHelperTest {
     }
 
     @Test
+    void disabledHelper_servesSynchronouslyWith200() {
+        var helper = AsyncOperationHelper.disabled();
+
+        var requestDetails = mock(RequestDetails.class);
+        var server = mock(IRestfulServerDefaults.class);
+        when(requestDetails.getServer()).thenReturn(server);
+        when(requestDetails.isRespondGzip()).thenReturn(false);
+
+        var binary = new Binary();
+
+        try (MockedStatic<RestfulServerUtils> util = mockStatic(RestfulServerUtils.class)) {
+            // Even with respond-async requested, a disabled helper has no job service and must
+            // serve the request inline rather than failing.
+            when(requestDetails.getHeader(Constants.HEADER_PREFER)).thenReturn(Constants.HEADER_PREFER_RESPOND_ASYNC);
+            helper.executeOrRespondAsync(requestDetails, rd -> binary);
+
+            util.verify(() -> RestfulServerUtils.streamResponseAsResource(
+                    eq(server),
+                    eq(binary),
+                    any(),
+                    eq(Constants.STATUS_HTTP_200_OK),
+                    eq(false),
+                    eq(false),
+                    eq(requestDetails)));
+        }
+    }
+
+    @Test
     void isAsyncRequested_recognizesPreferRespondAsync() {
         var helper = new AsyncOperationHelper(mock(AsyncJobService.class));
 

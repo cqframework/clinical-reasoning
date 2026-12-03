@@ -250,7 +250,7 @@ class AsyncJobServiceTest {
     }
 
     @Test
-    void jobsRunOnAWorkerThreadNamedForTheOperation() throws Exception {
+    void jobsRunOnAWorkerThreadNamedForTheOperation() {
         var service = new AsyncJobService("$create-changelog", 1, Duration.ofMinutes(1));
         var threadName = new AtomicReference<String>();
         try {

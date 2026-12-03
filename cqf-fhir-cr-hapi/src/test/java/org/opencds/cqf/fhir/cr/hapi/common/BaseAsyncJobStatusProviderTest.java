@@ -138,17 +138,16 @@ class BaseAsyncJobStatusProviderTest {
 
     @Test
     void unknownJob_throwsNotFoundNamingTheOperation() {
+        var unknownJobId = new StringType("not-found");
         var ex = assertThrows(
-                ResourceNotFoundException.class,
-                () -> provider.createChangelogStatus(new StringType("not-found"), requestDetails));
+                ResourceNotFoundException.class, () -> provider.createChangelogStatus(unknownJobId, requestDetails));
         assertTrue(ex.getMessage().contains("$create-changelog"), ex.getMessage());
     }
 
     @Test
     void missingJobId_throwsInvalidRequest() {
         assertThrows(InvalidRequestException.class, () -> provider.createChangelogStatus(null, requestDetails));
-        assertThrows(
-                InvalidRequestException.class,
-                () -> provider.createChangelogStatus(new StringType(" "), requestDetails));
+        var missingJobId = new StringType(" ");
+        assertThrows(InvalidRequestException.class, () -> provider.createChangelogStatus(missingJobId, requestDetails));
     }
 }

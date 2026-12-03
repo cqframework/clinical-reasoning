@@ -48,8 +48,7 @@ public abstract class BaseAsyncJobStatusProvider {
         var snapshot = job.snapshot();
         switch (snapshot.status()) {
             case COMPLETED ->
-                AsyncOperationHelper.writeResource(
-                        requestDetails, jobService.getOperationName(), snapshot.result(), Constants.STATUS_HTTP_200_OK);
+                AsyncOperationHelper.writeResource(requestDetails, snapshot.result(), Constants.STATUS_HTTP_200_OK);
             case FAILED -> writeFailure(requestDetails, snapshot);
             default -> writeInProgress(requestDetails, job.getId());
         }
@@ -64,8 +63,7 @@ public abstract class BaseAsyncJobStatusProvider {
         var outcome = AsyncOperationHelper.informationalOutcome(
                 requestDetails.getFhirContext(),
                 "The %s job is still processing.".formatted(jobService.getOperationName()));
-        AsyncOperationHelper.writeResource(
-                requestDetails, jobService.getOperationName(), outcome, Constants.STATUS_HTTP_202_ACCEPTED);
+        AsyncOperationHelper.writeResource(requestDetails, outcome, Constants.STATUS_HTTP_202_ACCEPTED);
     }
 
     private void writeFailure(RequestDetails requestDetails, AsyncJob.Snapshot snapshot) {
@@ -78,6 +76,6 @@ public abstract class BaseAsyncJobStatusProvider {
         var statusCode = snapshot.errorStatusCode() == null
                 ? Constants.STATUS_HTTP_500_INTERNAL_ERROR
                 : snapshot.errorStatusCode();
-        AsyncOperationHelper.writeResource(requestDetails, jobService.getOperationName(), outcome, statusCode);
+        AsyncOperationHelper.writeResource(requestDetails, outcome, statusCode);
     }
 }

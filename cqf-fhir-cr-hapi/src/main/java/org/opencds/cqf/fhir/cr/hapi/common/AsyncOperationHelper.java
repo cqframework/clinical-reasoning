@@ -66,11 +66,7 @@ public class AsyncOperationHelper {
             var jobId = jobService.submit(() -> work.apply(detached));
             writeAccepted(requestDetails, jobId);
         } else {
-            writeResource(
-                    requestDetails,
-                    jobService.getOperationName(),
-                    work.apply(requestDetails),
-                    Constants.STATUS_HTTP_200_OK);
+            writeResource(requestDetails, work.apply(requestDetails), Constants.STATUS_HTTP_200_OK);
         }
     }
 
@@ -83,7 +79,7 @@ public class AsyncOperationHelper {
         var outcome = informationalOutcome(
                 requestDetails.getFhirContext(),
                 "Request accepted for asynchronous processing. Poll the Content-Location URL for the result.");
-        writeResource(requestDetails, jobService.getOperationName(), outcome, Constants.STATUS_HTTP_202_ACCEPTED);
+        writeResource(requestDetails, outcome, Constants.STATUS_HTTP_202_ACCEPTED);
     }
 
     /** Build the absolute poll URL for a system-level status operation (e.g. {@code $package-status}). */
@@ -104,8 +100,7 @@ public class AsyncOperationHelper {
      * reproducing what HAPI would otherwise have done for a returned resource (summary mode,
      * content negotiation, gzip), but with an explicit status code.
      */
-    static void writeResource(
-            RequestDetails requestDetails, String operationName, IBaseResource resource, int statusCode) {
+    static void writeResource(RequestDetails requestDetails, IBaseResource resource, int statusCode) {
         try {
             RestfulServerUtils.streamResponseAsResource(
                     requestDetails.getServer(),
@@ -116,7 +111,7 @@ public class AsyncOperationHelper {
                     requestDetails.isRespondGzip(),
                     requestDetails);
         } catch (IOException e) {
-            throw new InternalErrorException("Failed to write " + operationName + " response: " + e.getMessage(), e);
+            throw new InternalErrorException("Failed to write response: " + e.getMessage(), e);
         }
     }
 

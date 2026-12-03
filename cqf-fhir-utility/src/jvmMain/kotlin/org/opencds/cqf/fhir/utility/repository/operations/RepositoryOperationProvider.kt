@@ -216,10 +216,8 @@ class RepositoryOperationProvider(
         requireNotNull(questionnaireProcessorFactory) {
             noFactoryError(questionnaire, operationName)
         }
-        val processor = questionnaireProcessorFactory.create(repository)
-        when (operationName) {
-            else -> throw IllegalArgumentException(unSupportedOpError(operationName, questionnaire))
-        }
+        // No Questionnaire operations are supported yet.
+        throw IllegalArgumentException(unSupportedOpError(operationName, questionnaire))
     }
 
     @Suppress("unused")
@@ -232,12 +230,7 @@ class RepositoryOperationProvider(
         requireNotNull(questionnaireResponseProcessorFactory) {
             noFactoryError(questionnaireResponse, operationName)
         }
-        val processor = questionnaireResponseProcessorFactory.create(repository)
-        when (operationName) {
-            else ->
-                throw IllegalArgumentException(
-                    unSupportedOpError(operationName, questionnaireResponse)
-                )
-        }
+        // No QuestionnaireResponse operations are supported yet.
+        throw IllegalArgumentException(unSupportedOpError(operationName, questionnaireResponse))
     }
 }

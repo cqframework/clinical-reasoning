@@ -1,6 +1,5 @@
 plugins {
-    id("cqf.kotlin-conventions")
-    id("cqf.jacoco-conventions")
+    id("cqf.kotlin-multiplatform-conventions")
     id("cqf.animal-sniffer-conventions")
     id("cqf.publishing-conventions")
 }

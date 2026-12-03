@@ -1,5 +1,6 @@
 plugins {
     alias(libs.plugins.sonarqube)
+    alias(libs.plugins.kover)
     jacoco
     id("cqf.ci-conventions")
     id("cqf.git-version")
@@ -18,7 +19,11 @@ sonar {
         property("sonar.java.target", "17")
         property(
             "sonar.coverage.jacoco.xmlReportPaths",
-            "${layout.buildDirectory.get()}/reports/jacoco/jacocoAggregateReport/jacocoAggregateReport.xml",
+            listOf(
+                    "${layout.buildDirectory.get()}/reports/jacoco/jacocoAggregateReport/jacocoAggregateReport.xml",
+                    "${layout.buildDirectory.get()}/reports/kover/report.xml",
+                )
+                .joinToString(","),
         )
         property("sonar.java.coveragePlugin", "jacoco")
         property("sonar.exclusions", "**/generated/**,**/benchmark/**")
@@ -27,7 +32,10 @@ sonar {
 }
 
 // Ensure the sonar task generates the aggregate JaCoCo report first so coverage data is available
-tasks.named("sonar") { dependsOn("jacocoAggregateReport") }
+tasks.named("sonar") {
+    dependsOn("jacocoAggregateReport")
+    dependsOn("koverXmlReport")
+}
 
 // Aggregate JaCoCo reports from all subprojects that apply the jacoco plugin
 tasks.register<JacocoReport>("jacocoAggregateReport") {
@@ -52,5 +60,12 @@ tasks.register<JacocoReport>("jacocoAggregateReport") {
     reports {
         xml.required = true
         html.required = true
+    }
+}
+
+// Aggregate Kover reports from all subprojects that apply the Kover plugin
+subprojects {
+    plugins.withId("org.jetbrains.kotlinx.kover") {
+        rootProject.dependencies.add("kover", rootProject.project(path))
     }
 }

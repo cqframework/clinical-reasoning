@@ -116,7 +116,7 @@ object Searches {
         val result = mutableMapOf<String?, MutableList<IQueryParameterType?>?>()
 
         mm.asMap().forEach { (key, listOfLists) ->
-            val merged = listOfLists!!.filterNotNull().flatten().toMutableList()
+            val merged = listOfLists.filterNotNull().flatten().toMutableList()
             result[key] = merged
         }
 

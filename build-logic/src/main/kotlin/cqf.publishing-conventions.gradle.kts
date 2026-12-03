@@ -1,7 +1,4 @@
-plugins {
-    `java-library`
-    alias(libs.plugins.vanniktech.publish)
-}
+plugins { alias(libs.plugins.vanniktech.publish) }
 
 tasks.withType<Javadoc>().configureEach {
     (options as StandardJavadocDocletOptions).apply {

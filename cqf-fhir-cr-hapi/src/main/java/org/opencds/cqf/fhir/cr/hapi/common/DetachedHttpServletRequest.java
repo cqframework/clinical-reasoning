@@ -32,7 +32,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * thread after the servlet container has recycled the original request.
  *
  * <p>Only the header, attribute, and request-line state that the repository/interceptor layer reads
- * during a {@code $package} build is captured; everything else returns an inert default. It exists
+ * during an async operation is captured; everything else returns an inert default. It exists
  * so that {@link DetachedServletRequestDetails} — and any per-operation copy the repository makes of
  * it — can read headers without dereferencing the recycled Jetty request.
  */

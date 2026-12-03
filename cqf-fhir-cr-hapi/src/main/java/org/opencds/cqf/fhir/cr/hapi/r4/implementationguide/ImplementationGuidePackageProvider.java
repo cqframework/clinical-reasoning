@@ -21,23 +21,23 @@ import org.hl7.fhir.r4.model.ImplementationGuide;
 import org.hl7.fhir.r4.model.Parameters;
 import org.hl7.fhir.r4.model.Parameters.ParametersParameterComponent;
 import org.hl7.fhir.r4.model.StringType;
-import org.opencds.cqf.fhir.cr.hapi.common.AsyncPackageOperationHelper;
+import org.opencds.cqf.fhir.cr.hapi.common.AsyncOperationHelper;
 import org.opencds.cqf.fhir.cr.hapi.common.IImplementationGuideProcessorFactory;
 import org.opencds.cqf.fhir.utility.monad.Eithers;
 
 public class ImplementationGuidePackageProvider {
     private final IImplementationGuideProcessorFactory implementationGuideProcessorFactory;
-    private final AsyncPackageOperationHelper asyncHelper;
+    private final AsyncOperationHelper asyncHelper;
     private final FhirVersionEnum fhirVersion;
 
     public ImplementationGuidePackageProvider(
             IImplementationGuideProcessorFactory implementationGuideProcessorFactory) {
-        this(implementationGuideProcessorFactory, AsyncPackageOperationHelper.disabled());
+        this(implementationGuideProcessorFactory, AsyncOperationHelper.disabled());
     }
 
     public ImplementationGuidePackageProvider(
             IImplementationGuideProcessorFactory implementationGuideProcessorFactory,
-            AsyncPackageOperationHelper asyncHelper) {
+            AsyncOperationHelper asyncHelper) {
         this.implementationGuideProcessorFactory = implementationGuideProcessorFactory;
         this.asyncHelper = asyncHelper;
         fhirVersion = FhirVersionEnum.R4;
@@ -67,7 +67,7 @@ public class ImplementationGuidePackageProvider {
             @OperationParam(name = "usePut") BooleanType usePut,
             RequestDetails requestDetails)
             throws InternalErrorException, FHIRException {
-        asyncHelper.packageOrRespondAsync(
+        asyncHelper.executeOrRespondAsync(
                 requestDetails,
                 rd -> implementationGuideProcessorFactory
                         .create(rd)
@@ -109,7 +109,7 @@ public class ImplementationGuidePackageProvider {
             @OperationParam(name = "usePut") BooleanType usePut,
             RequestDetails requestDetails)
             throws InternalErrorException, FHIRException {
-        asyncHelper.packageOrRespondAsync(
+        asyncHelper.executeOrRespondAsync(
                 requestDetails,
                 rd -> implementationGuideProcessorFactory
                         .create(rd)

@@ -26,21 +26,20 @@ import org.hl7.fhir.r4.model.Library;
 import org.hl7.fhir.r4.model.Parameters;
 import org.hl7.fhir.r4.model.PrimitiveType;
 import org.hl7.fhir.r4.model.StringType;
-import org.opencds.cqf.fhir.cr.hapi.common.AsyncPackageOperationHelper;
+import org.opencds.cqf.fhir.cr.hapi.common.AsyncOperationHelper;
 import org.opencds.cqf.fhir.cr.hapi.common.ILibraryProcessorFactory;
 import org.opencds.cqf.fhir.utility.monad.Eithers;
 
 public class LibraryPackageProvider {
     private final ILibraryProcessorFactory libraryProcessorFactory;
-    private final AsyncPackageOperationHelper asyncHelper;
+    private final AsyncOperationHelper asyncHelper;
     private final FhirVersionEnum fhirVersion;
 
     public LibraryPackageProvider(ILibraryProcessorFactory libraryProcessorFactory) {
-        this(libraryProcessorFactory, AsyncPackageOperationHelper.disabled());
+        this(libraryProcessorFactory, AsyncOperationHelper.disabled());
     }
 
-    public LibraryPackageProvider(
-            ILibraryProcessorFactory libraryProcessorFactory, AsyncPackageOperationHelper asyncHelper) {
+    public LibraryPackageProvider(ILibraryProcessorFactory libraryProcessorFactory, AsyncOperationHelper asyncHelper) {
         this.libraryProcessorFactory = libraryProcessorFactory;
         this.asyncHelper = asyncHelper;
         fhirVersion = FhirVersionEnum.R4;
@@ -96,7 +95,7 @@ public class LibraryPackageProvider {
             @OperationParam(name = "usePut") BooleanType usePut,
             RequestDetails requestDetails)
             throws InternalErrorException, FHIRException {
-        asyncHelper.packageOrRespondAsync(requestDetails, rd -> {
+        asyncHelper.executeOrRespondAsync(requestDetails, rd -> {
             var terminologyEndpointParam = getEndpoint(fhirVersion, terminologyEndpoint);
             List<IBase> artifactEndpointConfigurationParam = artifactEndpointConfiguration == null
                     ? null
@@ -176,7 +175,7 @@ public class LibraryPackageProvider {
             @OperationParam(name = "usePut") BooleanType usePut,
             RequestDetails requestDetails)
             throws InternalErrorException, FHIRException {
-        asyncHelper.packageOrRespondAsync(requestDetails, rd -> {
+        asyncHelper.executeOrRespondAsync(requestDetails, rd -> {
             var terminologyEndpointParam = getEndpoint(fhirVersion, terminologyEndpoint);
             List<IBase> artifactEndpointConfigurationParam = artifactEndpointConfiguration == null
                     ? null

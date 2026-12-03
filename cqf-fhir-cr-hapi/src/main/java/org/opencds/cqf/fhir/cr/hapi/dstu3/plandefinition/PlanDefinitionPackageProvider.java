@@ -20,21 +20,21 @@ import org.hl7.fhir.dstu3.model.PlanDefinition;
 import org.hl7.fhir.dstu3.model.StringType;
 import org.hl7.fhir.exceptions.FHIRException;
 import org.hl7.fhir.instance.model.api.IPrimitiveType;
-import org.opencds.cqf.fhir.cr.hapi.common.AsyncPackageOperationHelper;
+import org.opencds.cqf.fhir.cr.hapi.common.AsyncOperationHelper;
 import org.opencds.cqf.fhir.cr.hapi.common.IPlanDefinitionProcessorFactory;
 import org.opencds.cqf.fhir.utility.monad.Eithers;
 
 public class PlanDefinitionPackageProvider {
     private final IPlanDefinitionProcessorFactory planDefinitionProcessorFactory;
-    private final AsyncPackageOperationHelper asyncHelper;
+    private final AsyncOperationHelper asyncHelper;
     private final FhirVersionEnum fhirVersion;
 
     public PlanDefinitionPackageProvider(IPlanDefinitionProcessorFactory planDefinitionProcessorFactory) {
-        this(planDefinitionProcessorFactory, AsyncPackageOperationHelper.disabled());
+        this(planDefinitionProcessorFactory, AsyncOperationHelper.disabled());
     }
 
     public PlanDefinitionPackageProvider(
-            IPlanDefinitionProcessorFactory planDefinitionProcessorFactory, AsyncPackageOperationHelper asyncHelper) {
+            IPlanDefinitionProcessorFactory planDefinitionProcessorFactory, AsyncOperationHelper asyncHelper) {
         this.planDefinitionProcessorFactory = planDefinitionProcessorFactory;
         this.asyncHelper = asyncHelper;
         fhirVersion = FhirVersionEnum.DSTU3;
@@ -64,7 +64,7 @@ public class PlanDefinitionPackageProvider {
             @OperationParam(name = "usePut") BooleanType usePut,
             RequestDetails requestDetails)
             throws InternalErrorException, FHIRException {
-        asyncHelper.packageOrRespondAsync(
+        asyncHelper.executeOrRespondAsync(
                 requestDetails,
                 rd -> planDefinitionProcessorFactory
                         .create(rd)
@@ -106,7 +106,7 @@ public class PlanDefinitionPackageProvider {
             @OperationParam(name = "usePut") BooleanType usePut,
             RequestDetails requestDetails)
             throws InternalErrorException, FHIRException {
-        asyncHelper.packageOrRespondAsync(
+        asyncHelper.executeOrRespondAsync(
                 requestDetails,
                 rd -> planDefinitionProcessorFactory
                         .create(rd)

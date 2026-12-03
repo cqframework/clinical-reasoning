@@ -18,21 +18,21 @@ import org.hl7.fhir.r4.model.IdType;
 import org.hl7.fhir.r4.model.Parameters.ParametersParameterComponent;
 import org.hl7.fhir.r4.model.Questionnaire;
 import org.hl7.fhir.r4.model.StringType;
-import org.opencds.cqf.fhir.cr.hapi.common.AsyncPackageOperationHelper;
+import org.opencds.cqf.fhir.cr.hapi.common.AsyncOperationHelper;
 import org.opencds.cqf.fhir.cr.hapi.common.IQuestionnaireProcessorFactory;
 import org.opencds.cqf.fhir.utility.monad.Eithers;
 
 public class QuestionnairePackageProvider {
     private final IQuestionnaireProcessorFactory questionnaireProcessorFactory;
-    private final AsyncPackageOperationHelper asyncHelper;
+    private final AsyncOperationHelper asyncHelper;
     private final FhirVersionEnum fhirVersion;
 
     public QuestionnairePackageProvider(IQuestionnaireProcessorFactory questionnaireProcessorFactory) {
-        this(questionnaireProcessorFactory, AsyncPackageOperationHelper.disabled());
+        this(questionnaireProcessorFactory, AsyncOperationHelper.disabled());
     }
 
     public QuestionnairePackageProvider(
-            IQuestionnaireProcessorFactory questionnaireProcessorFactory, AsyncPackageOperationHelper asyncHelper) {
+            IQuestionnaireProcessorFactory questionnaireProcessorFactory, AsyncOperationHelper asyncHelper) {
         this.questionnaireProcessorFactory = questionnaireProcessorFactory;
         this.asyncHelper = asyncHelper;
         fhirVersion = FhirVersionEnum.R4;
@@ -61,7 +61,7 @@ public class QuestionnairePackageProvider {
             @OperationParam(name = "terminologyEndpoint") ParametersParameterComponent terminologyEndpoint,
             @OperationParam(name = "usePut") BooleanType usePut,
             RequestDetails requestDetails) {
-        asyncHelper.packageOrRespondAsync(
+        asyncHelper.executeOrRespondAsync(
                 requestDetails,
                 rd -> questionnaireProcessorFactory
                         .create(rd)
@@ -102,7 +102,7 @@ public class QuestionnairePackageProvider {
             @OperationParam(name = "terminologyEndpoint") ParametersParameterComponent terminologyEndpoint,
             @OperationParam(name = "usePut") BooleanType usePut,
             RequestDetails requestDetails) {
-        asyncHelper.packageOrRespondAsync(
+        asyncHelper.executeOrRespondAsync(
                 requestDetails,
                 rd -> questionnaireProcessorFactory
                         .create(rd)

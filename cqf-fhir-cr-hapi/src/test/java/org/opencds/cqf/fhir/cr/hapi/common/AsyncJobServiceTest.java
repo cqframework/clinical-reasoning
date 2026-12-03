@@ -7,22 +7,26 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
+import ca.uhn.fhir.rest.server.exceptions.ResourceNotFoundException;
+import ca.uhn.fhir.rest.server.exceptions.UnprocessableEntityException;
 import java.time.Duration;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 import org.hl7.fhir.instance.model.api.IBaseBundle;
 import org.hl7.fhir.r4.model.Bundle;
 import org.junit.jupiter.api.Test;
 
-class PackageJobServiceTest {
+class AsyncJobServiceTest {
 
+    private static final String OPERATION = "$package";
     private static final long TIMEOUT_MS = 5_000;
     private static final long POLL_MS = 20;
 
     /** Poll until the job finishes; fail if it does not complete within the timeout. */
     @SuppressWarnings({"BusyWait", "java:S2925"})
-    private static void awaitDone(PackageJobService service, String jobId) {
+    private static void awaitDone(AsyncJobService service, String jobId) {
         var deadline = System.currentTimeMillis() + TIMEOUT_MS;
         while (System.currentTimeMillis() < deadline) {
             var job = service.get(jobId);
@@ -41,7 +45,7 @@ class PackageJobServiceTest {
 
     @Test
     void submitAndComplete_reachesCompletedWithSuppliedBundle() {
-        var service = new PackageJobService(1, Duration.ofMinutes(1));
+        var service = new AsyncJobService(OPERATION, 1, Duration.ofMinutes(1));
         try {
             var bundle = new Bundle();
             Supplier<IBaseBundle> work = () -> bundle;
@@ -55,7 +59,7 @@ class PackageJobServiceTest {
             awaitDone(service, id);
 
             var snapshot = service.get(id).snapshot();
-            assertEquals(PackageJob.Status.COMPLETED, snapshot.status());
+            assertEquals(AsyncJob.Status.COMPLETED, snapshot.status());
             assertSame(bundle, snapshot.result());
             assertNull(snapshot.error());
             assertNotNull(snapshot.finishedAt());
@@ -66,7 +70,7 @@ class PackageJobServiceTest {
 
     @Test
     void workThatThrowsWithMessage_endsFailedWithThatMessage() {
-        var service = new PackageJobService(1, Duration.ofMinutes(1));
+        var service = new AsyncJobService(OPERATION, 1, Duration.ofMinutes(1));
         try {
             Supplier<IBaseBundle> work = () -> {
                 throw new RuntimeException("problem");
@@ -76,8 +80,9 @@ class PackageJobServiceTest {
             awaitDone(service, id);
 
             var snapshot = service.get(id).snapshot();
-            assertEquals(PackageJob.Status.FAILED, snapshot.status());
+            assertEquals(AsyncJob.Status.FAILED, snapshot.status());
             assertEquals("problem", snapshot.error());
+            assertEquals(500, snapshot.errorStatusCode(), "unexpected exceptions should map to 500");
             assertNull(snapshot.result());
         } finally {
             service.shutdown();
@@ -86,7 +91,7 @@ class PackageJobServiceTest {
 
     @Test
     void workThatThrowsWithNullMessage_endsFailedWithSimpleClassName() {
-        var service = new PackageJobService(1, Duration.ofMinutes(1));
+        var service = new AsyncJobService(OPERATION, 1, Duration.ofMinutes(1));
         try {
             Supplier<IBaseBundle> work = () -> {
                 throw new RuntimeException();
@@ -96,7 +101,7 @@ class PackageJobServiceTest {
             awaitDone(service, id);
 
             var snapshot = service.get(id).snapshot();
-            assertEquals(PackageJob.Status.FAILED, snapshot.status());
+            assertEquals(AsyncJob.Status.FAILED, snapshot.status());
             assertEquals("RuntimeException", snapshot.error());
         } finally {
             service.shutdown();
@@ -105,7 +110,7 @@ class PackageJobServiceTest {
 
     @Test
     void getUnknownId_returnsNull() {
-        var service = new PackageJobService(1, Duration.ofMinutes(1));
+        var service = new AsyncJobService(OPERATION, 1, Duration.ofMinutes(1));
         try {
             assertNull(service.get("no-such-job"));
         } finally {
@@ -115,14 +120,14 @@ class PackageJobServiceTest {
 
     @Test
     void defaultConstructor_canSubmitAndComplete() {
-        var service = new PackageJobService();
+        var service = new AsyncJobService(OPERATION);
         try {
             var bundle = new Bundle();
             var id = service.submit(() -> bundle);
             awaitDone(service, id);
 
             var snapshot = service.get(id).snapshot();
-            assertEquals(PackageJob.Status.COMPLETED, snapshot.status());
+            assertEquals(AsyncJob.Status.COMPLETED, snapshot.status());
             assertSame(bundle, snapshot.result());
         } finally {
             service.shutdown();
@@ -132,7 +137,7 @@ class PackageJobServiceTest {
     @Test
     @SuppressWarnings("java:S2925")
     void submit_purgesExpiredFinishedJobs() throws Exception {
-        var service = new PackageJobService(1, Duration.ofMillis(1));
+        var service = new AsyncJobService(OPERATION, 1, Duration.ofMillis(1));
         try {
             var firstId = service.submit(Bundle::new);
             awaitDone(service, firstId);
@@ -157,7 +162,7 @@ class PackageJobServiceTest {
     @SuppressWarnings("ResultOfMethodCallIgnored")
     void purge_keepsRunningAndRecentlyFinishedJobs() throws Exception {
         // Long retention so a finished job stays "recent" (isBefore(cutoff) == false).
-        var service = new PackageJobService(1, Duration.ofHours(1));
+        var service = new AsyncJobService(OPERATION, 1, Duration.ofHours(1));
         var release = new CountDownLatch(1);
         var started = new CountDownLatch(1);
         try {
@@ -192,10 +197,71 @@ class PackageJobServiceTest {
 
     @Test
     void shutdown_isSafeToCallTwice() {
-        var service = new PackageJobService(1, Duration.ofMinutes(1));
+        var service = new AsyncJobService(OPERATION, 1, Duration.ofMinutes(1));
         service.shutdown();
         // A second shutdown() must not throw.
         service.shutdown();
         assertTrue(true);
+    }
+
+    @Test
+    void workThatThrowsServerResponseException_preservesItsStatusCode() {
+        var service = new AsyncJobService(OPERATION, 1, Duration.ofMinutes(1));
+        try {
+            var notFound = service.submit(() -> {
+                throw new ResourceNotFoundException("missing");
+            });
+            var unprocessable = service.submit(() -> {
+                throw new UnprocessableEntityException("bad");
+            });
+            awaitDone(service, notFound);
+            awaitDone(service, unprocessable);
+
+            var notFoundSnapshot = service.get(notFound).snapshot();
+            assertEquals(AsyncJob.Status.FAILED, notFoundSnapshot.status());
+            assertEquals(404, notFoundSnapshot.errorStatusCode());
+            assertTrue(notFoundSnapshot.error().contains("missing"));
+
+            var unprocessableSnapshot = service.get(unprocessable).snapshot();
+            assertEquals(AsyncJob.Status.FAILED, unprocessableSnapshot.status());
+            assertEquals(422, unprocessableSnapshot.errorStatusCode());
+            assertTrue(unprocessableSnapshot.error().contains("bad"));
+        } finally {
+            service.shutdown();
+        }
+    }
+
+    @Test
+    void statusOperationName_isOperationNameSuffixedWithStatus() {
+        var packageService = new AsyncJobService("$package", 1, Duration.ofMinutes(1));
+        var changelogService = new AsyncJobService("$create-changelog", 1, Duration.ofMinutes(1));
+        try {
+            assertEquals("$package", packageService.getOperationName());
+            assertEquals("$package-status", packageService.getStatusOperationName());
+            assertEquals(PackageAsyncJobStatusProvider.OPERATION_NAME, packageService.getStatusOperationName());
+            assertEquals("$create-changelog", changelogService.getOperationName());
+            assertEquals("$create-changelog-status", changelogService.getStatusOperationName());
+            assertEquals(
+                    CreateChangelogAsyncJobStatusProvider.OPERATION_NAME, changelogService.getStatusOperationName());
+        } finally {
+            packageService.shutdown();
+            changelogService.shutdown();
+        }
+    }
+
+    @Test
+    void jobsRunOnAWorkerThreadNamedForTheOperation() throws Exception {
+        var service = new AsyncJobService("$create-changelog", 1, Duration.ofMinutes(1));
+        var threadName = new AtomicReference<String>();
+        try {
+            var id = service.submit(() -> {
+                threadName.set(Thread.currentThread().getName());
+                return new Bundle();
+            });
+            awaitDone(service, id);
+            assertEquals("create-changelog-async-worker", threadName.get());
+        } finally {
+            service.shutdown();
+        }
     }
 }

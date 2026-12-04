@@ -6,11 +6,11 @@ import ca.uhn.fhir.rest.server.servlet.ServletRequestDetails;
  * A {@link ServletRequestDetails} that is safe to use on a worker thread after the originating HTTP
  * request has been recycled by the servlet container.
  *
- * <p>The async {@code $package} path must run its repository access under the <em>same</em> request
+ * <p>The async operation path must run its repository access under the <em>same</em> request
  * identity as the synchronous path, so authorization and consent interceptors enforce identically.
  * Those interceptors treat a {@link ca.uhn.fhir.rest.api.server.SystemRequestDetails} as a trusted
  * internal call and skip enforcement, so the detached request must remain a {@code ServletRequestDetails}
- * — otherwise a caller denied synchronously could obtain the package via {@code Prefer: respond-async}.
+ * — otherwise a caller denied synchronously could obtain the result via {@code Prefer: respond-async}.
  *
  * <p>The obstacle to reusing a {@code ServletRequestDetails} off-thread is that its headers are read
  * from the underlying servlet request, which is null once recycled — and the repository re-clones the

@@ -30,6 +30,7 @@ import org.opencds.cqf.fhir.cql.EvaluationSettings;
 import org.opencds.cqf.fhir.cr.hapi.IResourceLoader;
 import org.opencds.cqf.fhir.cr.hapi.TestHapiFhirCrPartitionConfig;
 import org.opencds.cqf.fhir.cr.hapi.config.r4.ApplyOperationConfig;
+import org.opencds.cqf.fhir.cr.hapi.config.r4.CreateChangelogOperationConfig;
 import org.opencds.cqf.fhir.cr.hapi.config.r4.DataRequirementsOperationConfig;
 import org.opencds.cqf.fhir.cr.hapi.config.r4.EvaluateOperationConfig;
 import org.opencds.cqf.fhir.cr.hapi.config.r4.ExtractOperationConfig;
@@ -46,6 +47,7 @@ import org.springframework.test.context.ContextConfiguration;
             TestHapiFhirCrPartitionConfig.class,
             TestCrR4Config.class,
             ApplyOperationConfig.class,
+            CreateChangelogOperationConfig.class,
             DataRequirementsOperationConfig.class,
             EvaluateOperationConfig.class,
             ExtractOperationConfig.class,

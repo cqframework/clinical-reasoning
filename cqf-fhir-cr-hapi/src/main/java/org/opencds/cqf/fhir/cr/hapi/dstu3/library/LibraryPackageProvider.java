@@ -20,21 +20,20 @@ import org.hl7.fhir.dstu3.model.Parameters.ParametersParameterComponent;
 import org.hl7.fhir.dstu3.model.StringType;
 import org.hl7.fhir.exceptions.FHIRException;
 import org.hl7.fhir.instance.model.api.IPrimitiveType;
-import org.opencds.cqf.fhir.cr.hapi.common.AsyncPackageOperationHelper;
+import org.opencds.cqf.fhir.cr.hapi.common.AsyncOperationHelper;
 import org.opencds.cqf.fhir.cr.hapi.common.ILibraryProcessorFactory;
 import org.opencds.cqf.fhir.utility.monad.Eithers;
 
 public class LibraryPackageProvider {
     private final ILibraryProcessorFactory libraryProcessorFactory;
     private final FhirVersionEnum fhirVersion;
-    private final AsyncPackageOperationHelper asyncHelper;
+    private final AsyncOperationHelper asyncHelper;
 
     public LibraryPackageProvider(ILibraryProcessorFactory libraryProcessorFactory) {
-        this(libraryProcessorFactory, AsyncPackageOperationHelper.disabled());
+        this(libraryProcessorFactory, AsyncOperationHelper.disabled());
     }
 
-    public LibraryPackageProvider(
-            ILibraryProcessorFactory libraryProcessorFactory, AsyncPackageOperationHelper asyncHelper) {
+    public LibraryPackageProvider(ILibraryProcessorFactory libraryProcessorFactory, AsyncOperationHelper asyncHelper) {
         this.libraryProcessorFactory = libraryProcessorFactory;
         this.asyncHelper = asyncHelper;
         fhirVersion = FhirVersionEnum.DSTU3;
@@ -64,7 +63,7 @@ public class LibraryPackageProvider {
             @OperationParam(name = "usePut") BooleanType usePut,
             RequestDetails requestDetails)
             throws InternalErrorException, FHIRException {
-        asyncHelper.packageOrRespondAsync(
+        asyncHelper.executeOrRespondAsync(
                 requestDetails,
                 rd -> libraryProcessorFactory
                         .create(rd)
@@ -106,7 +105,7 @@ public class LibraryPackageProvider {
             @OperationParam(name = "usePut") BooleanType usePut,
             RequestDetails requestDetails)
             throws InternalErrorException, FHIRException {
-        asyncHelper.packageOrRespondAsync(
+        asyncHelper.executeOrRespondAsync(
                 requestDetails,
                 rd -> libraryProcessorFactory
                         .create(rd)

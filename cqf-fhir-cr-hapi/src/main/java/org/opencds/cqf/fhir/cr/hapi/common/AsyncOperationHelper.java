@@ -10,39 +10,37 @@ import ca.uhn.fhir.rest.server.servlet.ServletRequestDetails;
 import ca.uhn.fhir.util.OperationOutcomeUtil;
 import java.io.IOException;
 import java.util.function.Function;
-import org.hl7.fhir.instance.model.api.IBaseBundle;
 import org.hl7.fhir.instance.model.api.IBaseOperationOutcome;
 import org.hl7.fhir.instance.model.api.IBaseResource;
 
 /**
- * Bridges the synchronous {@code $package} provider methods to the
- * <a href="https://hl7.org/fhir/async.html">FHIR Asynchronous Request Pattern</a>.
+ * Bridges synchronous operation provider methods (e.g. {@code $package}, {@code $create-changelog})
+ * to the <a href="https://hl7.org/fhir/async.html">FHIR Asynchronous Request Pattern</a>.
  *
  * <p>Provider methods that delegate here must be declared {@code @Operation(manualResponse = true)}
  * and return {@code void}: in that mode HAPI performs no serialization and sets no status code, so
  * this helper owns the entire HTTP response. The synchronous branch is written through HAPI's own
  * {@link RestfulServerUtils#streamResponseAsResource} which preserves the non-async behaviour.
  *
- * <p>When a request carries {@code Prefer: respond-async} (and async is enabled), the package work
- * is detached from the live request and handed to {@link PackageJobService}; the client receives an
- * immediate {@code 202 Accepted} with a {@code Content-Location} header pointing at the
- * {@code $package-status} poll endpoint.
+ * <p>When a request carries {@code Prefer: respond-async} (and async is enabled), the work is
+ * detached from the live request and handed to this helper's {@link AsyncJobService}; the client
+ * receives an immediate {@code 202 Accepted} with a {@code Content-Location} header pointing at that
+ * service's status poll endpoint ({@link AsyncJobService#getStatusOperationName()}).
  */
-public class AsyncPackageOperationHelper {
+public class AsyncOperationHelper {
 
-    public static final String PACKAGE_STATUS_OPERATION = "$package-status";
     public static final String JOB_ID_PARAM = "_jobId";
 
     /** When {@code null}, async is disabled and every request is served synchronously. */
-    private final PackageJobService jobService;
+    private final AsyncJobService jobService;
 
-    public AsyncPackageOperationHelper(PackageJobService jobService) {
+    public AsyncOperationHelper(AsyncJobService jobService) {
         this.jobService = jobService;
     }
 
     /** A helper that always serves synchronously — used where async has not been wired in. */
-    public static AsyncPackageOperationHelper disabled() {
-        return new AsyncPackageOperationHelper(null);
+    public static AsyncOperationHelper disabled() {
+        return new AsyncOperationHelper(null);
     }
 
     public boolean isAsyncRequested(RequestDetails requestDetails) {
@@ -54,14 +52,15 @@ public class AsyncPackageOperationHelper {
     }
 
     /**
-     * Execute (or asynchronously schedule) a package operation and write the response.
+     * Execute (or asynchronously schedule) an operation and write the response.
      *
      * @param requestDetails the live request
-     * @param work performs the package operation against the supplied {@link RequestDetails}. For a
+     * @param work performs the operation against the supplied {@link RequestDetails}. For a
      *     synchronous request this is the live request; for an async request it is a detached copy
      *     safe to use after the originating request has returned.
      */
-    public void packageOrRespondAsync(RequestDetails requestDetails, Function<RequestDetails, IBaseBundle> work) {
+    public void executeOrRespondAsync(
+            RequestDetails requestDetails, Function<RequestDetails, ? extends IBaseResource> work) {
         if (isAsyncRequested(requestDetails)) {
             var detached = detach(requestDetails);
             var jobId = jobService.submit(() -> work.apply(detached));
@@ -72,18 +71,22 @@ public class AsyncPackageOperationHelper {
     }
 
     private void writeAccepted(RequestDetails requestDetails, String jobId) {
-        requestDetails.getResponse().addHeader(Constants.HEADER_CONTENT_LOCATION, buildPollUrl(requestDetails, jobId));
+        requestDetails
+                .getResponse()
+                .addHeader(
+                        Constants.HEADER_CONTENT_LOCATION,
+                        buildPollUrl(requestDetails, jobService.getStatusOperationName(), jobId));
         var outcome = informationalOutcome(
                 requestDetails.getFhirContext(),
                 "Request accepted for asynchronous processing. Poll the Content-Location URL for the result.");
         writeResource(requestDetails, outcome, Constants.STATUS_HTTP_202_ACCEPTED);
     }
 
-    /** Build the absolute poll URL for the {@code $package-status} system operation. */
-    static String buildPollUrl(RequestDetails requestDetails, String jobId) {
+    /** Build the absolute poll URL for a system-level status operation (e.g. {@code $package-status}). */
+    static String buildPollUrl(RequestDetails requestDetails, String statusOperationName, String jobId) {
         var base = requestDetails.getFhirServerBase();
         var separator = base != null && base.endsWith("/") ? "" : "/";
-        return base + separator + PACKAGE_STATUS_OPERATION + "?" + JOB_ID_PARAM + "=" + jobId;
+        return base + separator + statusOperationName + "?" + JOB_ID_PARAM + "=" + jobId;
     }
 
     static IBaseOperationOutcome informationalOutcome(FhirContext ctx, String message) {
@@ -108,7 +111,7 @@ public class AsyncPackageOperationHelper {
                     requestDetails.isRespondGzip(),
                     requestDetails);
         } catch (IOException e) {
-            throw new InternalErrorException("Failed to write $package response: " + e.getMessage(), e);
+            throw new InternalErrorException("Failed to write response: " + e.getMessage(), e);
         }
     }
 

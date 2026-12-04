@@ -24,7 +24,8 @@ import org.hl7.fhir.r4.model.Bundle;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.opencds.cqf.fhir.cr.hapi.common.AsyncPackageOperationHelper;
+import org.opencds.cqf.fhir.cr.hapi.common.AsyncOperationHelper;
+import org.opencds.cqf.fhir.cr.hapi.common.PackageAsyncJobStatusProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
@@ -86,7 +87,7 @@ class PackageAsyncProviderIT extends BaseCrR4TestServer {
             assertNotNull(header, "202 response must carry a Content-Location header");
             contentLocation = header.getValue();
             assertTrue(
-                    contentLocation.contains(AsyncPackageOperationHelper.PACKAGE_STATUS_OPERATION),
+                    contentLocation.contains(PackageAsyncJobStatusProvider.OPERATION_NAME),
                     "Content-Location should point at the $package-status endpoint");
         }
 
@@ -116,8 +117,8 @@ class PackageAsyncProviderIT extends BaseCrR4TestServer {
     void packageStatus_unknownJob_returns404() throws Exception {
         loadBundle("small-naive-expansion-bundle.json");
 
-        var get = new HttpGet(ourServerBase + "/" + AsyncPackageOperationHelper.PACKAGE_STATUS_OPERATION + "?"
-                + AsyncPackageOperationHelper.JOB_ID_PARAM + "=does-not-exist");
+        var get = new HttpGet(ourServerBase + "/" + PackageAsyncJobStatusProvider.OPERATION_NAME + "?"
+                + AsyncOperationHelper.JOB_ID_PARAM + "=does-not-exist");
         try (CloseableHttpResponse response = ourHttpClient.execute(get)) {
             assertEquals(
                     Constants.STATUS_HTTP_404_NOT_FOUND,

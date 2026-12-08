@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.math.BigDecimal;
+import org.hl7.fhir.r4.model.MeasureReport;
 import org.junit.jupiter.api.Test;
 import org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType;
 import org.opencds.cqf.fhir.cr.measure.r4.Measure.Given;
@@ -96,5 +97,59 @@ class CompositeComponentEvaluationTest {
         assertTrue(group.hasMeasureScore(), "composite group should have a measure score");
         // (0.4 * 0.5) + (0.6 * 0.75) = 0.65; compareTo is scale-insensitive.
         assertEquals(0, group.getMeasureScore().getValue().compareTo(new BigDecimal("0.65")));
+    }
+
+    @Test
+    void allOrNothingCompositeScores() {
+        // Only the two subjects in the numerator of BOTH components count: 2/4 = 0.5.
+        var group = evaluateCompositeGroup("CompositeAllOrNothingExample");
+        assertScore(group, "0.5");
+        assertEquals(4, populationCount(group, MeasurePopulationType.DENOMINATOR));
+        assertEquals(2, populationCount(group, MeasurePopulationType.NUMERATOR));
+    }
+
+    @Test
+    void opportunityCompositeScores() {
+        // sum(numerators)/sum(denominators) = (2 + 3) / (4 + 4) = 0.625.
+        var group = evaluateCompositeGroup("CompositeOpportunityExample");
+        assertScore(group, "0.625");
+        assertEquals(8, populationCount(group, MeasurePopulationType.DENOMINATOR));
+        assertEquals(5, populationCount(group, MeasurePopulationType.NUMERATOR));
+    }
+
+    @Test
+    void linearCompositeScores() {
+        // Average per-subject fraction = (1 + 1 + 0.5 + 0) / 4 = 0.625.
+        var group = evaluateCompositeGroup("CompositeLinearExample");
+        assertScore(group, "0.625");
+        assertEquals(4, populationCount(group, MeasurePopulationType.DENOMINATOR));
+    }
+
+    private MeasureReport.MeasureReportGroupComponent evaluateCompositeGroup(String measureId) {
+        var report = given.when()
+                .measureId(measureId)
+                .reportType("population")
+                .subject(GROUP)
+                .periodStart(PERIOD_START)
+                .periodEnd(PERIOD_END)
+                .evaluate()
+                .then()
+                .measureReport();
+        assertEquals(1, report.getGroup().size());
+        return report.getGroupFirstRep();
+    }
+
+    private static void assertScore(MeasureReport.MeasureReportGroupComponent group, String expected) {
+        assertTrue(group.hasMeasureScore(), "composite group should have a measure score");
+        assertEquals(0, group.getMeasureScore().getValue().compareTo(new BigDecimal(expected)));
+    }
+
+    private static int populationCount(MeasureReport.MeasureReportGroupComponent group, MeasurePopulationType type) {
+        return group.getPopulation().stream()
+                .filter(p ->
+                        p.hasCode() && p.getCode().getCodingFirstRep().getCode().equals(type.toCode()))
+                .findFirst()
+                .orElseThrow(() -> new AssertionError("No population of type " + type.toCode()))
+                .getCount();
     }
 }

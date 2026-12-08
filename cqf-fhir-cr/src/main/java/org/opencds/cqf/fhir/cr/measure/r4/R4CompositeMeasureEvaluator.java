@@ -10,6 +10,10 @@ import java.util.Date;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
+import org.hl7.fhir.r4.model.CodeableConcept;
+import org.hl7.fhir.r4.model.Coding;
 import org.hl7.fhir.r4.model.Measure;
 import org.hl7.fhir.r4.model.MeasureReport;
 import org.hl7.fhir.r4.model.MeasureReport.MeasureReportGroupComponent;
@@ -24,8 +28,12 @@ import org.opencds.cqf.fhir.cr.measure.common.CompositeMeasureScoring;
 import org.opencds.cqf.fhir.cr.measure.common.CompositeScoreCalculator;
 import org.opencds.cqf.fhir.cr.measure.common.CompositeScoreCalculator.WeightedComponent;
 import org.opencds.cqf.fhir.cr.measure.common.GroupDef;
+import org.opencds.cqf.fhir.cr.measure.common.IndividualCompositeScoreCalculator;
+import org.opencds.cqf.fhir.cr.measure.common.IndividualCompositeScoreCalculator.ComponentMembership;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureDef;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureEvalType;
+import org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType;
+import org.opencds.cqf.fhir.cr.measure.constant.MeasureConstants;
 import org.opencds.cqf.fhir.cr.measure.r4.utils.R4MeasureServiceUtils;
 
 /**
@@ -121,10 +129,10 @@ public class R4CompositeMeasureEvaluator {
 
     /**
      * Evaluates a composite measure end to end: resolves and evaluates its components, combines their
-     * scores per the composite scoring method, and assembles a composite summary {@link MeasureReport}
-     * carrying the composite score. Only the weighted (component-based) method is implemented so far;
-     * the individual-based methods (all-or-nothing, opportunity, linear) are rejected with a clear
-     * message until their phases land.
+     * results per the composite scoring method, and assembles a composite summary {@link MeasureReport}
+     * carrying the composite score. The weighted (component-based) method combines component summary
+     * scores; the individual-based methods (all-or-nothing, opportunity, subject-level linear) combine
+     * each subject's per-component membership.
      */
     public MeasureReport evaluate(
             Measure composite,
@@ -135,15 +143,106 @@ public class R4CompositeMeasureEvaluator {
             Parameters parameters) {
 
         var scoringMethod = compositeDef.compositeScoring();
-        if (scoringMethod != CompositeMeasureScoring.WEIGHTED) {
+        if (scoringMethod == null) {
             throw new InvalidRequestException(
-                    "Composite measure scoring method '%s' is not yet implemented for measure: %s. Only 'weighted' is supported."
-                            .formatted(scoringMethod == null ? "unknown" : scoringMethod.toCode(), compositeDef.url()));
+                    "Composite measure has no composite scoring method: %s".formatted(compositeDef.url()));
         }
 
         var evaluations = evaluateComponents(compositeDef, subjectId, periodStart, periodEnd, parameters);
-        var score = weightedScore(evaluations);
-        return buildCompositeReport(composite, compositeDef, evaluations, score, subjectId);
+
+        return switch (scoringMethod) {
+            case WEIGHTED ->
+                buildCompositeReport(
+                        composite, compositeDef, evaluations, weightedScore(evaluations), Map.of(), subjectId);
+            case ALL_OR_NOTHING, OPPORTUNITY, LINEAR ->
+                evaluateIndividualBased(composite, compositeDef, evaluations, scoringMethod, subjectId);
+        };
+    }
+
+    /**
+     * Combines per-subject component membership into an individual-based composite score
+     * (all-or-nothing, opportunity, or subject-level linear) and assembles the composite report with
+     * the corresponding population counts.
+     */
+    private MeasureReport evaluateIndividualBased(
+            Measure composite,
+            MeasureDef compositeDef,
+            List<ComponentEvaluation> evaluations,
+            CompositeMeasureScoring scoringMethod,
+            @Nullable String subjectId) {
+
+        var memberships = new ArrayList<ComponentMembership>();
+        var initialPopulationUnion = new TreeSet<String>();
+        for (ComponentEvaluation evaluation : evaluations) {
+            var groupDef = selectGroupDef(
+                    evaluation.componentDef(), evaluation.component().groupId());
+            var canonical = evaluation.component().canonical();
+            var denominator = requiredPopulationSubjects(groupDef, MeasurePopulationType.DENOMINATOR, canonical);
+            var numerator = requiredPopulationSubjects(groupDef, MeasurePopulationType.NUMERATOR, canonical);
+            memberships.add(new ComponentMembership(denominator, numerator));
+            initialPopulationUnion.addAll(
+                    optionalPopulationSubjects(groupDef, MeasurePopulationType.INITIALPOPULATION));
+        }
+
+        var denominator = IndividualCompositeScoreCalculator.compositeDenominator(memberships);
+
+        BigDecimal score;
+        Map<MeasurePopulationType, Integer> populationCounts;
+        switch (scoringMethod) {
+            case ALL_OR_NOTHING -> {
+                score = IndividualCompositeScoreCalculator.allOrNothing(memberships);
+                var numerator = IndividualCompositeScoreCalculator.allOrNothingNumerator(memberships);
+                populationCounts = new LinkedHashMap<>();
+                populationCounts.put(MeasurePopulationType.INITIALPOPULATION, initialPopulationUnion.size());
+                populationCounts.put(MeasurePopulationType.DENOMINATOR, denominator.size());
+                populationCounts.put(MeasurePopulationType.NUMERATOR, numerator.size());
+            }
+            case OPPORTUNITY -> {
+                score = IndividualCompositeScoreCalculator.opportunity(memberships);
+                // Opportunity aggregates (subject, component) pairs: the denominator/numerator counts are
+                // the totals of the component denominators/numerators, not subject counts.
+                int denominatorOpportunities = memberships.stream()
+                        .mapToInt(m -> m.denominator().size())
+                        .sum();
+                int numeratorOpportunities =
+                        memberships.stream().mapToInt(m -> m.numerator().size()).sum();
+                populationCounts = new LinkedHashMap<>();
+                populationCounts.put(MeasurePopulationType.DENOMINATOR, denominatorOpportunities);
+                populationCounts.put(MeasurePopulationType.NUMERATOR, numeratorOpportunities);
+            }
+            default -> {
+                // LINEAR: the numerator is a per-subject fraction, so only subject-count populations apply.
+                score = IndividualCompositeScoreCalculator.linear(memberships);
+                populationCounts = new LinkedHashMap<>();
+                populationCounts.put(MeasurePopulationType.INITIALPOPULATION, initialPopulationUnion.size());
+                populationCounts.put(MeasurePopulationType.DENOMINATOR, denominator.size());
+            }
+        }
+
+        return buildCompositeReport(composite, compositeDef, evaluations, score, populationCounts, subjectId);
+    }
+
+    private Set<String> requiredPopulationSubjects(
+            @Nullable GroupDef groupDef, MeasurePopulationType type, String componentCanonical) {
+        if (groupDef == null) {
+            throw new InvalidRequestException(
+                    "Composite component %s has no evaluable group".formatted(componentCanonical));
+        }
+        var populationDef = groupDef.findPopulationByType(type);
+        if (populationDef == null) {
+            throw new InvalidRequestException(
+                    "Composite component %s is missing a %s population; individual-based composites require proportion components"
+                            .formatted(componentCanonical, type.toCode()));
+        }
+        return new TreeSet<>(populationDef.getSubjects());
+    }
+
+    private Set<String> optionalPopulationSubjects(@Nullable GroupDef groupDef, MeasurePopulationType type) {
+        if (groupDef == null) {
+            return Set.of();
+        }
+        var populationDef = groupDef.findPopulationByType(type);
+        return populationDef == null ? Set.of() : new TreeSet<>(populationDef.getSubjects());
     }
 
     /**
@@ -175,6 +274,7 @@ public class R4CompositeMeasureEvaluator {
             MeasureDef compositeDef,
             List<ComponentEvaluation> evaluations,
             BigDecimal score,
+            Map<MeasurePopulationType, Integer> populationCounts,
             @Nullable String subjectId) {
 
         var report = new MeasureReport();
@@ -199,6 +299,14 @@ public class R4CompositeMeasureEvaluator {
         if (!compositeDef.groups().isEmpty() && compositeDef.groups().get(0).id() != null) {
             reportGroup.setId(compositeDef.groups().get(0).id());
         }
+        populationCounts.forEach((type, count) -> reportGroup
+                .addPopulation()
+                .setCode(new CodeableConcept()
+                        .addCoding(new Coding()
+                                .setSystem(MeasureConstants.URL_CODESYSTEM_MEASURE_POPULATION)
+                                .setCode(type.toCode())
+                                .setDisplay(type.getDisplay())))
+                .setCount(count));
         reportGroup.setMeasureScore(new Quantity().setValue(score));
 
         // Attach each component's report for traceability, and reference it as an evaluated resource.

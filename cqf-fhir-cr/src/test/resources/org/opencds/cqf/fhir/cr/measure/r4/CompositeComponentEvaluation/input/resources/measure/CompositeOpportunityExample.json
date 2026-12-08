@@ -1,0 +1,43 @@
+{
+  "id": "CompositeOpportunityExample",
+  "resourceType": "Measure",
+  "url": "http://example.com/Measure/CompositeOpportunityExample",
+  "name": "CompositeOpportunityExample",
+  "title": "Opportunity",
+  "status": "active",
+  "experimental": true,
+  "description": "Synthetic opportunity composite over two boolean-basis proportion components. Composite = sum(component numerators)/sum(component denominators) = (2+3)/(4+4) = 0.625.",
+  "compositeScoring": {
+    "coding": [
+      {
+        "system": "http://terminology.hl7.org/CodeSystem/composite-measure-scoring",
+        "code": "opportunity",
+        "display": "Opportunity"
+      }
+    ]
+  },
+  "improvementNotation": {
+    "coding": [
+      {
+        "system": "http://terminology.hl7.org/CodeSystem/measure-improvement-notation",
+        "code": "increase"
+      }
+    ]
+  },
+  "relatedArtifact": [
+    { "type": "composed-of", "display": "Composite Component A", "resource": "http://example.com/Measure/CompositeComponentA" },
+    { "type": "composed-of", "display": "Composite Component B", "resource": "http://example.com/Measure/CompositeComponentB" }
+  ],
+  "group": [
+    {
+      "id": "primary",
+      "extension": [
+        { "url": "http://hl7.org/fhir/uv/cqm/StructureDefinition/cqm-populationBasis", "valueCode": "boolean" },
+        { "url": "http://hl7.org/fhir/uv/cqm/StructureDefinition/cqm-scoring", "valueCodeableConcept": { "coding": [ { "system": "http://terminology.hl7.org/CodeSystem/measure-scoring", "code": "composite", "display": "Composite" } ] } },
+        { "url": "http://hl7.org/fhir/uv/cqm/StructureDefinition/cqm-compositeScoring", "valueCodeableConcept": { "coding": [ { "system": "http://terminology.hl7.org/CodeSystem/composite-measure-scoring", "code": "opportunity", "display": "Opportunity" } ] } },
+        { "url": "http://hl7.org/fhir/uv/cqm/StructureDefinition/cqm-component", "valueRelatedArtifact": { "type": "composed-of", "display": "Composite Component A", "resource": "http://example.com/Measure/CompositeComponentA" } },
+        { "url": "http://hl7.org/fhir/uv/cqm/StructureDefinition/cqm-component", "valueRelatedArtifact": { "type": "composed-of", "display": "Composite Component B", "resource": "http://example.com/Measure/CompositeComponentB" } }
+      ]
+    }
+  ]
+}

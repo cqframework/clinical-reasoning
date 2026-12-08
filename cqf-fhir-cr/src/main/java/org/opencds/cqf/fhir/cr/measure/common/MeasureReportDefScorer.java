@@ -165,9 +165,10 @@ public class MeasureReportDefScorer {
                 return null;
 
             default:
-                // Note: COMPOSITE measure scoring not yet implemented (enum value not defined in MeasureScoring)
-                // When COMPOSITE is added to MeasureScoring enum, add explicit case here
-                // Composite measures combine multiple component measures using different aggregation methods
+                // COMPOSITE scoring does not flow through this scorer: a composite has no primary library
+                // and no CQL-evaluated populations, so it is scored from its components by
+                // R4CompositeMeasureEvaluator (see IndividualCompositeScoreCalculator / CompositeScoreCalculator),
+                // which delegate the final arithmetic back to MeasureScoreCalculator.
                 logger.warn("Unsupported measure scoring type: {} for measure: {}", measureScoring, measureUrl);
                 return null;
         }

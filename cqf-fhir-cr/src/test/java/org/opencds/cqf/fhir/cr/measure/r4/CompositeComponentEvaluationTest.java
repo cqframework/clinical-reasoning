@@ -119,10 +119,12 @@ class CompositeComponentEvaluationTest {
 
     @Test
     void linearCompositeScores() {
-        // Average per-subject fraction = (1 + 1 + 0.5 + 0) / 4 = 0.625.
+        // Average per-subject fraction = (1 + 1 + 0.5 + 0) / 4 = 0.625. Linear is scored as a
+        // continuous-variable measure, so the population is measure-population, not denominator.
         var group = evaluateCompositeGroup("CompositeLinearExample");
         assertScore(group, "0.625");
-        assertEquals(4, populationCount(group, MeasurePopulationType.DENOMINATOR));
+        assertEquals(4, populationCount(group, MeasurePopulationType.MEASUREPOPULATION));
+        assertEquals(4, populationCount(group, MeasurePopulationType.MEASUREOBSERVATION));
     }
 
     @Test
@@ -134,6 +136,18 @@ class CompositeComponentEvaluationTest {
         assertScore(group, "0.5");
         assertEquals(4, populationCount(group, MeasurePopulationType.DENOMINATOR));
         assertEquals(2, populationCount(group, MeasurePopulationType.NUMERATOR));
+    }
+
+    @Test
+    void opportunityCompositeHonorsComponentDenominatorExclusion() {
+        // Component Excl excludes the 2010 patient from its denominator. Denominator opportunities
+        // 4 + 4 = 8, denominator-exclusion 1, numerator opportunities 2 + 3 = 5, so 5 / (8 - 1).
+        // Without exclusion handling this would be 5/8 = 0.625.
+        var group = evaluateCompositeGroup("CompositeExclusionOpportunityExample");
+        assertScore(group, "0.7142857142857143");
+        assertEquals(8, populationCount(group, MeasurePopulationType.DENOMINATOR));
+        assertEquals(1, populationCount(group, MeasurePopulationType.DENOMINATOREXCLUSION));
+        assertEquals(5, populationCount(group, MeasurePopulationType.NUMERATOR));
     }
 
     private MeasureReport.MeasureReportGroupComponent evaluateCompositeGroup(String measureId) {

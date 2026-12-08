@@ -1,0 +1,43 @@
+{
+  "id": "CompositeExclusionOpportunityExample",
+  "resourceType": "Measure",
+  "url": "http://example.com/Measure/CompositeExclusionOpportunityExample",
+  "name": "CompositeExclusionOpportunityExample",
+  "title": "Opportunity with Denominator Exclusion",
+  "status": "active",
+  "experimental": true,
+  "description": "Synthetic opportunity composite over component A (no exclusions) and component Excl (which excludes the 2010 patient from its denominator). Denominator opportunities = 4 + 4 = 8, denominator-exclusion = 1, numerator opportunities = 2 + 3 = 5, so the score is 5 / (8 - 1) = 0.7142857142857143. Without exclusion handling the score would be 5/8 = 0.625.",
+  "compositeScoring": {
+    "coding": [
+      {
+        "system": "http://terminology.hl7.org/CodeSystem/composite-measure-scoring",
+        "code": "opportunity",
+        "display": "Opportunity"
+      }
+    ]
+  },
+  "improvementNotation": {
+    "coding": [
+      {
+        "system": "http://terminology.hl7.org/CodeSystem/measure-improvement-notation",
+        "code": "increase"
+      }
+    ]
+  },
+  "relatedArtifact": [
+    { "type": "composed-of", "display": "Composite Component A", "resource": "http://example.com/Measure/CompositeComponentA" },
+    { "type": "composed-of", "display": "Composite Component Excl", "resource": "http://example.com/Measure/CompositeComponentExcl" }
+  ],
+  "group": [
+    {
+      "id": "primary",
+      "extension": [
+        { "url": "http://hl7.org/fhir/uv/cqm/StructureDefinition/cqm-populationBasis", "valueCode": "boolean" },
+        { "url": "http://hl7.org/fhir/uv/cqm/StructureDefinition/cqm-scoring", "valueCodeableConcept": { "coding": [ { "system": "http://terminology.hl7.org/CodeSystem/measure-scoring", "code": "composite", "display": "Composite" } ] } },
+        { "url": "http://hl7.org/fhir/uv/cqm/StructureDefinition/cqm-compositeScoring", "valueCodeableConcept": { "coding": [ { "system": "http://terminology.hl7.org/CodeSystem/composite-measure-scoring", "code": "opportunity", "display": "Opportunity" } ] } },
+        { "url": "http://hl7.org/fhir/uv/cqm/StructureDefinition/cqm-component", "valueRelatedArtifact": { "type": "composed-of", "display": "Composite Component A", "resource": "http://example.com/Measure/CompositeComponentA" } },
+        { "url": "http://hl7.org/fhir/uv/cqm/StructureDefinition/cqm-component", "valueRelatedArtifact": { "type": "composed-of", "display": "Composite Component Excl", "resource": "http://example.com/Measure/CompositeComponentExcl" } }
+      ]
+    }
+  ]
+}

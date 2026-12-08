@@ -57,6 +57,9 @@ public final class CompositeScoreCalculator {
 
             BigDecimal normalized = clampToUnitInterval(
                     component.score().subtract(low).divide(high.subtract(low), MathContext.DECIMAL64));
+            // Polarity adjustment: the BigDecimal equivalent of
+            // MeasureScoreCalculator.scoreGroupAccordingToIncreaseImprovementNotation (a = n for increase,
+            // 1 - n for decrease), kept in BigDecimal so the weighted sum is not downgraded to double.
             BigDecimal adjusted =
                     component.increaseImprovementNotation() ? normalized : BigDecimal.ONE.subtract(normalized);
 

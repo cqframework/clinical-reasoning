@@ -173,49 +173,54 @@ public class R4CompositeMeasureEvaluator {
 
         var memberships = new ArrayList<ComponentMembership>();
         var initialPopulationUnion = new TreeSet<String>();
+        int initialPopulationOpportunities = 0;
         for (ComponentEvaluation evaluation : evaluations) {
             var groupDef = selectGroupDef(
                     evaluation.componentDef(), evaluation.component().groupId());
             var canonical = evaluation.component().canonical();
-            var denominator = requiredPopulationSubjects(groupDef, MeasurePopulationType.DENOMINATOR, canonical);
-            var numerator = requiredPopulationSubjects(groupDef, MeasurePopulationType.NUMERATOR, canonical);
-            memberships.add(new ComponentMembership(denominator, numerator));
-            initialPopulationUnion.addAll(
-                    optionalPopulationSubjects(groupDef, MeasurePopulationType.INITIALPOPULATION));
+            memberships.add(new ComponentMembership(
+                    requiredPopulationSubjects(groupDef, MeasurePopulationType.DENOMINATOR, canonical),
+                    optionalPopulationSubjects(groupDef, MeasurePopulationType.DENOMINATOREXCLUSION),
+                    optionalPopulationSubjects(groupDef, MeasurePopulationType.DENOMINATOREXCEPTION),
+                    requiredPopulationSubjects(groupDef, MeasurePopulationType.NUMERATOR, canonical),
+                    optionalPopulationSubjects(groupDef, MeasurePopulationType.NUMERATOREXCLUSION)));
+            var componentIp = optionalPopulationSubjects(groupDef, MeasurePopulationType.INITIALPOPULATION);
+            initialPopulationUnion.addAll(componentIp);
+            initialPopulationOpportunities += componentIp.size();
         }
 
-        var denominator = IndividualCompositeScoreCalculator.compositeDenominator(memberships);
-
         BigDecimal score;
-        Map<MeasurePopulationType, Integer> populationCounts;
+        var populationCounts = new LinkedHashMap<MeasurePopulationType, Integer>();
         switch (scoringMethod) {
             case ALL_OR_NOTHING -> {
-                score = IndividualCompositeScoreCalculator.allOrNothing(memberships);
-                var numerator = IndividualCompositeScoreCalculator.allOrNothingNumerator(memberships);
-                populationCounts = new LinkedHashMap<>();
+                var result = IndividualCompositeScoreCalculator.allOrNothing(memberships);
+                score = result.score();
+                // Subject basis: counts are numbers of patients.
                 populationCounts.put(MeasurePopulationType.INITIALPOPULATION, initialPopulationUnion.size());
-                populationCounts.put(MeasurePopulationType.DENOMINATOR, denominator.size());
-                populationCounts.put(MeasurePopulationType.NUMERATOR, numerator.size());
+                populationCounts.put(MeasurePopulationType.DENOMINATOR, (int) result.denominator());
+                populationCounts.put(MeasurePopulationType.DENOMINATOREXCLUSION, (int) result.denominatorExclusion());
+                populationCounts.put(MeasurePopulationType.DENOMINATOREXCEPTION, (int) result.denominatorException());
+                populationCounts.put(MeasurePopulationType.NUMERATOR, (int) result.numerator());
             }
             case OPPORTUNITY -> {
-                score = IndividualCompositeScoreCalculator.opportunity(memberships);
-                // Opportunity aggregates (subject, component) pairs: the denominator/numerator counts are
-                // the totals of the component denominators/numerators, not subject counts.
-                int denominatorOpportunities = memberships.stream()
-                        .mapToInt(m -> m.denominator().size())
-                        .sum();
-                int numeratorOpportunities =
-                        memberships.stream().mapToInt(m -> m.numerator().size()).sum();
-                populationCounts = new LinkedHashMap<>();
-                populationCounts.put(MeasurePopulationType.DENOMINATOR, denominatorOpportunities);
-                populationCounts.put(MeasurePopulationType.NUMERATOR, numeratorOpportunities);
+                var result = IndividualCompositeScoreCalculator.opportunity(memberships);
+                score = result.score();
+                // Opportunity basis: counts are (subject, component) care opportunities.
+                populationCounts.put(MeasurePopulationType.INITIALPOPULATION, initialPopulationOpportunities);
+                populationCounts.put(MeasurePopulationType.DENOMINATOR, (int) result.denominator());
+                populationCounts.put(MeasurePopulationType.DENOMINATOREXCLUSION, (int) result.denominatorExclusion());
+                populationCounts.put(MeasurePopulationType.DENOMINATOREXCEPTION, (int) result.denominatorException());
+                populationCounts.put(MeasurePopulationType.NUMERATOR, (int) result.numerator());
             }
             default -> {
-                // LINEAR: the numerator is a per-subject fraction, so only subject-count populations apply.
-                score = IndividualCompositeScoreCalculator.linear(memberships);
-                populationCounts = new LinkedHashMap<>();
+                // LINEAR: scored as a continuous-variable measure over per-subject observations.
+                var result = IndividualCompositeScoreCalculator.linear(memberships);
+                score = result.score();
                 populationCounts.put(MeasurePopulationType.INITIALPOPULATION, initialPopulationUnion.size());
-                populationCounts.put(MeasurePopulationType.DENOMINATOR, denominator.size());
+                populationCounts.put(MeasurePopulationType.MEASUREPOPULATION, (int) result.measurePopulation());
+                populationCounts.put(
+                        MeasurePopulationType.MEASUREPOPULATIONEXCLUSION, (int) result.measurePopulationExclusion());
+                populationCounts.put(MeasurePopulationType.MEASUREOBSERVATION, (int) result.measureObservation());
             }
         }
 
@@ -307,7 +312,10 @@ public class R4CompositeMeasureEvaluator {
                                 .setCode(type.toCode())
                                 .setDisplay(type.getDisplay())))
                 .setCount(count));
-        reportGroup.setMeasureScore(new Quantity().setValue(score));
+        // A null score means no effective denominator (as for any other measure): report no score.
+        if (score != null) {
+            reportGroup.setMeasureScore(new Quantity().setValue(score));
+        }
 
         // Attach each component's report for traceability, and reference it as an evaluated resource.
         int index = 0;

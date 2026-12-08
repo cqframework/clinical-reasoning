@@ -35,16 +35,17 @@ class CompositeScoreCalculatorTest {
 
     @Test
     void weightedWithScoreRangesAndDecreasePolarityMatchesIgDiabetesExample() {
-        // FHIR CQM IG DiabetesCareWeightedComposite worked example (composite-measures page):
-        //   HbA1c poor control proportion 0.25, no range, decrease, weight 0.4 -> adjusted 0.75
-        //   ED visits 42 per 1,000 patient-months, range 0..100, decrease, weight 0.3 -> adjusted 0.58
-        //   Days to follow-up 9, range 0..30, decrease, weight 0.3 -> adjusted 0.70
-        //   composite = (0.4*0.75) + (0.3*0.58) + (0.3*0.70) = 0.684
+        // FHIR CQM IG DiabetesCareWeightedComposite, matching the shipped summary MeasureReport example
+        // (MeasureReport-DiabetesCareWeightedComposite-summary): all three components are decrease notation.
+        //   HbA1c poor control proportion 0.4, range 0..1 (default), decrease, weight 0.4 -> adjusted 0.6
+        //   ED visits 50 per 1,000 patient-months, range 0..100, decrease, weight 0.3 -> adjusted 0.5
+        //   Days to follow-up 9 (median), range 0..30, decrease, weight 0.3 -> adjusted 0.7
+        //   composite = ((0.4*0.6) + (0.3*0.5) + (0.3*0.7)) / (0.4+0.3+0.3) = 0.6
         var score = CompositeScoreCalculator.weighted(List.of(
-                component("0.25", null, null, "0.4", false),
-                component("42", "0", "100", "0.3", false),
+                component("0.4", null, null, "0.4", false),
+                component("50", "0", "100", "0.3", false),
                 component("9", "0", "30", "0.3", false)));
-        assertScore("0.684", score);
+        assertScore("0.6", score);
     }
 
     @Test

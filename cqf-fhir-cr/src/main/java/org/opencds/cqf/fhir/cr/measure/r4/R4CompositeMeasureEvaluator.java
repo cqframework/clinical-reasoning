@@ -6,16 +6,24 @@ import jakarta.annotation.Nullable;
 import java.math.BigDecimal;
 import java.time.ZonedDateTime;
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.hl7.fhir.r4.model.Measure;
 import org.hl7.fhir.r4.model.MeasureReport;
 import org.hl7.fhir.r4.model.MeasureReport.MeasureReportGroupComponent;
+import org.hl7.fhir.r4.model.MeasureReport.MeasureReportStatus;
 import org.hl7.fhir.r4.model.Parameters;
+import org.hl7.fhir.r4.model.Quantity;
+import org.hl7.fhir.r4.model.Reference;
 import org.opencds.cqf.fhir.cql.Engines;
 import org.opencds.cqf.fhir.cr.measure.MeasureEvaluationOptions;
 import org.opencds.cqf.fhir.cr.measure.common.ComponentDef;
+import org.opencds.cqf.fhir.cr.measure.common.CompositeMeasureScoring;
+import org.opencds.cqf.fhir.cr.measure.common.CompositeScoreCalculator;
+import org.opencds.cqf.fhir.cr.measure.common.CompositeScoreCalculator.WeightedComponent;
+import org.opencds.cqf.fhir.cr.measure.common.GroupDef;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureDef;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureEvalType;
 import org.opencds.cqf.fhir.cr.measure.r4.utils.R4MeasureServiceUtils;
@@ -109,6 +117,126 @@ public class R4CompositeMeasureEvaluator {
             evaluations.add(new ComponentEvaluation(component, captured.measureDef(), report, score));
         }
         return evaluations;
+    }
+
+    /**
+     * Evaluates a composite measure end to end: resolves and evaluates its components, combines their
+     * scores per the composite scoring method, and assembles a composite summary {@link MeasureReport}
+     * carrying the composite score. Only the weighted (component-based) method is implemented so far;
+     * the individual-based methods (all-or-nothing, opportunity, linear) are rejected with a clear
+     * message until their phases land.
+     */
+    public MeasureReport evaluate(
+            Measure composite,
+            MeasureDef compositeDef,
+            String subjectId,
+            @Nullable ZonedDateTime periodStart,
+            @Nullable ZonedDateTime periodEnd,
+            Parameters parameters) {
+
+        var scoringMethod = compositeDef.compositeScoring();
+        if (scoringMethod != CompositeMeasureScoring.WEIGHTED) {
+            throw new InvalidRequestException(
+                    "Composite measure scoring method '%s' is not yet implemented for measure: %s. Only 'weighted' is supported."
+                            .formatted(scoringMethod == null ? "unknown" : scoringMethod.toCode(), compositeDef.url()));
+        }
+
+        var evaluations = evaluateComponents(compositeDef, subjectId, periodStart, periodEnd, parameters);
+        var score = weightedScore(evaluations);
+        return buildCompositeReport(composite, compositeDef, evaluations, score, subjectId);
+    }
+
+    /**
+     * Combines the component evaluations into a weighted composite score using
+     * {@link CompositeScoreCalculator}. Each component's polarity is taken from the improvement
+     * notation of the group that produced its score.
+     */
+    BigDecimal weightedScore(List<ComponentEvaluation> evaluations) {
+        List<WeightedComponent> weightedComponents = new ArrayList<>();
+        for (ComponentEvaluation evaluation : evaluations) {
+            if (evaluation.score() == null) {
+                throw new InvalidRequestException("Composite component produced no score: %s"
+                        .formatted(evaluation.component().canonical()));
+            }
+            var component = evaluation.component();
+            var groupDef = selectGroupDef(evaluation.componentDef(), component.groupId());
+            weightedComponents.add(new WeightedComponent(
+                    evaluation.score(),
+                    component.scoreRangeLow() != null ? BigDecimal.valueOf(component.scoreRangeLow()) : null,
+                    component.scoreRangeHigh() != null ? BigDecimal.valueOf(component.scoreRangeHigh()) : null,
+                    BigDecimal.valueOf(component.weight()),
+                    groupDef == null || groupDef.isIncreaseImprovementNotation()));
+        }
+        return CompositeScoreCalculator.weighted(weightedComponents);
+    }
+
+    private MeasureReport buildCompositeReport(
+            Measure composite,
+            MeasureDef compositeDef,
+            List<ComponentEvaluation> evaluations,
+            BigDecimal score,
+            @Nullable String subjectId) {
+
+        var report = new MeasureReport();
+        report.setStatus(MeasureReportStatus.COMPLETE);
+        report.setType(MeasureReport.MeasureReportType.SUMMARY);
+        if (subjectId != null && !subjectId.isBlank()) {
+            report.setSubject(new Reference(subjectId));
+        }
+        // Reuse the measurement period already resolved on the component reports.
+        evaluations.stream()
+                .map(ComponentEvaluation::report)
+                .filter(MeasureReport::hasPeriod)
+                .findFirst()
+                .ifPresent(componentReport -> report.setPeriod(componentReport.getPeriod()));
+        report.setMeasure(measureUrl(composite));
+        report.setDate(new Date());
+        if (composite.hasImprovementNotation()) {
+            report.setImprovementNotation(composite.getImprovementNotation());
+        }
+
+        var reportGroup = report.addGroup();
+        if (!compositeDef.groups().isEmpty() && compositeDef.groups().get(0).id() != null) {
+            reportGroup.setId(compositeDef.groups().get(0).id());
+        }
+        reportGroup.setMeasureScore(new Quantity().setValue(score));
+
+        // Attach each component's report for traceability, and reference it as an evaluated resource.
+        int index = 0;
+        for (ComponentEvaluation evaluation : evaluations) {
+            var componentReport = evaluation.report();
+            if (componentReport.getIdElement() == null
+                    || !componentReport.getIdElement().hasIdPart()) {
+                componentReport.setId("component-" + index);
+            }
+            report.addContained(componentReport);
+            report.addEvaluatedResource(
+                    new Reference("#" + componentReport.getIdElement().getIdPart()));
+            index++;
+        }
+
+        return report;
+    }
+
+    @Nullable
+    private GroupDef selectGroupDef(MeasureDef componentDef, @Nullable String groupId) {
+        if (componentDef.groups().isEmpty()) {
+            return null;
+        }
+        if (groupId == null || groupId.isBlank()) {
+            return componentDef.groups().get(0);
+        }
+        return componentDef.groups().stream()
+                .filter(g -> groupId.equals(g.id()))
+                .findFirst()
+                .orElse(componentDef.groups().get(0));
+    }
+
+    private static String measureUrl(Measure composite) {
+        if (composite.hasUrl() && !composite.getUrl().contains("|") && composite.hasVersion()) {
+            return composite.getUrl() + "|" + composite.getVersion();
+        }
+        return composite.getUrl();
     }
 
     private Measure resolveComponentMeasure(String canonical) {

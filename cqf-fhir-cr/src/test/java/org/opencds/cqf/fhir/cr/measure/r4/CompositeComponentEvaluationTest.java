@@ -1,9 +1,9 @@
 package org.opencds.cqf.fhir.cr.measure.r4;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.junit.jupiter.api.Assertions.fail;
 
-import ca.uhn.fhir.rest.server.exceptions.InvalidRequestException;
+import java.math.BigDecimal;
 import org.junit.jupiter.api.Test;
 import org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType;
 import org.opencds.cqf.fhir.cr.measure.r4.Measure.Given;
@@ -18,10 +18,8 @@ import org.opencds.cqf.fhir.cr.measure.r4.Measure.Given;
  * scoring phases a stable, license-clean foundation to build on.
  *
  * <p>{@code CompositeWeightedExample} is a weighted (component-based) composite over those two
- * components (weights 0.4 and 0.6). Its expected composite score is
- * {@code (0.4 * 0.5) + (0.6 * 0.75) = 0.65}. Until the weighted-scoring phase lands it fails fast
- * with a clear "not yet implemented" message; this test locks in that behavior and will be updated
- * to assert the 0.65 score once the implementation is in place.
+ * components (weights 0.4 and 0.6), evaluated end to end through {@code $evaluate-measure}. Its
+ * composite score is {@code (0.4 * 0.5) + (0.6 * 0.75) = 0.65}.
  */
 class CompositeComponentEvaluationTest {
 
@@ -82,22 +80,21 @@ class CompositeComponentEvaluationTest {
     }
 
     @Test
-    void weightedCompositeNotYetImplemented() {
-        var evaluate = given.when()
+    void weightedCompositeScores() {
+        var report = given.when()
                 .measureId("CompositeWeightedExample")
                 .reportType("population")
                 .subject(GROUP)
                 .periodStart(PERIOD_START)
                 .periodEnd(PERIOD_END)
-                .evaluate();
-        try {
-            evaluate.then();
-            fail("Composite scoring is not yet implemented and should fail");
-        } catch (InvalidRequestException e) {
-            assertTrue(
-                    e.getMessage()
-                            .contains(
-                                    "Composite measure scoring is not yet implemented for measure: http://example.com/Measure/CompositeWeightedExample."));
-        }
+                .evaluate()
+                .then()
+                .measureReport();
+
+        assertEquals(1, report.getGroup().size());
+        var group = report.getGroupFirstRep();
+        assertTrue(group.hasMeasureScore(), "composite group should have a measure score");
+        // (0.4 * 0.5) + (0.6 * 0.75) = 0.65; compareTo is scale-insensitive.
+        assertEquals(0, group.getMeasureScore().getValue().compareTo(new BigDecimal("0.65")));
     }
 }

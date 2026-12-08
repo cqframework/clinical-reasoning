@@ -255,6 +255,15 @@ public class R4MultiMeasureService implements R4MeasureEvaluatorSingle, R4Measur
 
         final List<Measure> measures = r4MeasureServiceUtilsToUse.getMeasures(measureRefs);
 
+        // Composite measures have no primary library of their own; they are evaluated by resolving and
+        // combining their components rather than through the CQL engine path below. Intercept a single
+        // composite here, before the library check rejects it. (A composite inside a multi-measure list
+        // is not yet supported and still falls through to the standard fail-fast.)
+        if (measures.size() == 1 && measures.get(0).hasCompositeScoring()) {
+            return evaluateCompositeMeasure(
+                    measures.get(0), resolvedRepo, periodStart, periodEnd, subjectToUse, parameters);
+        }
+
         log.debug("multi-evaluate-measure, measures to evaluate: {}", measures.size());
 
         var evalType = r4MeasureServiceUtilsToUse.getMeasureEvalType(reportType, subjectToUse);
@@ -302,6 +311,21 @@ public class R4MultiMeasureService implements R4MeasureEvaluatorSingle, R4Measur
                 evalType,
                 reporter,
                 productLine);
+    }
+
+    private List<List<MeasureDefAndR4MeasureReport>> evaluateCompositeMeasure(
+            Measure composite,
+            IRepository resolvedRepo,
+            @Nullable ZonedDateTime periodStart,
+            @Nullable ZonedDateTime periodEnd,
+            String subject,
+            Parameters parameters) {
+
+        var compositeDef = new R4MeasureDefBuilder().build(composite);
+        var evaluator = new R4CompositeMeasureEvaluator(resolvedRepo, measureEvaluationOptions);
+        var report = evaluator.evaluate(composite, compositeDef, subject, periodStart, periodEnd, parameters);
+        initializeReport(report);
+        return List.of(List.of(new MeasureDefAndR4MeasureReport(compositeDef, report)));
     }
 
     private List<List<MeasureDefAndR4MeasureReport>> populationOrSingleMeasureReport(

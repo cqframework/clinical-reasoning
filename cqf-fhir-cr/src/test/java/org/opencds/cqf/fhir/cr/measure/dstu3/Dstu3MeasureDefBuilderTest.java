@@ -118,6 +118,42 @@ class Dstu3MeasureDefBuilderTest {
     }
 
     @Test
+    void defBuilderFailsFastForCompositeScoringElement() {
+        // IG-shaped composite: declared via the `compositeScoring` element with NO measure-level
+        // `scoring`. This shape previously slipped past the composite guard and died with a misleading
+        // "MeasureScoring must be specified" error; it must now fail fast with the "not yet implemented"
+        // message instead.
+        var measure = new Measure();
+        measure.setId("CompositeByElement");
+        measure.setUrl("http://example.com/Measure/CompositeByElement");
+        measure.setCompositeScoring(new CodeableConcept()
+                .addCoding(new Coding()
+                        .setSystem("http://terminology.hl7.org/CodeSystem/composite-measure-scoring")
+                        .setCode("weighted")));
+        var grp = measure.addGroup().addPopulation();
+        grp.setId("pop-id");
+        grp.getCode().getCodingFirstRep().setCode(MeasurePopulationType.INITIALPOPULATION.toCode());
+
+        var e = assertThrows(InvalidRequestException.class, () -> BUILDER.build(measure));
+        assertTrue(e.getMessage().contains("Composite measure scoring is not yet implemented for STU3."));
+    }
+
+    @Test
+    void defBuilderFailsFastForMeasureLevelCompositeScoring() {
+        // Composite declared via the measure-level `scoring` code.
+        var measure = new Measure();
+        measure.setId("CompositeByScoring");
+        measure.setUrl("http://example.com/Measure/CompositeByScoring");
+        measure.setScoring(new CodeableConcept().addCoding(new Coding().setCode("composite")));
+        var grp = measure.addGroup().addPopulation();
+        grp.setId("pop-id");
+        grp.getCode().getCodingFirstRep().setCode(MeasurePopulationType.INITIALPOPULATION.toCode());
+
+        var e = assertThrows(InvalidRequestException.class, () -> BUILDER.build(measure));
+        assertTrue(e.getMessage().contains("Composite measure scoring is not yet implemented for STU3."));
+    }
+
+    @Test
     void defBuilderMeasureScoring() {
         var measure = new Measure();
         measure.setId("123");

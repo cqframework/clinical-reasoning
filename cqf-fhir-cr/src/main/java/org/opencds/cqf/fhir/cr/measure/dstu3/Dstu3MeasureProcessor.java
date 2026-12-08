@@ -28,6 +28,7 @@ import org.opencds.cqf.fhir.cr.measure.common.MeasureEvalType;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureEvaluationResultHandler;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureProcessorTimeUtils;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureReportType;
+import org.opencds.cqf.fhir.cr.measure.common.MeasureScoring;
 import org.opencds.cqf.fhir.cr.measure.common.MultiLibraryIdMeasureEngineDetails;
 import org.opencds.cqf.fhir.cr.measure.common.SubjectProvider;
 import org.opencds.cqf.fhir.utility.repository.FederatedRepository;
@@ -249,10 +250,25 @@ public class Dstu3MeasureProcessor {
     }
 
     private void checkMeasureLibrary(Measure measure) {
+        // Reject composites first: a composite carries no primary library, so the library check below
+        // would otherwise mask the intended "not yet implemented" message with a misleading one.
+        if (isComposite(measure)) {
+            throw new InvalidRequestException("Composite measure scoring is not yet implemented for STU3.");
+        }
         if (!measure.hasLibrary()) {
             throw new InvalidRequestException(
                     "Measure %s does not have a primary library specified".formatted(measure.getUrl()));
         }
+    }
+
+    private static boolean isComposite(Measure measure) {
+        if (measure.hasCompositeScoring()) {
+            return true;
+        }
+        return measure.hasScoring()
+                && MeasureScoring.fromCode(
+                                measure.getScoring().getCodingFirstRep().getCode())
+                        == MeasureScoring.COMPOSITE;
     }
 
     private Map<String, Object> resolveParameterMap(Parameters parameters) {

@@ -52,15 +52,22 @@ public class Dstu3MeasureDefBuilder implements MeasureDefBuilder<Measure> {
             sdes.add(sdeDef);
         }
 
-        // scoring
-        MeasureScoring measureScoring =
-                MeasureScoring.fromCode(measure.getScoring().getCodingFirstRep().getCode());
-        // Composite measure scoring is recognized but not yet implemented (see R4MeasureDefBuilder).
-        // Fail fast rather than silently producing an unscored report.
-        if (measureScoring == MeasureScoring.COMPOSITE) {
-            throw new InvalidRequestException(
-                    "Composite measure scoring is not yet implemented for measure: %s.".formatted(measure.getUrl()));
+        // Composite measure scoring is recognized but not yet implemented for DSTU3. A composite may be
+        // declared either via the measure-level `scoring` code or, as the FHIR CQM IG does, via the
+        // `compositeScoring` element with no measure-level `scoring`. Detect both shapes and fail fast
+        // with a clear message, rather than silently producing an unscored report or the misleading
+        // "MeasureScoring must be specified" error the `compositeScoring`-only shape would otherwise hit.
+        // DSTU3 composite evaluation is out of scope (the FHIR CQM IG is R4-only); R4 provides the full
+        // implementation.
+        if (isComposite(measure)) {
+            throw new InvalidRequestException("Composite measure scoring is not yet implemented for STU3.");
         }
+
+        // scoring
+        MeasureScoring measureScoring = measure.hasScoring()
+                ? MeasureScoring.fromCode(
+                        measure.getScoring().getCodingFirstRep().getCode())
+                : null;
         // populationBasis
         var measureBasis = getMeasureBasis(measure);
         // default value is true
@@ -122,6 +129,21 @@ public class Dstu3MeasureDefBuilder implements MeasureDefBuilder<Measure> {
         }
 
         return new MeasureDef(measure.getIdElement(), measure.getUrl(), measure.getVersion(), groups, sdes);
+    }
+
+    /**
+     * A measure is composite when it carries a {@code compositeScoring} element (the FHIR CQM IG shape,
+     * which has no measure-level {@code scoring}) or declares composite via the measure-level
+     * {@code scoring} code.
+     */
+    private static boolean isComposite(Measure measure) {
+        if (measure.hasCompositeScoring()) {
+            return true;
+        }
+        return measure.hasScoring()
+                && MeasureScoring.fromCode(
+                                measure.getScoring().getCodingFirstRep().getCode())
+                        == MeasureScoring.COMPOSITE;
     }
 
     private ConceptDef conceptToConceptDef(CodeableConcept codeable) {

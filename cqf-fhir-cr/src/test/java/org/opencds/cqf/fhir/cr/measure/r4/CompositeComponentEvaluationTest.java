@@ -125,6 +125,17 @@ class CompositeComponentEvaluationTest {
         assertEquals(4, populationCount(group, MeasurePopulationType.DENOMINATOR));
     }
 
+    @Test
+    void groupIdSelectsDifferentGroupsOfTheSameComponent() {
+        // All-or-nothing over the SAME multi-group component referenced twice (mg-1 = age>=60 numerator,
+        // mg-2 = age>=30 numerator). The component is resolved/evaluated once; each reference reads its
+        // own group. Subjects meeting both numerators are {1950, 1960} -> 2/4 = 0.5.
+        var group = evaluateCompositeGroup("CompositeGroupIdExample");
+        assertScore(group, "0.5");
+        assertEquals(4, populationCount(group, MeasurePopulationType.DENOMINATOR));
+        assertEquals(2, populationCount(group, MeasurePopulationType.NUMERATOR));
+    }
+
     private MeasureReport.MeasureReportGroupComponent evaluateCompositeGroup(String measureId) {
         var report = given.when()
                 .measureId(measureId)

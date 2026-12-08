@@ -66,6 +66,31 @@ class R4CompositeMeasureEvaluatorTest {
                         nonComposite, GROUP, period("2024-01-01"), period("2024-12-31"), new Parameters()));
     }
 
+    @Test
+    void rejectsUnresolvableComponent() {
+        // A composite def whose component canonical does not resolve to any measure in the repository.
+        var measure = new org.hl7.fhir.r4.model.Measure();
+        measure.setId("CompositeMissingComponent");
+        measure.setUrl("http://example.com/Measure/CompositeMissingComponent");
+        measure.setCompositeScoring(new org.hl7.fhir.r4.model.CodeableConcept()
+                .addCoding(new org.hl7.fhir.r4.model.Coding()
+                        .setSystem("http://terminology.hl7.org/CodeSystem/composite-measure-scoring")
+                        .setCode("weighted")));
+        var group = measure.addGroup();
+        var ra = new org.hl7.fhir.r4.model.RelatedArtifact()
+                .setType(org.hl7.fhir.r4.model.RelatedArtifact.RelatedArtifactType.COMPOSEDOF)
+                .setResource("http://example.com/Measure/DoesNotExist");
+        group.addExtension(new org.hl7.fhir.r4.model.Extension(
+                "http://hl7.org/fhir/uv/cqm/StructureDefinition/cqm-component", ra));
+
+        var compositeDef = new R4MeasureDefBuilder().build(measure);
+        var evaluator = new R4CompositeMeasureEvaluator(repository, options);
+        assertThrows(
+                InvalidRequestException.class,
+                () -> evaluator.evaluateComponents(
+                        compositeDef, GROUP, period("2024-01-01"), period("2024-12-31"), new Parameters()));
+    }
+
     private MeasureDef compositeDef(String url) {
         var measure = new R4MeasureServiceUtils(repository).resolveByUrl(url);
         return new R4MeasureDefBuilder().build(measure);

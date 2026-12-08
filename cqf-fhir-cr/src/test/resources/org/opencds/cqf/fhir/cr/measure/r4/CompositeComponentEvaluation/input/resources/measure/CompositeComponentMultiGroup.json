@@ -1,0 +1,70 @@
+{
+  "id": "CompositeComponentMultiGroup",
+  "resourceType": "Measure",
+  "url": "http://example.com/Measure/CompositeComponentMultiGroup",
+  "library": [
+    "http://example.com/Library/CompositeComponentMultiGroup"
+  ],
+  "extension": [ {
+    "url": "http://hl7.org/fhir/us/cqfmeasures/StructureDefinition/cqfm-populationBasis",
+    "valueCode": "boolean"
+  } ],
+  "scoring": {
+    "coding": [
+      {
+        "system": "http://terminology.hl7.org/CodeSystem/measure-scoring",
+        "code": "proportion"
+      }
+    ]
+  },
+  "improvementNotation": {
+    "coding": [
+      {
+        "system": "http://terminology.hl7.org/CodeSystem/measure-improvement-notation",
+        "code": "increase"
+      }
+    ]
+  },
+  "group": [
+    {
+      "id": "mg-1",
+      "population": [
+        {
+          "id": "initial-population-1",
+          "code": { "coding": [ { "system": "http://terminology.hl7.org/CodeSystem/measure-population", "code": "initial-population", "display": "Initial Population" } ] },
+          "criteria": { "language": "text/cql-identifier", "expression": "Initial Population" }
+        },
+        {
+          "id": "denominator-1",
+          "code": { "coding": [ { "system": "http://terminology.hl7.org/CodeSystem/measure-population", "code": "denominator", "display": "Denominator" } ] },
+          "criteria": { "language": "text/cql-identifier", "expression": "Denominator" }
+        },
+        {
+          "id": "numerator-1",
+          "code": { "coding": [ { "system": "http://terminology.hl7.org/CodeSystem/measure-population", "code": "numerator", "display": "Numerator" } ] },
+          "criteria": { "language": "text/cql-identifier", "expression": "Numerator Age 60" }
+        }
+      ]
+    },
+    {
+      "id": "mg-2",
+      "population": [
+        {
+          "id": "initial-population-2",
+          "code": { "coding": [ { "system": "http://terminology.hl7.org/CodeSystem/measure-population", "code": "initial-population", "display": "Initial Population" } ] },
+          "criteria": { "language": "text/cql-identifier", "expression": "Initial Population" }
+        },
+        {
+          "id": "denominator-2",
+          "code": { "coding": [ { "system": "http://terminology.hl7.org/CodeSystem/measure-population", "code": "denominator", "display": "Denominator" } ] },
+          "criteria": { "language": "text/cql-identifier", "expression": "Denominator" }
+        },
+        {
+          "id": "numerator-2",
+          "code": { "coding": [ { "system": "http://terminology.hl7.org/CodeSystem/measure-population", "code": "numerator", "display": "Numerator" } ] },
+          "criteria": { "language": "text/cql-identifier", "expression": "Numerator Age 30" }
+        }
+      ]
+    }
+  ]
+}

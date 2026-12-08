@@ -56,3 +56,7 @@ local.properties
 .cursorignore
 .worktrees
 .claude
+
+# Local-only composite IG acceptance harness: points at a local FHIR CQM IG checkout and is never
+# committed (the IG's component value sets include proprietary VSAC/NCQA terminology).
+cqf-fhir-cr/src/test/java/org/opencds/cqf/fhir/cr/measure/r4/local/

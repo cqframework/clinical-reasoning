@@ -54,4 +54,18 @@ public class MeasureConstants {
     public static final String EXT_AGGREGATION_METHOD_RESULT =
             "http://hl7.org/fhir/us/cqfmeasures/StructureDefinition/extension-aggregationMethodResult";
     public static final String EXT_CQF_EXPRESSION_CODE = "http://hl7.org/fhir/StructureDefinition/cqf-expressionCode";
+
+    // FHIR Clinical Quality Measures (CQM) IG, universal realm, composite-measure extensions.
+    // These are distinct from the US-realm cqfmeasures extensions above.
+    public static final String CQM_EXT_BASE = "http://hl7.org/fhir/uv/cqm/StructureDefinition/";
+    // group-level composite scoring method (mirrors Measure.compositeScoring)
+    public static final String CQM_COMPOSITE_SCORING_EXT_URL = CQM_EXT_BASE + "cqm-compositeScoring";
+    // group-level component of a composite measure; value is a composed-of RelatedArtifact
+    public static final String CQM_COMPONENT_EXT_URL = CQM_EXT_BASE + "cqm-component";
+    // weight of a component within a weighted composite (valueDecimal, default 1)
+    public static final String CQM_WEIGHT_EXT_URL = CQM_EXT_BASE + "cqm-weight";
+    // score range used to normalize a ratio/continuous-variable component score (valueRange)
+    public static final String CQM_SCORE_RANGE_EXT_URL = CQM_EXT_BASE + "cqm-scoreRange";
+    // selects a specific group within a referenced component measure (valueString)
+    public static final String CQM_GROUP_ID_EXT_URL = CQM_EXT_BASE + "cqm-groupId";
 }

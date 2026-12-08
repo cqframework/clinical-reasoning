@@ -2,6 +2,10 @@ package org.opencds.cqf.fhir.cr.measure.r4;
 
 import static org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType.DATEOFCOMPLIANCE;
 import static org.opencds.cqf.fhir.cr.measure.constant.MeasureConstants.CQFM_CARE_GAP_DATE_OF_COMPLIANCE_EXT_URL;
+import static org.opencds.cqf.fhir.cr.measure.constant.MeasureConstants.CQM_COMPONENT_EXT_URL;
+import static org.opencds.cqf.fhir.cr.measure.constant.MeasureConstants.CQM_GROUP_ID_EXT_URL;
+import static org.opencds.cqf.fhir.cr.measure.constant.MeasureConstants.CQM_SCORE_RANGE_EXT_URL;
+import static org.opencds.cqf.fhir.cr.measure.constant.MeasureConstants.CQM_WEIGHT_EXT_URL;
 import static org.opencds.cqf.fhir.cr.measure.constant.MeasureConstants.EXT_CQFM_CRITERIA_REFERENCE;
 import static org.opencds.cqf.fhir.cr.measure.constant.MeasureConstants.EXT_CQF_EXPRESSION_CODE;
 import static org.opencds.cqf.fhir.cr.measure.constant.MeasureConstants.EXT_SUPPORTING_EVIDENCE_DEFINITION_URL;
@@ -21,6 +25,7 @@ import java.util.Set;
 import org.apache.commons.lang3.StringUtils;
 import org.hl7.fhir.r4.model.CodeableConcept;
 import org.hl7.fhir.r4.model.Coding;
+import org.hl7.fhir.r4.model.DecimalType;
 import org.hl7.fhir.r4.model.Element;
 import org.hl7.fhir.r4.model.Enumerations;
 import org.hl7.fhir.r4.model.Expression;
@@ -31,9 +36,13 @@ import org.hl7.fhir.r4.model.Measure.MeasureGroupPopulationComponent;
 import org.hl7.fhir.r4.model.Measure.MeasureGroupStratifierComponent;
 import org.hl7.fhir.r4.model.Measure.MeasureGroupStratifierComponentComponent;
 import org.hl7.fhir.r4.model.Measure.MeasureSupplementalDataComponent;
+import org.hl7.fhir.r4.model.Range;
+import org.hl7.fhir.r4.model.RelatedArtifact;
 import org.hl7.fhir.r4.model.Resource;
 import org.opencds.cqf.fhir.cr.measure.MeasureStratifierType;
 import org.opencds.cqf.fhir.cr.measure.common.CodeDef;
+import org.opencds.cqf.fhir.cr.measure.common.ComponentDef;
+import org.opencds.cqf.fhir.cr.measure.common.CompositeMeasureScoring;
 import org.opencds.cqf.fhir.cr.measure.common.ConceptDef;
 import org.opencds.cqf.fhir.cr.measure.common.ContinuousVariableObservationAggregateMethod;
 import org.opencds.cqf.fhir.cr.measure.common.GroupDef;
@@ -59,12 +68,14 @@ public class R4MeasureDefBuilder implements MeasureDefBuilder<Measure> {
 
         // scoring
         var measureScoring = R4MeasureUtils.getMeasureScoring(measure);
-        // Composite measure scoring is recognized but not yet implemented. The component-resolution,
-        // combination, and composite-scoring phases replace this guard. Until then, fail fast with a
-        // clear message rather than silently producing an unscored report.
-        if (measureScoring == MeasureScoring.COMPOSITE) {
-            throw new InvalidRequestException(
-                    "Composite measure scoring is not yet implemented for measure: %s.".formatted(measure.getUrl()));
+        // Composite measures signal their scoring through Measure.compositeScoring (and the group-level
+        // cqm-component extensions) rather than Measure.scoring, and carry no primary library of their
+        // own. When this is a composite, resolve its components below and align the measure-level
+        // scoring to COMPOSITE so that per-group scoring resolution treats each group as composite.
+        var compositeScoring = parseCompositeScoring(measure);
+        final boolean composite = compositeScoring != null;
+        if (composite) {
+            measureScoring = MeasureScoring.COMPOSITE;
         }
         // populationBasis
         var measureBasis = getMeasureBasis(measure);
@@ -79,9 +90,87 @@ public class R4MeasureDefBuilder implements MeasureDefBuilder<Measure> {
             groups.add(groupDef);
         }
 
-        return new MeasureDef(
+        var measureDef = new MeasureDef(
                 // We don't need either the version of the "Measure" qualifier here
                 measure.getIdElement(), measure.getUrl(), measure.getVersion(), groups, getSdeDefs(measure));
+
+        if (composite) {
+            measureDef.setComposite(compositeScoring, parseComponents(measure));
+        }
+
+        return measureDef;
+    }
+
+    /**
+     * Resolves the composite scoring method from {@code Measure.compositeScoring}, or null when the
+     * measure is not a composite. See {@link CompositeMeasureScoring} and the FHIR CQM IG
+     * composite-measures page.
+     */
+    @Nullable
+    private CompositeMeasureScoring parseCompositeScoring(Measure measure) {
+        if (!measure.hasCompositeScoring()) {
+            return null;
+        }
+        var code = measure.getCompositeScoring().getCodingFirstRep().getCode();
+        var scoring = CompositeMeasureScoring.fromCode(code);
+        if (scoring == null) {
+            throw new InvalidRequestException(
+                    "Unsupported composite measure scoring code: %s for measure: %s".formatted(code, measure.getUrl()));
+        }
+        return scoring;
+    }
+
+    /**
+     * Resolves the components of a composite measure. Components are read from the group-level
+     * {@code cqm-component} extensions (which carry weight, score range, and group id); when a
+     * composite declares its components only at the measure level, the {@code composed-of}
+     * relatedArtifacts are used as a fallback.
+     */
+    private List<ComponentDef> parseComponents(Measure measure) {
+        List<ComponentDef> components = new ArrayList<>();
+        for (MeasureGroupComponent group : measure.getGroup()) {
+            for (Extension ext : group.getExtension()) {
+                if (CQM_COMPONENT_EXT_URL.equals(ext.getUrl()) && ext.getValue() instanceof RelatedArtifact ra) {
+                    components.add(parseComponent(ra));
+                }
+            }
+        }
+        if (components.isEmpty()) {
+            for (RelatedArtifact ra : measure.getRelatedArtifact()) {
+                if (ra.getType() == RelatedArtifact.RelatedArtifactType.COMPOSEDOF) {
+                    components.add(parseComponent(ra));
+                }
+            }
+        }
+        return components;
+    }
+
+    private ComponentDef parseComponent(RelatedArtifact ra) {
+        String canonical = ra.getResource();
+        String groupId = null;
+        double weight = 1.0;
+        Double scoreRangeLow = null;
+        Double scoreRangeHigh = null;
+        String scoreRangeUnit = null;
+
+        for (Extension ext : ra.getExtension()) {
+            var url = ext.getUrl();
+            if (CQM_GROUP_ID_EXT_URL.equals(url)) {
+                groupId = ext.getValue().primitiveValue();
+            } else if (CQM_WEIGHT_EXT_URL.equals(url) && ext.getValue() instanceof DecimalType decimal) {
+                weight = decimal.getValue().doubleValue();
+            } else if (CQM_SCORE_RANGE_EXT_URL.equals(url) && ext.getValue() instanceof Range range) {
+                if (range.hasLow()) {
+                    scoreRangeLow = range.getLow().getValue().doubleValue();
+                    scoreRangeUnit = range.getLow().getUnit();
+                }
+                if (range.hasHigh()) {
+                    scoreRangeHigh = range.getHigh().getValue().doubleValue();
+                }
+            }
+        }
+
+        return new ComponentDef(canonical, groupId, weight, scoreRangeLow, scoreRangeHigh, scoreRangeUnit);
     }
 
     private GroupDef buildGroupDef(

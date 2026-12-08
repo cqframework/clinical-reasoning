@@ -8,7 +8,11 @@ public enum MeasureScoring {
     RATIO("ratio", "Ratio", "The measure score is defined using a ratio"),
     CONTINUOUSVARIABLE(
             "continuous-variable", "Continuous Variable", "The score is defined by a calculation of some quantity"),
-    COHORT("cohort", "Cohort", "The measure is a cohort definition");
+    COHORT("cohort", "Cohort", "The measure is a cohort definition"),
+    COMPOSITE(
+            "composite",
+            "Composite",
+            "The measure is a composite of multiple component measures combined by a composite scoring method");
 
     private String code;
     private String display;

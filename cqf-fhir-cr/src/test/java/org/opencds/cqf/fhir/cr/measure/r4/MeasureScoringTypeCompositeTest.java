@@ -9,7 +9,10 @@ import org.opencds.cqf.fhir.cr.measure.r4.Measure.Given;
 import org.opencds.cqf.fhir.cr.measure.r4.Measure.When;
 
 /**
- * the purpose of this test is to validate the output and required fields for evaluating MeasureScoring type that is not implemented or valid
+ * Composite is now a recognized MeasureScoring type (enum value present) but its evaluation is not
+ * yet implemented, so a composite measure fails fast with a clear "not yet implemented" message
+ * rather than the old "not a valid Measure Scoring Type" rejection. This test locks in that
+ * behavior until the composite implementation phases land.
  */
 class MeasureScoringTypeCompositeTest {
     // req'd populations
@@ -27,12 +30,12 @@ class MeasureScoringTypeCompositeTest {
                 given.when().measureId("CompositeBooleanAllPopulations").evaluate();
         try {
             evaluate.then();
-            fail("This is not a covered scoring Type and should fail");
+            fail("Composite scoring is not yet implemented and should fail");
         } catch (InvalidRequestException e) {
             assertTrue(
                     e.getMessage()
                             .contains(
-                                    "Measure Scoring code: composite, is not a valid Measure Scoring Type for measure: http://example.com/Measure/CompositeBooleanAllPopulations."));
+                                    "Composite measure scoring is not yet implemented for measure: http://example.com/Measure/CompositeBooleanAllPopulations."));
         }
     }
 }

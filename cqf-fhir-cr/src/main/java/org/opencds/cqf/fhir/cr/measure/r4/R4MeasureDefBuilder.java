@@ -59,6 +59,13 @@ public class R4MeasureDefBuilder implements MeasureDefBuilder<Measure> {
 
         // scoring
         var measureScoring = R4MeasureUtils.getMeasureScoring(measure);
+        // Composite measure scoring is recognized but not yet implemented. The component-resolution,
+        // combination, and composite-scoring phases replace this guard. Until then, fail fast with a
+        // clear message rather than silently producing an unscored report.
+        if (measureScoring == MeasureScoring.COMPOSITE) {
+            throw new InvalidRequestException(
+                    "Composite measure scoring is not yet implemented for measure: %s.".formatted(measure.getUrl()));
+        }
         // populationBasis
         var measureBasis = getMeasureBasis(measure);
         // improvement Notation

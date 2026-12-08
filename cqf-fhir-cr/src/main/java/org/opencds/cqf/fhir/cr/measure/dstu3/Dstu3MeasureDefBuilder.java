@@ -55,6 +55,12 @@ public class Dstu3MeasureDefBuilder implements MeasureDefBuilder<Measure> {
         // scoring
         MeasureScoring measureScoring =
                 MeasureScoring.fromCode(measure.getScoring().getCodingFirstRep().getCode());
+        // Composite measure scoring is recognized but not yet implemented (see R4MeasureDefBuilder).
+        // Fail fast rather than silently producing an unscored report.
+        if (measureScoring == MeasureScoring.COMPOSITE) {
+            throw new InvalidRequestException(
+                    "Composite measure scoring is not yet implemented for measure: %s.".formatted(measure.getUrl()));
+        }
         // populationBasis
         var measureBasis = getMeasureBasis(measure);
         // default value is true

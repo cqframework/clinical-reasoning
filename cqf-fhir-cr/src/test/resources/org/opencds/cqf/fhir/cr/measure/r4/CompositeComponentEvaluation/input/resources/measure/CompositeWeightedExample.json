@@ -1,0 +1,114 @@
+{
+  "id": "CompositeWeightedExample",
+  "resourceType": "Measure",
+  "url": "http://example.com/Measure/CompositeWeightedExample",
+  "name": "CompositeWeightedExample",
+  "title": "Composite Weighted Example",
+  "status": "active",
+  "experimental": true,
+  "description": "Synthetic weighted (component-based) composite over two boolean-basis proportion components. Expected composite score over the test group: (0.4 * 0.5) + (0.6 * 0.75) = 0.65.",
+  "compositeScoring": {
+    "coding": [
+      {
+        "system": "http://terminology.hl7.org/CodeSystem/composite-measure-scoring",
+        "code": "weighted",
+        "display": "Weighted"
+      }
+    ]
+  },
+  "improvementNotation": {
+    "coding": [
+      {
+        "system": "http://terminology.hl7.org/CodeSystem/measure-improvement-notation",
+        "code": "increase"
+      }
+    ]
+  },
+  "relatedArtifact": [
+    {
+      "extension": [
+        {
+          "url": "http://hl7.org/fhir/uv/cqm/StructureDefinition/cqm-weight",
+          "valueDecimal": 0.4
+        }
+      ],
+      "type": "composed-of",
+      "display": "Composite Component A",
+      "resource": "http://example.com/Measure/CompositeComponentA"
+    },
+    {
+      "extension": [
+        {
+          "url": "http://hl7.org/fhir/uv/cqm/StructureDefinition/cqm-weight",
+          "valueDecimal": 0.6
+        }
+      ],
+      "type": "composed-of",
+      "display": "Composite Component B",
+      "resource": "http://example.com/Measure/CompositeComponentB"
+    }
+  ],
+  "group": [
+    {
+      "id": "primary",
+      "extension": [
+        {
+          "url": "http://hl7.org/fhir/uv/cqm/StructureDefinition/cqm-populationBasis",
+          "valueCode": "boolean"
+        },
+        {
+          "url": "http://hl7.org/fhir/uv/cqm/StructureDefinition/cqm-scoring",
+          "valueCodeableConcept": {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/measure-scoring",
+                "code": "composite",
+                "display": "Composite"
+              }
+            ]
+          }
+        },
+        {
+          "url": "http://hl7.org/fhir/uv/cqm/StructureDefinition/cqm-compositeScoring",
+          "valueCodeableConcept": {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/composite-measure-scoring",
+                "code": "weighted",
+                "display": "Weighted"
+              }
+            ]
+          }
+        },
+        {
+          "url": "http://hl7.org/fhir/uv/cqm/StructureDefinition/cqm-component",
+          "valueRelatedArtifact": {
+            "extension": [
+              {
+                "url": "http://hl7.org/fhir/uv/cqm/StructureDefinition/cqm-weight",
+                "valueDecimal": 0.4
+              }
+            ],
+            "type": "composed-of",
+            "display": "Composite Component A",
+            "resource": "http://example.com/Measure/CompositeComponentA"
+          }
+        },
+        {
+          "url": "http://hl7.org/fhir/uv/cqm/StructureDefinition/cqm-component",
+          "valueRelatedArtifact": {
+            "extension": [
+              {
+                "url": "http://hl7.org/fhir/uv/cqm/StructureDefinition/cqm-weight",
+                "valueDecimal": 0.6
+              }
+            ],
+            "type": "composed-of",
+            "display": "Composite Component B",
+            "resource": "http://example.com/Measure/CompositeComponentB"
+          }
+        }
+      ]
+    }
+  ]
+}

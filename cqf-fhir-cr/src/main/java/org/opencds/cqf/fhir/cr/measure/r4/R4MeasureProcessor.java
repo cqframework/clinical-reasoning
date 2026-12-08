@@ -38,10 +38,12 @@ import org.opencds.cqf.fhir.cr.measure.common.MeasureEvaluationResultHandler;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureProcessorTimeUtils;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureReference;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureReportType;
+import org.opencds.cqf.fhir.cr.measure.common.MeasureScoring;
 import org.opencds.cqf.fhir.cr.measure.common.MultiLibraryIdMeasureEngineDetails;
 import org.opencds.cqf.fhir.cr.measure.common.SupportingEvidenceMode;
 import org.opencds.cqf.fhir.cr.measure.r4.utils.R4DateHelper;
 import org.opencds.cqf.fhir.cr.measure.r4.utils.R4MeasureServiceUtils;
+import org.opencds.cqf.fhir.cr.measure.r4.utils.R4MeasureUtils;
 import org.opencds.cqf.fhir.utility.search.Searches;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -543,10 +545,24 @@ public class R4MeasureProcessor {
     }
 
     protected void checkMeasureLibrary(Measure measure) {
+        // Composite measures are recognized but not yet implemented. They are rejected here, before
+        // the primary-library check, because a composite carries no primary library of its own (its
+        // logic lives in its component measures), so the library check would otherwise mask the real
+        // reason with a misleading "does not have a primary library" error. The R4MeasureDefBuilder
+        // carries the same guard for the measure-level scoring signal; this covers the IG-style
+        // signal (Measure.compositeScoring). Both are replaced when composite scoring lands.
+        if (isComposite(measure)) {
+            throw new InvalidRequestException(
+                    "Composite measure scoring is not yet implemented for measure: %s.".formatted(measure.getUrl()));
+        }
         if (!measure.hasLibrary()) {
             throw new InvalidRequestException(
                     "Measure %s does not have a primary library specified".formatted(measure.getUrl()));
         }
+    }
+
+    private static boolean isComposite(Measure measure) {
+        return measure.hasCompositeScoring() || R4MeasureUtils.getMeasureScoring(measure) == MeasureScoring.COMPOSITE;
     }
 
     /**

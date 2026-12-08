@@ -1,0 +1,13 @@
+{
+  "resourceType": "Group",
+  "id": "group-composite-1",
+  "type": "person",
+  "actual": true,
+  "name": "Composite Patient Group",
+  "member": [
+    { "entity": { "reference": "Patient/comp-1950" } },
+    { "entity": { "reference": "Patient/comp-1960" } },
+    { "entity": { "reference": "Patient/comp-1990" } },
+    { "entity": { "reference": "Patient/comp-2010" } }
+  ]
+}

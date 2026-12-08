@@ -1,0 +1,17 @@
+{
+  "resourceType": "Encounter",
+  "id": "comp-1950-encounter-1",
+  "status": "finished",
+  "class": {
+    "system": "http://terminology.hl7.org/CodeSystem/v3-ActCode",
+    "code": "IMP",
+    "display": "inpatient encounter"
+  },
+  "subject": {
+    "reference": "Patient/comp-1950"
+  },
+  "period": {
+    "start": "2024-01-16T08:30:00-07:00",
+    "end": "2024-01-20T08:30:00-07:00"
+  }
+}

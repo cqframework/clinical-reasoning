@@ -763,7 +763,8 @@ constructor(
         // This fields are used to determine if a resource is external, and to
         // maintain the original encoding of the resource.
         const val SOURCE_PATH_TAG: String = "sourcePath" // Path
-        const val FHIR_COMPARTMENT_HEADER: String = "X-FHIR-Compartment"
+        const val FHIR_COMPARTMENT_HEADER: String =
+            org.opencds.cqf.fhir.repository.FHIR_COMPARTMENT_HEADER
 
         private fun parserForEncoding(
             fhirContext: FhirContext,

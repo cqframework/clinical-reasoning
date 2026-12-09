@@ -63,8 +63,8 @@ class R4PopulationBasisValidatorTest {
     private static final CodeDef BASIS_BOOLEAN = new CodeDef(MeasureConstants.POPULATION_BASIS_URL, "boolean");
     private static final CodeDef BASIS_ENCOUNTER = new CodeDef(MeasureConstants.POPULATION_BASIS_URL, "Encounter");
     private static final CodeDef BASIS_PROCEDURE = new CodeDef(MeasureConstants.POPULATION_BASIS_URL, "Procedure");
-    private static final Value ENCOUNTER = modelResolver.toCqlValue(new Encounter(), false);
-    private static final Value PROCEDURE = modelResolver.toCqlValue(new Procedure(), false);
+    private static final Value ENCOUNTER = modelResolver.toCqlValue(new Encounter(), false, false);
+    private static final Value PROCEDURE = modelResolver.toCqlValue(new Procedure(), false, false);
     private static final Value BOOLEAN_TRUE = new org.opencds.cqf.cql.engine.runtime.Boolean(true);
 
     private enum Basis {
@@ -416,17 +416,17 @@ class R4PopulationBasisValidatorTest {
                                 EXPRESSION_INITIALPOPULATION,
                                 new org.opencds.cqf.cql.engine.runtime.List(List.of(
                                         BOOLEAN_TRUE,
-                                        modelResolver.toCqlValue(new CodeableConcept(), false),
-                                        modelResolver.toCqlValue(new Range(), false))),
+                                        modelResolver.toCqlValue(new CodeableConcept(), false, false),
+                                        modelResolver.toCqlValue(new Range(), false, false))),
                                 EXPRESSION_DENOMINATOR,
                                 new org.opencds.cqf.cql.engine.runtime.List(List.of(
-                                        modelResolver.toCqlValue(new Reference(), false),
-                                        modelResolver.toCqlValue(new Coding(), false))),
+                                        modelResolver.toCqlValue(new Reference(), false, false),
+                                        modelResolver.toCqlValue(new Coding(), false, false))),
                                 EXPRESSION_NUMERATOR,
                                 new org.opencds.cqf.cql.engine.runtime.List(List.of(
                                         modelResolver.toCqlValue(
-                                                new Enumeration<>(new CompartmentCodeEnumFactory()), false),
-                                        modelResolver.toCqlValue(new Code(), false)))))),
+                                                new Enumeration<>(new CompartmentCodeEnumFactory()), false, false),
+                                        modelResolver.toCqlValue(new Code(), false, false)))))),
                 new ValidateStratifierBasisTypeHappyPathParams(
                         buildGroupDef(
                                 Basis.ENCOUNTER,
@@ -440,17 +440,17 @@ class R4PopulationBasisValidatorTest {
                                 EXPRESSION_INITIALPOPULATION,
                                 new org.opencds.cqf.cql.engine.runtime.List(List.of(
                                         BOOLEAN_TRUE,
-                                        modelResolver.toCqlValue(new CodeableConcept(), false),
-                                        modelResolver.toCqlValue(new Range(), false))),
+                                        modelResolver.toCqlValue(new CodeableConcept(), false, false),
+                                        modelResolver.toCqlValue(new Range(), false, false))),
                                 EXPRESSION_DENOMINATOR,
                                 new org.opencds.cqf.cql.engine.runtime.List(List.of(
-                                        modelResolver.toCqlValue(new Reference(), false),
-                                        modelResolver.toCqlValue(new Coding(), false))),
+                                        modelResolver.toCqlValue(new Reference(), false, false),
+                                        modelResolver.toCqlValue(new Coding(), false, false))),
                                 EXPRESSION_NUMERATOR,
                                 new org.opencds.cqf.cql.engine.runtime.List(List.of(
                                         modelResolver.toCqlValue(
-                                                new Enumeration<>(new CompartmentCodeEnumFactory()), false),
-                                        modelResolver.toCqlValue(new Code(), false)))))),
+                                                new Enumeration<>(new CompartmentCodeEnumFactory()), false, false),
+                                        modelResolver.toCqlValue(new Code(), false, false)))))),
                 new ValidateStratifierBasisTypeHappyPathParams(
                         buildGroupDef(
                                 Basis.ENCOUNTER,

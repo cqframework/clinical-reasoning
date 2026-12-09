@@ -4,10 +4,25 @@ plugins {
     id("cqf.publishing-conventions")
 }
 
+val cqlEngineFhir = libs.cql.engine.fhir.get()
+
+kotlin {
+    sourceSets {
+        commonMain {
+            dependencies {
+                api(
+                    "${cqlEngineFhir.group}:${cqlEngineFhir.name}:${cqlEngineFhir.versionConstraint.requiredVersion}"
+                ) {
+                    exclude(group = "junit", module = "junit")
+                }
+            }
+        }
+    }
+}
+
 dependencies {
     // CQL Engine - api scope since types are used by downstream modules
     api(libs.cql.engine)
-    api(libs.cql.engine.fhir) { exclude(group = "junit", module = "junit") }
     api(libs.cql.to.elm.jvm)
     api(libs.cql.ucum)
     api(libs.cql.elm.fhir)

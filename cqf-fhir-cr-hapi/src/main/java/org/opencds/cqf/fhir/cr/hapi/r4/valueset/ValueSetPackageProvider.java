@@ -18,21 +18,21 @@ import org.hl7.fhir.r4.model.IdType;
 import org.hl7.fhir.r4.model.Parameters.ParametersParameterComponent;
 import org.hl7.fhir.r4.model.StringType;
 import org.hl7.fhir.r4.model.ValueSet;
-import org.opencds.cqf.fhir.cr.hapi.common.AsyncPackageOperationHelper;
+import org.opencds.cqf.fhir.cr.hapi.common.AsyncOperationHelper;
 import org.opencds.cqf.fhir.cr.hapi.common.IValueSetProcessorFactory;
 import org.opencds.cqf.fhir.utility.monad.Eithers;
 
 public class ValueSetPackageProvider {
     private final IValueSetProcessorFactory valueSetProcessorFactory;
-    private final AsyncPackageOperationHelper asyncHelper;
+    private final AsyncOperationHelper asyncHelper;
     private final FhirVersionEnum fhirVersion;
 
     public ValueSetPackageProvider(IValueSetProcessorFactory valueSetProcessorFactory) {
-        this(valueSetProcessorFactory, AsyncPackageOperationHelper.disabled());
+        this(valueSetProcessorFactory, AsyncOperationHelper.disabled());
     }
 
     public ValueSetPackageProvider(
-            IValueSetProcessorFactory valueSetProcessorFactory, AsyncPackageOperationHelper asyncHelper) {
+            IValueSetProcessorFactory valueSetProcessorFactory, AsyncOperationHelper asyncHelper) {
         this.valueSetProcessorFactory = valueSetProcessorFactory;
         this.asyncHelper = asyncHelper;
         fhirVersion = FhirVersionEnum.R4;
@@ -61,7 +61,7 @@ public class ValueSetPackageProvider {
             @OperationParam(name = "terminologyEndpoint") ParametersParameterComponent terminologyEndpoint,
             @OperationParam(name = "usePut") BooleanType usePut,
             RequestDetails requestDetails) {
-        asyncHelper.packageOrRespondAsync(
+        asyncHelper.executeOrRespondAsync(
                 requestDetails,
                 rd -> valueSetProcessorFactory
                         .create(rd)
@@ -102,7 +102,7 @@ public class ValueSetPackageProvider {
             @OperationParam(name = "terminologyEndpoint") ParametersParameterComponent terminologyEndpoint,
             @OperationParam(name = "usePut") BooleanType usePut,
             RequestDetails requestDetails) {
-        asyncHelper.packageOrRespondAsync(
+        asyncHelper.executeOrRespondAsync(
                 requestDetails,
                 rd -> valueSetProcessorFactory
                         .create(rd)

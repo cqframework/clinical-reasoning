@@ -5,9 +5,11 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
@@ -24,7 +26,9 @@ import ca.uhn.fhir.rest.api.server.SystemRequestDetails;
 import ca.uhn.fhir.rest.server.IRestfulServerDefaults;
 import ca.uhn.fhir.rest.server.RestfulServer;
 import ca.uhn.fhir.rest.server.RestfulServerUtils;
+import ca.uhn.fhir.rest.server.exceptions.InternalErrorException;
 import ca.uhn.fhir.rest.server.servlet.ServletRequestDetails;
+import java.io.IOException;
 import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
@@ -34,13 +38,15 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 import org.hl7.fhir.instance.model.api.IBaseBundle;
 import org.hl7.fhir.instance.model.api.IBaseResource;
+import org.hl7.fhir.r4.model.Binary;
 import org.hl7.fhir.r4.model.Bundle;
 import org.hl7.fhir.r4.model.OperationOutcome;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.mockito.MockedStatic;
 import org.springframework.mock.web.MockHttpServletRequest;
 
-class AsyncPackageOperationHelperTest {
+class AsyncOperationHelperTest {
 
     private static final FhirContext CTX = FhirContext.forR4Cached();
 
@@ -52,7 +58,7 @@ class AsyncPackageOperationHelperTest {
 
     @Test
     void disabledHelper_neverAsync_andDoesNotReadRequest() {
-        var helper = AsyncPackageOperationHelper.disabled();
+        var helper = AsyncOperationHelper.disabled();
         var requestDetails = mock(RequestDetails.class);
 
         assertFalse(helper.isAsyncRequested(requestDetails));
@@ -61,8 +67,36 @@ class AsyncPackageOperationHelperTest {
     }
 
     @Test
+    void disabledHelper_servesSynchronouslyWith200() {
+        var helper = AsyncOperationHelper.disabled();
+
+        var requestDetails = mock(RequestDetails.class);
+        var server = mock(IRestfulServerDefaults.class);
+        when(requestDetails.getServer()).thenReturn(server);
+        when(requestDetails.isRespondGzip()).thenReturn(false);
+
+        var binary = new Binary();
+
+        try (MockedStatic<RestfulServerUtils> util = mockStatic(RestfulServerUtils.class)) {
+            // Even with respond-async requested, a disabled helper has no job service and must
+            // serve the request inline rather than failing.
+            when(requestDetails.getHeader(Constants.HEADER_PREFER)).thenReturn(Constants.HEADER_PREFER_RESPOND_ASYNC);
+            helper.executeOrRespondAsync(requestDetails, rd -> binary);
+
+            util.verify(() -> RestfulServerUtils.streamResponseAsResource(
+                    eq(server),
+                    eq(binary),
+                    any(),
+                    eq(Constants.STATUS_HTTP_200_OK),
+                    eq(false),
+                    eq(false),
+                    eq(requestDetails)));
+        }
+    }
+
+    @Test
     void isAsyncRequested_recognizesPreferRespondAsync() {
-        var helper = new AsyncPackageOperationHelper(mock(PackageJobService.class));
+        var helper = new AsyncOperationHelper(mock(AsyncJobService.class));
 
         assertTrue(helper.isAsyncRequested(requestWithPrefer("respond-async")));
         assertTrue(helper.isAsyncRequested(requestWithPrefer("respond-async, handling=lenient")));
@@ -78,7 +112,7 @@ class AsyncPackageOperationHelperTest {
 
         assertEquals(
                 "http://localhost:8080/fhir/$package-status?_jobId=abc-123",
-                AsyncPackageOperationHelper.buildPollUrl(requestDetails, "abc-123"));
+                AsyncOperationHelper.buildPollUrl(requestDetails, "$package-status", "abc-123"));
     }
 
     @Test
@@ -88,12 +122,30 @@ class AsyncPackageOperationHelperTest {
 
         assertEquals(
                 "http://localhost:8080/fhir/$package-status?_jobId=abc-123",
-                AsyncPackageOperationHelper.buildPollUrl(requestDetails, "abc-123"));
+                AsyncOperationHelper.buildPollUrl(requestDetails, "$package-status", "abc-123"));
+    }
+
+    @Test
+    void writeResource_wrapsIoFailureInInternalError() {
+        var requestDetails = mock(RequestDetails.class);
+        var resource = new Binary();
+
+        try (MockedStatic<RestfulServerUtils> util = mockStatic(RestfulServerUtils.class)) {
+            util.when(() -> RestfulServerUtils.streamResponseAsResource(
+                            any(), any(), any(), anyInt(), anyBoolean(), anyBoolean(), any()))
+                    .thenThrow(new IOException("connection reset"));
+
+            var ex = assertThrows(
+                    InternalErrorException.class,
+                    () -> AsyncOperationHelper.writeResource(requestDetails, resource, Constants.STATUS_HTTP_200_OK));
+            assertTrue(ex.getMessage().contains("connection reset"), ex.getMessage());
+            assertInstanceOf(IOException.class, ex.getCause());
+        }
     }
 
     @Test
     void informationalOutcome_hasSingleInformationIssue() {
-        var outcome = (OperationOutcome) AsyncPackageOperationHelper.informationalOutcome(CTX, "still working");
+        var outcome = (OperationOutcome) AsyncOperationHelper.informationalOutcome(CTX, "still working");
 
         assertNotNull(outcome);
         assertEquals(1, outcome.getIssue().size());
@@ -104,8 +156,8 @@ class AsyncPackageOperationHelperTest {
 
     @Test
     void synchronousRequest_writesBundleWith200_usingLiveRequest_andDoesNotSubmitJob() {
-        var jobService = mock(PackageJobService.class);
-        var helper = new AsyncPackageOperationHelper(jobService);
+        var jobService = mock(AsyncJobService.class);
+        var helper = new AsyncOperationHelper(jobService);
 
         var requestDetails = mock(RequestDetails.class);
         when(requestDetails.getHeader(Constants.HEADER_PREFER)).thenReturn(null);
@@ -121,7 +173,7 @@ class AsyncPackageOperationHelperTest {
         };
 
         try (MockedStatic<RestfulServerUtils> util = mockStatic(RestfulServerUtils.class)) {
-            helper.packageOrRespondAsync(requestDetails, work);
+            helper.executeOrRespondAsync(requestDetails, work);
 
             util.verify(() -> RestfulServerUtils.streamResponseAsResource(
                     eq(server),
@@ -140,9 +192,10 @@ class AsyncPackageOperationHelperTest {
 
     @Test
     void asyncRequest_submitsJob_writes202_withContentLocation_andDoesNotRunWorkOnCallerThread() {
-        var jobService = mock(PackageJobService.class);
+        var jobService = mock(AsyncJobService.class);
         when(jobService.submit(any())).thenReturn("job-xyz");
-        var helper = new AsyncPackageOperationHelper(jobService);
+        when(jobService.getStatusOperationName()).thenReturn("$package-status");
+        var helper = new AsyncOperationHelper(jobService);
 
         var requestDetails = mock(RequestDetails.class);
         when(requestDetails.getHeader(Constants.HEADER_PREFER)).thenReturn(Constants.HEADER_PREFER_RESPOND_ASYNC);
@@ -159,7 +212,7 @@ class AsyncPackageOperationHelperTest {
         };
 
         try (MockedStatic<RestfulServerUtils> util = mockStatic(RestfulServerUtils.class)) {
-            helper.packageOrRespondAsync(requestDetails, work);
+            helper.executeOrRespondAsync(requestDetails, work);
 
             verify(jobService).submit(any());
             verify(response)
@@ -180,8 +233,8 @@ class AsyncPackageOperationHelperTest {
 
     @Test
     void asyncRequest_detachesToServletRequestDetails_preservingCallerContext() throws Exception {
-        var jobService = new PackageJobService(1, Duration.ofMinutes(1));
-        var helper = new AsyncPackageOperationHelper(jobService);
+        var jobService = new AsyncJobService("$create-changelog", 1, Duration.ofMinutes(1));
+        var helper = new AsyncOperationHelper(jobService);
 
         var servletRequest = new MockHttpServletRequest();
         servletRequest.addHeader(Constants.HEADER_PREFER, Constants.HEADER_PREFER_RESPOND_ASYNC);
@@ -202,7 +255,7 @@ class AsyncPackageOperationHelperTest {
         };
 
         try (MockedStatic<RestfulServerUtils> ignored = mockStatic(RestfulServerUtils.class)) {
-            helper.packageOrRespondAsync(requestDetails, work);
+            helper.executeOrRespondAsync(requestDetails, work);
             assertTrue(done.await(5, TimeUnit.SECONDS), "background work should run");
         } finally {
             jobService.shutdown();
@@ -217,5 +270,38 @@ class AsyncPackageOperationHelperTest {
         var servletDetached = (ServletRequestDetails) detached;
         assertEquals(List.of("acme"), servletDetached.getHeaders("X-Tenant"));
         assertTrue(servletDetached.getHeaders().containsKey("X-Tenant"));
+    }
+
+    @Test
+    void asyncRequest_contentLocationPointsAtTheJobServicesOwnStatusOperation() throws Exception {
+        var jobService = new AsyncJobService("$create-changelog", 1, Duration.ofMinutes(1));
+        var helper = new AsyncOperationHelper(jobService);
+
+        var requestDetails = mock(RequestDetails.class);
+        when(requestDetails.getHeader(Constants.HEADER_PREFER)).thenReturn(Constants.HEADER_PREFER_RESPOND_ASYNC);
+        when(requestDetails.getFhirServerBase()).thenReturn("http://host/fhir");
+        when(requestDetails.getFhirContext()).thenReturn(CTX);
+        var response = mock(IRestfulResponse.class);
+        when(requestDetails.getResponse()).thenReturn(response);
+
+        var done = new CountDownLatch(1);
+        // The changelog operation returns a Binary rather than a Bundle.
+        Function<RequestDetails, IBaseResource> work = rd -> {
+            done.countDown();
+            return new Binary();
+        };
+
+        try (MockedStatic<RestfulServerUtils> ignored = mockStatic(RestfulServerUtils.class)) {
+            helper.executeOrRespondAsync(requestDetails, work);
+            assertTrue(done.await(5, TimeUnit.SECONDS), "background work should run");
+        } finally {
+            jobService.shutdown();
+        }
+
+        var captor = ArgumentCaptor.forClass(String.class);
+        verify(response).addHeader(eq(Constants.HEADER_CONTENT_LOCATION), captor.capture());
+        assertTrue(
+                captor.getValue().startsWith("http://host/fhir/$create-changelog-status?_jobId="),
+                "Content-Location should target $create-changelog-status but was " + captor.getValue());
     }
 }

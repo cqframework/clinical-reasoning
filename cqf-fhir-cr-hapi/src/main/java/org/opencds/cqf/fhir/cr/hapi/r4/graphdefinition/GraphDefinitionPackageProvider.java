@@ -20,21 +20,21 @@ import org.hl7.fhir.r4.model.GraphDefinition;
 import org.hl7.fhir.r4.model.IdType;
 import org.hl7.fhir.r4.model.Parameters.ParametersParameterComponent;
 import org.hl7.fhir.r4.model.StringType;
-import org.opencds.cqf.fhir.cr.hapi.common.AsyncPackageOperationHelper;
+import org.opencds.cqf.fhir.cr.hapi.common.AsyncOperationHelper;
 import org.opencds.cqf.fhir.cr.hapi.common.IGraphDefinitionProcessorFactory;
 import org.opencds.cqf.fhir.utility.monad.Eithers;
 
 public class GraphDefinitionPackageProvider {
     private final IGraphDefinitionProcessorFactory graphDefinitionProcessorFactory;
     private final FhirVersionEnum fhirVersion;
-    private final AsyncPackageOperationHelper asyncHelper;
+    private final AsyncOperationHelper asyncHelper;
 
     public GraphDefinitionPackageProvider(IGraphDefinitionProcessorFactory graphDefinitionProcessorFactory) {
-        this(graphDefinitionProcessorFactory, AsyncPackageOperationHelper.disabled());
+        this(graphDefinitionProcessorFactory, AsyncOperationHelper.disabled());
     }
 
     public GraphDefinitionPackageProvider(
-            IGraphDefinitionProcessorFactory graphDefinitionProcessorFactory, AsyncPackageOperationHelper asyncHelper) {
+            IGraphDefinitionProcessorFactory graphDefinitionProcessorFactory, AsyncOperationHelper asyncHelper) {
         this.graphDefinitionProcessorFactory = graphDefinitionProcessorFactory;
         this.asyncHelper = asyncHelper;
         fhirVersion = FhirVersionEnum.R4;
@@ -64,7 +64,7 @@ public class GraphDefinitionPackageProvider {
             @OperationParam(name = "usePut") BooleanType usePut,
             RequestDetails requestDetails)
             throws InternalErrorException, FHIRException {
-        asyncHelper.packageOrRespondAsync(
+        asyncHelper.executeOrRespondAsync(
                 requestDetails,
                 rd -> graphDefinitionProcessorFactory
                         .create(rd)
@@ -106,7 +106,7 @@ public class GraphDefinitionPackageProvider {
             @OperationParam(name = "usePut") BooleanType usePut,
             RequestDetails requestDetails)
             throws InternalErrorException, FHIRException {
-        asyncHelper.packageOrRespondAsync(
+        asyncHelper.executeOrRespondAsync(
                 requestDetails,
                 rd -> graphDefinitionProcessorFactory
                         .create(rd)

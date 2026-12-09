@@ -4,7 +4,6 @@ import ca.uhn.fhir.context.FhirContext
 import ca.uhn.fhir.model.api.IQueryParameterType
 import ca.uhn.fhir.repository.IRepository
 import ca.uhn.fhir.rest.api.MethodOutcome
-import ca.uhn.fhir.rest.param.TokenParam
 import ca.uhn.fhir.rest.server.exceptions.BaseServerResponseException
 import ca.uhn.fhir.rest.server.exceptions.InternalErrorException
 import ca.uhn.fhir.rest.server.exceptions.NotImplementedOperationException
@@ -23,26 +22,18 @@ import org.opencds.cqf.fhir.utility.BundleHelper.newEntryWithResponse
 import org.opencds.cqf.fhir.utility.BundleHelper.newResponseWithLocation
 import org.opencds.cqf.fhir.utility.Canonicals
 import org.opencds.cqf.fhir.utility.Ids.newRandomId
-import org.opencds.cqf.fhir.utility.matcher.ResourceMatcher
 import org.opencds.cqf.fhir.utility.operation.OperationRegistry
 
-open class InMemoryFhirRepository : IRepository {
-    private val resourceMap: MutableMap<String?, MutableMap<String?, IBaseResource?>>
-    private val context: FhirContext
+open class InMemoryFhirRepository : BaseInMemoryFhirRepository {
     private val operationRegistry: OperationRegistry
-    private val resourceMatcher: ResourceMatcher
 
-    constructor(context: FhirContext) {
-        this.context = context
-        this.resourceMap = HashMap<String?, MutableMap<String?, IBaseResource?>>()
+    constructor(context: FhirContext) : super(context) {
         this.operationRegistry = OperationRegistry()
-        this.resourceMatcher = Repositories.getResourceMatcher(this.context)
     }
 
-    constructor(context: FhirContext, bundle: IBaseBundle?) {
-        this.context = context
+    constructor(context: FhirContext, bundle: IBaseBundle?) : super(context) {
         val resources = BundleUtil.toListOfResources(this.context, bundle)
-        this.resourceMap =
+        this.resourceMap.putAll(
             resources
                 .stream()
                 .collect(
@@ -54,8 +45,8 @@ open class InMemoryFhirRepository : IRepository {
                         ),
                     )
                 )
+        )
         this.operationRegistry = OperationRegistry()
-        this.resourceMatcher = Repositories.getResourceMatcher(this.context)
     }
 
     override fun <T : IBaseResource, I : IIdType> read(
@@ -153,73 +144,14 @@ open class InMemoryFhirRepository : IRepository {
         headers: MutableMap<String?, String?>?,
     ): B? {
         val builder = BundleBuilder(this.context)
-        val resourceIdMap =
-            resourceMap.computeIfAbsent(resourceType.simpleName) { r ->
-                HashMap<String?, IBaseResource?>()
-            }
-
-        if (searchParameters == null || searchParameters.isEmpty) {
-            resourceIdMap.values.forEach { theResource -> builder.addCollectionEntry(theResource) }
-            builder.setType("searchset")
-            @Suppress("UNCHECKED_CAST")
-            return builder.bundle as B?
+        val params = HashMap<String, List<List<IQueryParameterType?>>>()
+        searchParameters?.asMap()?.forEach { (name, lists) ->
+            params[name!!] = lists.map { it?.toList() ?: emptyList() }
         }
 
-        val candidates: MutableCollection<IBaseResource?>?
-        if (searchParameters.containsKey("_id")) {
-            // We are consuming the _id parameter in this if statement
-            val idQueries = searchParameters.get("_id")
-
-            // The _id param can be a list of ids
-            val idResources = ArrayList<IBaseResource?>(idQueries.size)
-            for (idQuery in idQueries) {
-                checkNotNull(idQuery)
-                for (query in idQuery) {
-                    if (query is TokenParam) {
-                        val r = resourceIdMap[query.value]
-                        if (r != null) {
-                            idResources.add(r)
-                        }
-                    }
-                }
-            }
-
-            candidates = idResources
-            searchParameters.removeAll("_id")
-        } else {
-            candidates = resourceIdMap.values
+        searchStoredResources(resourceType.simpleName, params).forEach {
+            builder.addCollectionEntry(it)
         }
-
-        // Apply the rest of the filters
-        val keyset = searchParameters.keySet()
-        for (resource in candidates) {
-            var include = true
-            for (paramName in keyset) {
-                /*
-                 * each individual entry in a list is 'or'd'.
-                 * All the lists from each
-                 */
-                val values = searchParameters.get(paramName)
-                var matches = false
-                for (ors in values) {
-                    matches = this.resourceMatcher.matches(paramName, ors, resource!!)
-                    if (!matches) {
-                        // break if no match, since each list is 'anded' with each other
-                        break
-                    }
-                }
-                include = matches
-
-                if (!include) {
-                    break
-                }
-            }
-
-            if (include) {
-                builder.addCollectionEntry(resource)
-            }
-        }
-
         builder.setType("searchset")
         @Suppress("UNCHECKED_CAST")
         return builder.bundle as B?
@@ -410,10 +342,6 @@ open class InMemoryFhirRepository : IRepository {
         headers: MutableMap<String?, String?>?,
     ): B? {
         throw NotImplementedOperationException("The history interaction is not currently supported")
-    }
-
-    override fun fhirContext(): FhirContext {
-        return this.context
     }
 
     /**

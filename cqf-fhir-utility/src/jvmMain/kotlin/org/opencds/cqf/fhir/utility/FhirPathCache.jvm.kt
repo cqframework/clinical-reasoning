@@ -5,11 +5,11 @@ import ca.uhn.fhir.context.FhirVersionEnum
 import ca.uhn.fhir.fhirpath.IFhirPath
 import java.util.concurrent.ConcurrentHashMap
 
-object FhirPathCache {
+actual object FhirPathCache {
     private val CACHE: MutableMap<FhirVersionEnum, IFhirPath> = ConcurrentHashMap()
 
     @JvmStatic
-    fun cachedForContext(fhirContext: FhirContext): IFhirPath {
+    actual fun cachedForContext(fhirContext: FhirContext): IFhirPath {
         return CACHE.computeIfAbsent(fhirContext.version.version) { fhirContext.newFhirPath() }
     }
 

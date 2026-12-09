@@ -135,7 +135,7 @@ class MeasureMultiSubjectEvaluatorTest {
 
     @Test
     void resourceTypedValues_accumulated() {
-        var patient = modelResolver.toCqlValue(new Patient().setId(new IdType("Patient", "patient1")), false);
+        var patient = modelResolver.toCqlValue(new Patient().setId(new IdType("Patient", "patient1")), false, false);
         var sde = new SdeDef("sde-1", new ConceptDef(List.of(), null), null);
         sde.putResult("Patient/p1", null, patient, Set.of());
         sde.putResult("Patient/p2", null, patient, Set.of());
@@ -163,9 +163,9 @@ class MeasureMultiSubjectEvaluatorTest {
 
     @Test
     void evaluatedResources_aggregatedAcrossSubjects() {
-        var res1 = modelResolver.toCqlValue(new Patient().setId(new IdType("Patient", "res1")), false);
-        var res2 = modelResolver.toCqlValue(new Patient().setId(new IdType("Patient", "res2")), false);
-        var res3 = modelResolver.toCqlValue(new Patient().setId(new IdType("Patient", "res3")), false);
+        var res1 = modelResolver.toCqlValue(new Patient().setId(new IdType("Patient", "res1")), false, false);
+        var res2 = modelResolver.toCqlValue(new Patient().setId(new IdType("Patient", "res2")), false, false);
+        var res3 = modelResolver.toCqlValue(new Patient().setId(new IdType("Patient", "res3")), false, false);
 
         var sde = new SdeDef("sde-1", new ConceptDef(List.of(), null), null);
         sde.putResult("Patient/p1", null, new org.opencds.cqf.cql.engine.runtime.String("male"), Set.of(res1, res2));

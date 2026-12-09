@@ -3,12 +3,16 @@ package org.opencds.cqf.fhir.utility.model
 import ca.uhn.fhir.context.FhirVersionEnum
 import java.util.EnumMap
 import org.opencds.cqf.cql.engine.fhir.model.*
+import org.opencds.cqf.cql.engine.fhir.model.IBaseFhirModelResolver
 
-object FhirModelResolverCache {
+actual object FhirModelResolverCache {
     private val cache: MutableMap<FhirVersionEnum?, FhirModelResolver<*, *, *, *, *, *, *, *>?> =
         EnumMap<FhirVersionEnum?, FhirModelResolver<*, *, *, *, *, *, *, *>?>(
             FhirVersionEnum::class.java
         )
+
+    actual fun baseResolverForVersion(fhirVersionEnum: FhirVersionEnum): IBaseFhirModelResolver =
+        resolverForVersion(fhirVersionEnum)
 
     @JvmStatic
     fun resolverForVersion(

@@ -12,7 +12,7 @@ import org.opencds.cqf.fhir.utility.matcher.ResourceMatcherDSTU3
 import org.opencds.cqf.fhir.utility.matcher.ResourceMatcherR4
 import org.opencds.cqf.fhir.utility.matcher.ResourceMatcherR5
 
-object Repositories {
+actual object Repositories {
     fun proxy(
         data: IRepository,
         content: IRepository?,
@@ -38,12 +38,15 @@ object Repositories {
     }
 
     @JvmStatic
-    fun createRestRepository(fhirContext: FhirContext, endpoint: IBaseResource?): IRepository? {
+    actual fun createRestRepository(
+        fhirContext: FhirContext,
+        endpoint: IBaseResource?,
+    ): IRepository? {
         return if (endpoint == null) null else RestRepository(createClient(fhirContext, endpoint))
     }
 
     @JvmStatic
-    fun proxy(
+    actual fun proxy(
         localRepository: IRepository,
         useLocalData: Boolean?,
         dataEndpoint: IBaseResource?,
@@ -60,7 +63,7 @@ object Repositories {
     }
 
     @JvmStatic
-    fun proxy(
+    actual fun proxy(
         localRepository: IRepository,
         useServerData: Boolean?,
         dataRepository: IRepository?,
@@ -85,7 +88,7 @@ object Repositories {
         )
     }
 
-    fun getResourceMatcher(context: FhirContext): ResourceMatcher {
+    actual fun getResourceMatcher(context: FhirContext): ResourceMatcher {
         return when (val fhirVersion = context.version.version) {
             FhirVersionEnum.DSTU3 -> ResourceMatcherDSTU3()
             FhirVersionEnum.R4 -> ResourceMatcherR4()

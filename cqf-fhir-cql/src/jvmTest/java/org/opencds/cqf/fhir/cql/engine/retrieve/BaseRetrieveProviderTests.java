@@ -9,9 +9,9 @@ import ca.uhn.fhir.model.api.IQueryParameterType;
 import ca.uhn.fhir.rest.param.ReferenceParam;
 import ca.uhn.fhir.rest.param.TokenParam;
 import ca.uhn.fhir.rest.param.UriParam;
-import com.google.common.collect.HashMultimap;
-import com.google.common.collect.Multimap;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import javax.annotation.Nonnull;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
@@ -65,24 +65,16 @@ class BaseRetrieveProviderTests {
         var retrieveSettings = new RetrieveSettings().setProfileMode(PROFILE_MODE.DECLARED);
         var fixture = createRealProvider(fhirContextR4, retrieveSettings);
 
-        Multimap<String, List<IQueryParameterType>> searchParamsR4 = HashMultimap.create();
+        Map<String, List<List<IQueryParameterType>>> searchParamsR4 = new HashMap<>();
         fixture.populateTemplateSearchParams(searchParamsR4, CONDITION, US_CORE_CONDITION);
         assertInstanceOf(
-                UriParam.class,
-                searchParamsR4.get(PROFILE_PARAM).stream()
-                        .findFirst()
-                        .orElseThrow()
-                        .get(0));
+                UriParam.class, searchParamsR4.get(PROFILE_PARAM).get(0).get(0));
 
         fixture = createRealProvider(fhirContextR5, retrieveSettings);
-        Multimap<String, List<IQueryParameterType>> searchParamsR5 = HashMultimap.create();
+        Map<String, List<List<IQueryParameterType>>> searchParamsR5 = new HashMap<>();
         fixture.populateTemplateSearchParams(searchParamsR5, CONDITION, US_CORE_CONDITION);
         assertInstanceOf(
-                ReferenceParam.class,
-                searchParamsR5.get(PROFILE_PARAM).stream()
-                        .findFirst()
-                        .orElseThrow()
-                        .get(0));
+                ReferenceParam.class, searchParamsR5.get(PROFILE_PARAM).get(0).get(0));
     }
 
     @Test
@@ -90,7 +82,7 @@ class BaseRetrieveProviderTests {
         var retrieveSettings = new RetrieveSettings().setProfileMode(PROFILE_MODE.DECLARED);
         var fixture = createRealProvider(fhirContextR4, retrieveSettings);
 
-        Multimap<String, List<IQueryParameterType>> searchParamsR4 = HashMultimap.create();
+        Map<String, List<List<IQueryParameterType>>> searchParamsR4 = new HashMap<>();
         fixture.populateTemplateSearchParams(searchParamsR4, CONDITION, FHIR_CONDITION);
         assertTrue(searchParamsR4.isEmpty());
     }
@@ -100,7 +92,7 @@ class BaseRetrieveProviderTests {
         var retrieveSettings = new RetrieveSettings().setProfileMode(PROFILE_MODE.OFF);
         var fixture = createRealProvider(fhirContextR4, retrieveSettings);
 
-        Multimap<String, List<IQueryParameterType>> searchParamsR4 = HashMultimap.create();
+        Map<String, List<List<IQueryParameterType>>> searchParamsR4 = new HashMap<>();
         fixture.populateTemplateSearchParams(searchParamsR4, CONDITION, US_CORE_CONDITION);
         assertTrue(searchParamsR4.isEmpty());
     }
@@ -110,11 +102,10 @@ class BaseRetrieveProviderTests {
         var retrieveSettings = new RetrieveSettings().setProfileMode(PROFILE_MODE.DECLARED);
         var fixture = createRealProvider(fhirContextR4, retrieveSettings);
 
-        Multimap<String, List<IQueryParameterType>> searchParams = HashMultimap.create();
+        Map<String, List<List<IQueryParameterType>>> searchParams = new HashMap<>();
         fixture.populateTemplateSearchParams(searchParams, CONDITION, US_CORE_CONDITION);
 
-        List<IQueryParameterType> orList =
-                searchParams.get(PROFILE_PARAM).stream().findFirst().orElseThrow();
+        List<IQueryParameterType> orList = searchParams.get(PROFILE_PARAM).get(0);
 
         assertDoesNotThrow(
                 () -> {
@@ -128,11 +119,10 @@ class BaseRetrieveProviderTests {
     void testPopulateContextSearchParams_referenceParam_producesMutableOrList() {
         var fixture = createRealProvider();
 
-        Multimap<String, List<IQueryParameterType>> searchParams = HashMultimap.create();
+        Map<String, List<List<IQueryParameterType>>> searchParams = new HashMap<>();
         fixture.populateContextSearchParams(searchParams, "Observation", "Patient", "subject", "123");
 
-        List<IQueryParameterType> orList =
-                searchParams.get("subject").stream().findFirst().orElseThrow();
+        List<IQueryParameterType> orList = searchParams.get("subject").get(0);
 
         assertInstanceOf(ReferenceParam.class, orList.get(0));
         assertDoesNotThrow(
@@ -147,11 +137,10 @@ class BaseRetrieveProviderTests {
     void testPopulateContextSearchParams_idParam_producesMutableOrList() {
         var fixture = createRealProvider();
 
-        Multimap<String, List<IQueryParameterType>> searchParams = HashMultimap.create();
+        Map<String, List<List<IQueryParameterType>>> searchParams = new HashMap<>();
         fixture.populateContextSearchParams(searchParams, "Patient", null, "_id", "123");
 
-        List<IQueryParameterType> orList =
-                searchParams.get("_id").stream().findFirst().orElseThrow();
+        List<IQueryParameterType> orList = searchParams.get("_id").get(0);
 
         assertInstanceOf(TokenParam.class, orList.get(0));
         assertDoesNotThrow(
@@ -166,12 +155,11 @@ class BaseRetrieveProviderTests {
     void testPopulateTerminologySearchParams_valueSetInModifier_producesMutableOrList() {
         var fixture = createRealProvider();
 
-        Multimap<String, List<IQueryParameterType>> searchParams = HashMultimap.create();
+        Map<String, List<List<IQueryParameterType>>> searchParams = new HashMap<>();
         fixture.populateTerminologySearchParams(
                 searchParams, "Observation", "code", null, "http://example.com/ValueSet/test");
 
-        List<IQueryParameterType> orList =
-                searchParams.get("code").stream().findFirst().orElseThrow();
+        List<IQueryParameterType> orList = searchParams.get("code").get(0);
 
         assertInstanceOf(TokenParam.class, orList.get(0));
         assertDoesNotThrow(

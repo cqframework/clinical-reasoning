@@ -1,24 +1,20 @@
 package org.opencds.cqf.fhir.cql.engine.retrieve
 
-import ca.uhn.fhir.context.FhirContext
-import ca.uhn.fhir.model.api.IQueryParameterType
-import ca.uhn.fhir.repository.IRepository
-import com.google.common.collect.HashMultimap
-import com.google.common.collect.Multimap
-import java.util.function.Predicate
-import org.hl7.fhir.instance.model.api.IBaseBundle
-import org.hl7.fhir.instance.model.api.IBaseResource
 import org.opencds.cqf.cql.engine.runtime.Code
 import org.opencds.cqf.cql.engine.runtime.Interval
 import org.opencds.cqf.cql.engine.runtime.Value
 import org.opencds.cqf.cql.engine.terminology.TerminologyProvider
+import org.opencds.cqf.fhir.context.FhirContext
 import org.opencds.cqf.fhir.cql.engine.retrieve.RetrieveSettings.CONVERSION_MODE
 import org.opencds.cqf.fhir.cql.engine.retrieve.RetrieveSettings.SEARCH_FILTER_MODE
 import org.opencds.cqf.fhir.cql.engine.retrieve.RetrieveSettings.TERMINOLOGY_FILTER_MODE
-import org.opencds.cqf.fhir.utility.iterable.BundleMappingIterable
+import org.opencds.cqf.fhir.instance.model.api.IBaseResource
+import org.opencds.cqf.fhir.model.api.IQueryParameterType
+import org.opencds.cqf.fhir.repository.FHIR_COMPARTMENT_HEADER
+import org.opencds.cqf.fhir.repository.IRepository
 import org.opencds.cqf.fhir.utility.model.FhirModelResolverCache
-import org.opencds.cqf.fhir.utility.repository.InMemoryFhirRepository
-import org.opencds.cqf.fhir.utility.repository.ig.IgRepository
+import org.opencds.cqf.fhir.utility.repository.BaseInMemoryFhirRepository
+import org.opencds.cqf.fhir.utility.searchResources
 
 class RepositoryRetrieveProvider(
     private val repository: IRepository,
@@ -27,10 +23,10 @@ class RepositoryRetrieveProvider(
 ) : BaseRetrieveProvider(repository.fhirContext(), terminologyProvider, settings) {
     private class SearchConfig {
         /** Each element of each list is OR'd Each */
-        var searchParams: Multimap<String?, MutableList<IQueryParameterType?>?> =
-            HashMultimap.create()
+        val searchParams: MutableMap<String, MutableList<MutableList<IQueryParameterType?>>> =
+            mutableMapOf()
 
-        var filter = Predicate<IBaseResource?> { true }
+        var filter: (IBaseResource?) -> Boolean = { true }
     }
 
     private val fhirContext: FhirContext = repository.fhirContext()
@@ -38,14 +34,14 @@ class RepositoryRetrieveProvider(
     /**
      * Whether to convert retrieved resources lazily. Lazy conversion reads resource fields at
      * access time, so AUTO enables it only for a repository known to return value-stable resources
-     * — currently an [InMemoryFhirRepository] (bundle-backed, read-only during evaluation). LAZY
+     * — currently a [BaseInMemoryFhirRepository] (bundle-backed, read-only during evaluation). LAZY
      * forces it; EAGER disables it.
      */
     private val convertLazily: Boolean =
         when (retrieveSettings.conversionMode) {
             CONVERSION_MODE.EAGER -> false
             CONVERSION_MODE.LAZY -> true
-            CONVERSION_MODE.AUTO -> repository is InMemoryFhirRepository
+            CONVERSION_MODE.AUTO -> repository is BaseInMemoryFhirRepository
         }
 
     override fun retrieve(
@@ -62,13 +58,6 @@ class RepositoryRetrieveProvider(
         dateHighPath: String?,
         dateRange: Interval?,
     ): Iterable<Value?>? {
-        val resourceType = fhirContext.getResourceDefinition(dataType).implementingClass
-
-        @Suppress("UNCHECKED_CAST")
-        val bt =
-            this.fhirContext.getResourceDefinition("Bundle").implementingClass
-                as Class<out IBaseBundle?>?
-
         val config = SearchConfig()
         this.configureTerminology(config, dataType, codePath, codes, valueSet)
         this.configureContext(config, dataType, context, contextPath, contextValue)
@@ -77,12 +66,11 @@ class RepositoryRetrieveProvider(
 
         val headers = headersForContext(context, contextValue)
 
-        val resources = this.repository.search(bt, resourceType, config.searchParams, headers)
+        val resources = this.repository.searchResources(dataType, config.searchParams, headers)
 
-        val modelResolver = FhirModelResolverCache.resolverForVersion(fhirContext.version.version)
-        val iter = BundleMappingIterable(repository, resources) { obj -> obj!!.resource }
-        return iter
-            .toStream()
+        val modelResolver =
+            FhirModelResolverCache.baseResolverForVersion(fhirContext.getVersion().getVersion())
+        return resources
             .filter(config.filter)
             .map { r -> modelResolver.toCqlValue(r, false, convertLazily) }
             .toList()
@@ -97,7 +85,7 @@ class RepositoryRetrieveProvider(
             return mutableMapOf()
         }
 
-        return mutableMapOf(IgRepository.FHIR_COMPARTMENT_HEADER to "$context/$contextValue")
+        return mutableMapOf(FHIR_COMPARTMENT_HEADER to "$context/$contextValue")
     }
 
     private fun configureProfile(config: SearchConfig, dataType: String?, templateId: String?) {
@@ -194,7 +182,7 @@ class RepositoryRetrieveProvider(
     ): Boolean {
         // The IN modifier is not currently supported by the ResourceMatcher used by the
         // InMemoryRepository
-        return repository !is InMemoryFhirRepository &&
+        return repository !is BaseInMemoryFhirRepository &&
             super.inModifierSupported(valueSet, resourceName, searchParamName)
     }
 }

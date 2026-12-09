@@ -8,7 +8,7 @@ import org.hl7.fhir.instance.model.api.IBaseEnumeration
 import org.hl7.fhir.instance.model.api.IPrimitiveType
 import org.opencds.cqf.cql.engine.runtime.Code
 
-class CodeExtractor(fhirContext: FhirContext) {
+actual class CodeExtractor actual constructor(fhirContext: FhirContext) {
     private val conceptDefinition =
         fhirContext.getElementDefinition("CodeableConcept") as RuntimeCompositeDatatypeDefinition
     private val codingDefinition =
@@ -25,7 +25,7 @@ class CodeExtractor(fhirContext: FhirContext) {
     private val displayDefinition: BaseRuntimeChildDefinition =
         codingDefinition.getChildByName("display")
 
-    fun getElmCodesFromObject(`object`: Any?): List<Code> {
+    actual fun getElmCodesFromObject(`object`: Any?): List<Code> {
         val codes = mutableListOf<Code>()
         if (`object` is Iterable<*>) {
             for (innerObject in `object`) {

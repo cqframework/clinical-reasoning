@@ -462,7 +462,7 @@ class MeasureObservationHandlerTest {
     // Helper methods
 
     private ClassInstance createEncounter(String id) {
-        return modelResolver.toCqlValue(new Encounter().setId(id), false);
+        return modelResolver.toCqlValue(new Encounter().setId(id), false, false);
     }
 
     private PopulationDef createMeasureObservationDef() {

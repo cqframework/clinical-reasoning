@@ -11,7 +11,7 @@ import java.util.*
 import org.apache.commons.lang3.NotImplementedException
 import org.hl7.fhir.instance.model.api.*
 
-interface ResourceMatcher {
+actual interface ResourceMatcher {
     class SPPathKey(private val resourceType: String?, private val resourcePath: String?) {
         fun path(): String? {
             return resourcePath
@@ -47,12 +47,12 @@ interface ResourceMatcher {
 
     val pathCache: MutableMap<SPPathKey?, IParsedExpression?>?
 
-    fun addCustomParameter(searchParam: RuntimeSearchParam?)
+    actual fun addCustomParameter(searchParam: RuntimeSearchParam?)
 
     val customParameters: MutableMap<String?, RuntimeSearchParam?>?
 
     // The list here is an OR list. Meaning, if any element matches it's a match
-    fun matches(
+    actual fun matches(
         name: String?,
         params: MutableList<IQueryParameterType?>?,
         resource: IBaseResource,

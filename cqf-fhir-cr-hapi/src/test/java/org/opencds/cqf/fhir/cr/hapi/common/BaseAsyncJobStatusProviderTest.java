@@ -169,4 +169,19 @@ class BaseAsyncJobStatusProviderTest {
             verifyWritten(util, bundle, Constants.STATUS_HTTP_200_OK);
         }
     }
+
+    @Test
+    void releaseStatusProvider_servesTheReleaseStatusOperation() {
+        when(jobService.getOperationName()).thenReturn("$release");
+        var job = new AsyncJob("job-1", Instant.now());
+        var bundle = new Bundle();
+        job.markCompleted(bundle, Instant.now());
+        when(jobService.get("job-1")).thenReturn(job);
+
+        assertEquals("$release-status", ReleaseAsyncJobStatusProvider.OPERATION_NAME);
+        try (MockedStatic<RestfulServerUtils> util = Mockito.mockStatic(RestfulServerUtils.class)) {
+            new ReleaseAsyncJobStatusProvider(jobService).releaseStatus(JOB_ID, requestDetails);
+            verifyWritten(util, bundle, Constants.STATUS_HTTP_200_OK);
+        }
+    }
 }

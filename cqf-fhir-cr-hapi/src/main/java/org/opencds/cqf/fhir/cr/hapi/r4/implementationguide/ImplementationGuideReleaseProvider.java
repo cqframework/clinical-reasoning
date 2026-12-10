@@ -12,8 +12,8 @@ import ca.uhn.fhir.rest.annotation.Operation;
 import ca.uhn.fhir.rest.annotation.OperationParam;
 import ca.uhn.fhir.rest.api.server.RequestDetails;
 import org.hl7.fhir.exceptions.FHIRException;
-import org.hl7.fhir.instance.model.api.IBaseBundle;
 import org.hl7.fhir.instance.model.api.IBaseResource;
+import org.hl7.fhir.instance.model.api.IIdType;
 import org.hl7.fhir.r4.model.BooleanType;
 import org.hl7.fhir.r4.model.CodeType;
 import org.hl7.fhir.r4.model.Endpoint;
@@ -22,32 +22,52 @@ import org.hl7.fhir.r4.model.ImplementationGuide;
 import org.hl7.fhir.r4.model.Parameters;
 import org.hl7.fhir.r4.model.Parameters.ParametersParameterComponent;
 import org.hl7.fhir.r4.model.StringType;
+import org.opencds.cqf.fhir.cr.hapi.common.AsyncOperationHelper;
 import org.opencds.cqf.fhir.cr.hapi.common.IImplementationGuideProcessorFactory;
 import org.opencds.cqf.fhir.utility.monad.Eithers;
 
 public class ImplementationGuideReleaseProvider {
     private final IImplementationGuideProcessorFactory implementationGuideProcessorFactory;
+    private final AsyncOperationHelper asyncHelper;
     private final FhirVersionEnum fhirVersion;
 
     public ImplementationGuideReleaseProvider(
             IImplementationGuideProcessorFactory implementationGuideProcessorFactory) {
+        this(implementationGuideProcessorFactory, AsyncOperationHelper.disabled());
+    }
+
+    public ImplementationGuideReleaseProvider(
+            IImplementationGuideProcessorFactory implementationGuideProcessorFactory,
+            AsyncOperationHelper asyncHelper) {
         this.implementationGuideProcessorFactory = implementationGuideProcessorFactory;
+        this.asyncHelper = asyncHelper;
         fhirVersion = FhirVersionEnum.R4;
     }
 
     /**
-     * Sets the status of an existing artifact to Active if it has status Draft.
+     * Sets the status of an existing artifact to Active if it has status Draft. The response is a
+     * transaction-response Bundle of the updated resources.
+     *
+     * <p>Honors the FHIR Asynchronous Request Pattern: when the request carries
+     * {@code Prefer: respond-async} the operation returns {@code 202 Accepted} with a
+     * {@code Content-Location} header pointing at {@code $release-status} and runs in the
+     * background; otherwise it responds synchronously.
      *
      * @param id                 the {@link IdType IdType}, always an argument for instance level operations
      * @param version            new version in the form MAJOR.MINOR.PATCH
      * @param versionBehavior    how to handle differences between the user-provided and incumbent versions
      * @param latestFromTxServer whether to query the TxServer if version information is missing from references
      * @param requestDetails     the {@link RequestDetails RequestDetails}
-     * @return A transaction bundle result of the updated resources
      */
-    @Operation(name = CRMI_OPERATION_RELEASE, idempotent = true, global = true, type = ImplementationGuide.class)
+    @Operation(
+            name = CRMI_OPERATION_RELEASE,
+            idempotent = true,
+            global = true,
+            type = ImplementationGuide.class,
+            manualResponse = true)
     @Description(shortDefinition = CRMI_OPERATION_RELEASE, value = "Release an existing draft artifact")
-    public IBaseBundle releaseImplementationGuide(
+    @SuppressWarnings("java:S107")
+    public void releaseImplementationGuide(
             @IdParam IdType id,
             @OperationParam(name = "version") StringType version,
             @OperationParam(name = "versionBehavior") CodeType versionBehavior,
@@ -57,22 +77,26 @@ public class ImplementationGuideReleaseProvider {
             @OperationParam(name = "releaseLabel") StringType releaseLabel,
             RequestDetails requestDetails)
             throws FHIRException {
-        return implementationGuideProcessorFactory
-                .create(requestDetails)
-                .releaseImplementationGuide(
-                        Eithers.forMiddle3(id),
-                        getReleaseParameters(
-                                getStringValue(version),
-                                versionBehavior,
-                                latestFromTxServer,
-                                requireNonExperimental,
-                                getEndpoint(fhirVersion, terminologyEndpoint),
-                                getStringValue(releaseLabel)));
+        release(
+                id,
+                version,
+                versionBehavior,
+                latestFromTxServer,
+                requireNonExperimental,
+                terminologyEndpoint,
+                releaseLabel,
+                requestDetails);
     }
 
-    @Operation(name = CRMI_OPERATION_RELEASE, idempotent = true, global = true, type = ImplementationGuide.class)
+    @Operation(
+            name = CRMI_OPERATION_RELEASE,
+            idempotent = true,
+            global = true,
+            type = ImplementationGuide.class,
+            manualResponse = true)
     @Description(shortDefinition = CRMI_OPERATION_RELEASE, value = "Release an existing draft artifact")
-    public IBaseBundle releaseImplementationGuide(
+    @SuppressWarnings("java:S107")
+    public void releaseImplementationGuide(
             @OperationParam(name = "id") StringType id,
             @OperationParam(name = "version") StringType version,
             @OperationParam(name = "versionBehavior") CodeType versionBehavior,
@@ -82,17 +106,39 @@ public class ImplementationGuideReleaseProvider {
             @OperationParam(name = "releaseLabel") StringType releaseLabel,
             RequestDetails requestDetails)
             throws FHIRException {
-        return implementationGuideProcessorFactory
-                .create(requestDetails)
-                .releaseImplementationGuide(
-                        Eithers.forMiddle3(getIdType(fhirVersion, "ImplementationGuide", id)),
-                        getReleaseParameters(
-                                getStringValue(version),
-                                versionBehavior,
-                                latestFromTxServer,
-                                requireNonExperimental,
-                                getEndpoint(fhirVersion, terminologyEndpoint),
-                                getStringValue(releaseLabel)));
+        release(
+                getIdType(fhirVersion, "ImplementationGuide", id),
+                version,
+                versionBehavior,
+                latestFromTxServer,
+                requireNonExperimental,
+                terminologyEndpoint,
+                releaseLabel,
+                requestDetails);
+    }
+
+    @SuppressWarnings("java:S107")
+    private void release(
+            IIdType id,
+            StringType version,
+            CodeType versionBehavior,
+            BooleanType latestFromTxServer,
+            CodeType requireNonExperimental,
+            ParametersParameterComponent terminologyEndpoint,
+            StringType releaseLabel,
+            RequestDetails requestDetails) {
+        var params = getReleaseParameters(
+                getStringValue(version),
+                versionBehavior,
+                latestFromTxServer,
+                requireNonExperimental,
+                getEndpoint(fhirVersion, terminologyEndpoint),
+                getStringValue(releaseLabel));
+        asyncHelper.executeOrRespondAsync(
+                requestDetails,
+                rd -> implementationGuideProcessorFactory
+                        .create(rd)
+                        .releaseImplementationGuide(Eithers.forMiddle3(id), params));
     }
 
     private static Parameters getReleaseParameters(

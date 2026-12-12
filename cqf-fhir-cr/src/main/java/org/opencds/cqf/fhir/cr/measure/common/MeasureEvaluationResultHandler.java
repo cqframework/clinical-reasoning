@@ -169,9 +169,11 @@ public class MeasureEvaluationResultHandler {
             Pair<String, String> subjectInfo = getSubjectTypeAndId(subjectId);
             String subjectTypePart = subjectInfo.getLeft();
             String subjectIdPart = subjectInfo.getRight();
-            context.getState().setContextValue(subjectTypePart, subjectIdPart);
+
+            boolean isEnteredContext = false;
             try {
 
+                isEnteredContext = context.getState().enterContext(subjectTypePart, subjectIdPart);
                 final long startPerLibraryPerSubject = System.currentTimeMillis();
                 throttledDebug(shouldLog)
                         .setMessage("START CQL evaluating libraries: (count:{}): [{}]")
@@ -237,6 +239,8 @@ public class MeasureEvaluationResultHandler {
 
                 resultsBuilder.addErrors(measureDefs, error);
                 logger.error(error, e);
+            } finally {
+                context.getState().exitContext(isEnteredContext);
             }
         }
 

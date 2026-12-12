@@ -58,10 +58,10 @@ class MeasureSupportingEvidenceTypeEncodingTest {
     }
 
     @Test
-    void integerIntervalEncodesAsCqlText() {
+    void integerIntervalEncodesAsRange() {
         initialPopulation("SupportingEvidenceTypeIntervalInteger")
                 .getPopulationExtension("IntervalIntegerValue")
-                .hasStringValue("Interval[1, 10]");
+                .hasRangeValue(1, 10);
     }
 
     @Test

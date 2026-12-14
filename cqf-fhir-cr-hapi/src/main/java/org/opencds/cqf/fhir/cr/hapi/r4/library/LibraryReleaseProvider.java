@@ -12,8 +12,8 @@ import ca.uhn.fhir.rest.annotation.Operation;
 import ca.uhn.fhir.rest.annotation.OperationParam;
 import ca.uhn.fhir.rest.api.server.RequestDetails;
 import org.hl7.fhir.exceptions.FHIRException;
-import org.hl7.fhir.instance.model.api.IBaseBundle;
 import org.hl7.fhir.instance.model.api.IBaseResource;
+import org.hl7.fhir.instance.model.api.IIdType;
 import org.hl7.fhir.r4.model.BooleanType;
 import org.hl7.fhir.r4.model.CodeType;
 import org.hl7.fhir.r4.model.Endpoint;
@@ -22,31 +22,49 @@ import org.hl7.fhir.r4.model.Library;
 import org.hl7.fhir.r4.model.Parameters;
 import org.hl7.fhir.r4.model.Parameters.ParametersParameterComponent;
 import org.hl7.fhir.r4.model.StringType;
+import org.opencds.cqf.fhir.cr.hapi.common.AsyncOperationHelper;
 import org.opencds.cqf.fhir.cr.hapi.common.ILibraryProcessorFactory;
 import org.opencds.cqf.fhir.utility.monad.Eithers;
 
 public class LibraryReleaseProvider {
     private final ILibraryProcessorFactory libraryProcessorFactory;
+    private final AsyncOperationHelper asyncHelper;
     private final FhirVersionEnum fhirVersion;
 
     public LibraryReleaseProvider(ILibraryProcessorFactory libraryProcessorFactory) {
+        this(libraryProcessorFactory, AsyncOperationHelper.disabled());
+    }
+
+    public LibraryReleaseProvider(ILibraryProcessorFactory libraryProcessorFactory, AsyncOperationHelper asyncHelper) {
         this.libraryProcessorFactory = libraryProcessorFactory;
+        this.asyncHelper = asyncHelper;
         fhirVersion = FhirVersionEnum.R4;
     }
 
     /**
-     * Sets the status of an existing artifact to Active if it has status Draft.
+     * Sets the status of an existing artifact to Active if it has status Draft. The response is a
+     * transaction-response Bundle of the updated resources.
+     *
+     * <p>Honors the FHIR Asynchronous Request Pattern: when the request carries
+     * {@code Prefer: respond-async} the operation returns {@code 202 Accepted} with a
+     * {@code Content-Location} header pointing at {@code $release-status} and runs in the
+     * background; otherwise it responds synchronously.
      *
      * @param id                 the {@link IdType IdType}, always an argument for instance level operations
      * @param version            new version in the form MAJOR.MINOR.PATCH
      * @param versionBehavior    how to handle differences between the user-provided and incumbent versions
      * @param latestFromTxServer whether to query the TxServer if version information is missing from references
      * @param requestDetails     the {@link RequestDetails RequestDetails}
-     * @return A transaction bundle result of the updated resources
      */
-    @Operation(name = CRMI_OPERATION_RELEASE, idempotent = true, global = true, type = Library.class)
+    @Operation(
+            name = CRMI_OPERATION_RELEASE,
+            idempotent = true,
+            global = true,
+            type = Library.class,
+            manualResponse = true)
     @Description(shortDefinition = CRMI_OPERATION_RELEASE, value = "Release an existing draft artifact")
-    public IBaseBundle releaseLibrary(
+    @SuppressWarnings("java:S107")
+    public void releaseLibrary(
             @IdParam IdType id,
             @OperationParam(name = "version") StringType version,
             @OperationParam(name = "versionBehavior") CodeType versionBehavior,
@@ -56,22 +74,26 @@ public class LibraryReleaseProvider {
             @OperationParam(name = "releaseLabel") String releaseLabel,
             RequestDetails requestDetails)
             throws FHIRException {
-        return libraryProcessorFactory
-                .create(requestDetails)
-                .releaseLibrary(
-                        Eithers.forMiddle3(id),
-                        getReleaseParameters(
-                                getStringValue(version),
-                                versionBehavior,
-                                latestFromTxServer,
-                                requireNonExperimental,
-                                getEndpoint(fhirVersion, terminologyEndpoint),
-                                releaseLabel));
+        release(
+                id,
+                version,
+                versionBehavior,
+                latestFromTxServer,
+                requireNonExperimental,
+                terminologyEndpoint,
+                releaseLabel,
+                requestDetails);
     }
 
-    @Operation(name = CRMI_OPERATION_RELEASE, idempotent = true, global = true, type = Library.class)
+    @Operation(
+            name = CRMI_OPERATION_RELEASE,
+            idempotent = true,
+            global = true,
+            type = Library.class,
+            manualResponse = true)
     @Description(shortDefinition = CRMI_OPERATION_RELEASE, value = "Release an existing draft artifact")
-    public IBaseBundle releaseLibrary(
+    @SuppressWarnings("java:S107")
+    public void releaseLibrary(
             @OperationParam(name = "id") StringType id,
             @OperationParam(name = "version") StringType version,
             @OperationParam(name = "versionBehavior") CodeType versionBehavior,
@@ -81,17 +103,37 @@ public class LibraryReleaseProvider {
             @OperationParam(name = "releaseLabel") String releaseLabel,
             RequestDetails requestDetails)
             throws FHIRException {
-        return libraryProcessorFactory
-                .create(requestDetails)
-                .releaseLibrary(
-                        Eithers.forMiddle3(getIdType(fhirVersion, "Library", id)),
-                        getReleaseParameters(
-                                getStringValue(version),
-                                versionBehavior,
-                                latestFromTxServer,
-                                requireNonExperimental,
-                                getEndpoint(fhirVersion, terminologyEndpoint),
-                                releaseLabel));
+        release(
+                getIdType(fhirVersion, "Library", id),
+                version,
+                versionBehavior,
+                latestFromTxServer,
+                requireNonExperimental,
+                terminologyEndpoint,
+                releaseLabel,
+                requestDetails);
+    }
+
+    @SuppressWarnings("java:S107")
+    private void release(
+            IIdType id,
+            StringType version,
+            CodeType versionBehavior,
+            BooleanType latestFromTxServer,
+            CodeType requireNonExperimental,
+            ParametersParameterComponent terminologyEndpoint,
+            String releaseLabel,
+            RequestDetails requestDetails) {
+        var params = getReleaseParameters(
+                getStringValue(version),
+                versionBehavior,
+                latestFromTxServer,
+                requireNonExperimental,
+                getEndpoint(fhirVersion, terminologyEndpoint),
+                releaseLabel);
+        asyncHelper.executeOrRespondAsync(
+                requestDetails,
+                rd -> libraryProcessorFactory.create(rd).releaseLibrary(Eithers.forMiddle3(id), params));
     }
 
     private static Parameters getReleaseParameters(

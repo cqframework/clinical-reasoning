@@ -193,7 +193,7 @@ class R4MeasureReportBuilderTest {
     void invalidPopulationResource() {
         var r4MeasureReportBuilder = new R4MeasureReportBuilder();
 
-        var patient = modelResolver.toCqlValue(new Patient(), false);
+        var patient = modelResolver.toCqlValue(new Patient(), false, false);
         try {
             r4MeasureReportBuilder.build(
                     buildMeasure(null, MEASURE_URL_1, 2, 2),
@@ -240,7 +240,8 @@ class R4MeasureReportBuilderTest {
                     "subject",
                     null,
                     isKeyResource
-                            ? modelResolver.toCqlValue(new Patient().setId(new IdType("Patient", "patient1")), false)
+                            ? modelResolver.toCqlValue(
+                                    new Patient().setId(new IdType("Patient", "patient1")), false, false)
                             : new org.opencds.cqf.cql.engine.runtime.String("nonResource"),
                     evaluatedResources.stream().filter(Objects::nonNull).collect(Collectors.toUnmodifiableSet()));
         }

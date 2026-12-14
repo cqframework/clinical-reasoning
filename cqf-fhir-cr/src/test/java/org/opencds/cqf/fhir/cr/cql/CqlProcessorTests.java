@@ -12,13 +12,14 @@ import static org.opencds.cqf.fhir.utility.r4.Parameters.datePart;
 import static org.opencds.cqf.fhir.utility.r4.Parameters.parameters;
 
 import ca.uhn.fhir.context.FhirContext;
+import java.math.BigDecimal;
 import java.nio.file.Path;
 import java.util.List;
 import org.hl7.fhir.r4.model.BooleanType;
 import org.hl7.fhir.r4.model.IntegerType;
 import org.hl7.fhir.r4.model.OperationOutcome;
 import org.hl7.fhir.r4.model.Parameters;
-import org.hl7.fhir.r4.model.StringType;
+import org.hl7.fhir.r4.model.Range;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.opencds.cqf.fhir.cql.EvaluationSettings;
@@ -249,9 +250,10 @@ class CqlProcessorTests {
         assertTrue(report.hasParameter());
         assertTrue(report.getParameterFirstRep().hasName());
         assertEquals("return", report.getParameterFirstRep().getName());
-        var value =
-                assertInstanceOf(StringType.class, report.getParameterFirstRep().getValue());
-        assertEquals("Interval[1, 5]", value.toString());
+        // Integer intervals are returned as a FHIR Range rather than CQL text
+        var value = assertInstanceOf(Range.class, report.getParameterFirstRep().getValue());
+        assertEquals(0, BigDecimal.ONE.compareTo(value.getLow().getValue()));
+        assertEquals(0, BigDecimal.valueOf(5).compareTo(value.getHigh().getValue()));
     }
 
     @Test

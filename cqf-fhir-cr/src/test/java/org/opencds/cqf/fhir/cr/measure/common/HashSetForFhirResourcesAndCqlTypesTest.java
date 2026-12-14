@@ -461,7 +461,7 @@ class HashSetForFhirResourcesAndCqlTypesTest {
 
     private static ClassInstance toEngineNative(IBaseResource resource) {
         return (ClassInstance)
-                FhirModelResolverCache.resolverForVersion(FhirVersionEnum.R4).toCqlValue(resource, false);
+                FhirModelResolverCache.resolverForVersion(FhirVersionEnum.R4).toCqlValue(resource, false, false);
     }
 
     private static Patient createPatientWithId(String id) {

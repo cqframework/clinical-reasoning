@@ -46,4 +46,4 @@ define "Age":
 // non-subject value stratifier - returns patient age at time of encounter
 // This stratifies by the actual patient's age, producing distinct strata for the test data
 define function "Age Function" (e Encounter):
-    AgeInYearsAt(start of e.period)
+    AgeInYearsAt(date from start of e.period)

@@ -13,16 +13,16 @@ define "Denominator":
     "Initial Population"
 
 define "Denominator Exclusion":
-    AgeInYearsAt(start of "Measurement Period") between 75 and 90
+    AgeInYearsAt(date from start of "Measurement Period") between 75 and 90
 
 define "Denominator Exception":
-    AgeInYearsAt(start of "Measurement Period") <=3
+    AgeInYearsAt(date from start of "Measurement Period") <=3
 
 define "Numerator Exclusion":
-    AgeInYearsAt(start of "Measurement Period") > 90
+    AgeInYearsAt(date from start of "Measurement Period") > 90
 
 define "Numerator":
-    AgeInYearsAt(start of "Measurement Period") > 2
+    AgeInYearsAt(date from start of "Measurement Period") > 2
 
 
 define "Measure Population Exclusions":

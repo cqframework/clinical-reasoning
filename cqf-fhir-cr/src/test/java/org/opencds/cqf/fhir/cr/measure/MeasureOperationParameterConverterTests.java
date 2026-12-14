@@ -2,7 +2,6 @@ package org.opencds.cqf.fhir.cr.measure;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import ca.uhn.fhir.context.FhirContext;
 import ca.uhn.fhir.context.FhirVersionEnum;
@@ -24,6 +23,8 @@ import org.opencds.cqf.fhir.utility.adapter.IAdapterFactory;
 
 @TestInstance(Lifecycle.PER_CLASS)
 class MeasureOperationParameterConverterTests {
+
+    private static final String CQL_TYPE_EXT_URL = "http://hl7.org/fhir/StructureDefinition/cqf-cqlType";
 
     static MeasureOperationParameterConverter measureOperationParameterConverter;
 
@@ -97,10 +98,6 @@ class MeasureOperationParameterConverterTests {
     void addMeasurementPeriod() {
         Parameters parameters = new Parameters();
 
-        Period expected = new Period();
-        expected.setStartElement(new DateTimeType("2019-01-01"));
-        expected.setEndElement(new DateTimeType("2020-01-01"));
-
         measureOperationParameterConverter.addMeasurementPeriod(parameters, "2019-01-01", "2020-01-01");
 
         ParametersParameterComponent ppc = parameters.getParameter().stream()
@@ -112,7 +109,17 @@ class MeasureOperationParameterConverterTests {
         Period actual = (Period) ppc.getValue();
         assertNotNull(actual);
 
-        assertTrue(expected.equalsDeep(actual));
+        assertDatePeriod(actual, "2019-01-01", "2020-01-01");
+    }
+
+    // An Interval<Date> converts to a Period that keeps the date-only boundaries and is tagged
+    // with cqf-cqlType, since date-only boundaries could otherwise be read as DateTimes.
+    private static void assertDatePeriod(Period actual, String expectedStart, String expectedEnd) {
+        assertEquals(expectedStart, actual.getStartElement().getValueAsString());
+        assertEquals(expectedEnd, actual.getEndElement().getValueAsString());
+        var cqlType = actual.getExtensionByUrl(CQL_TYPE_EXT_URL);
+        assertNotNull(cqlType, "Period should carry the cqf-cqlType extension");
+        assertEquals("Interval<System.Date>", cqlType.getValueAsPrimitive().getValueAsString());
     }
 
     @Test
@@ -124,10 +131,6 @@ class MeasureOperationParameterConverterTests {
         initial.setEndElement(new DateTimeType("2001-01-01"));
 
         parameters.addParameter().setName("Measurement Period").setValue(initial);
-
-        Period expected = new Period();
-        expected.setStartElement(new DateTimeType("2019-01-01"));
-        expected.setEndElement(new DateTimeType("2020-01-01"));
 
         measureOperationParameterConverter.addMeasurementPeriod(parameters, "2019-01-01", "2020-01-01");
 
@@ -145,7 +148,7 @@ class MeasureOperationParameterConverterTests {
         Period actual = (Period) ppc.getValue();
         assertNotNull(actual);
 
-        assertTrue(expected.equalsDeep(actual));
+        assertDatePeriod(actual, "2019-01-01", "2020-01-01");
     }
 
     @ParameterizedTest

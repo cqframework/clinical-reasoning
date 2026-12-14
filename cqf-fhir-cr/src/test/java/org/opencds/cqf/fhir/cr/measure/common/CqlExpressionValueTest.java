@@ -48,7 +48,7 @@ class CqlExpressionValueTest {
 
     @Test
     void of_expressionResult_propagatesValueAndResources() {
-        var patient = modelResolver.toCqlValue(new Patient().setId("p1"), false);
+        var patient = modelResolver.toCqlValue(new Patient().setId("p1"), false, false);
         assertNotNull(patient);
         Set<Value> resources = new HashSet<>(List.of(patient));
         ExpressionResult result = new ExpressionResult(patient, resources);
@@ -202,7 +202,7 @@ class CqlExpressionValueTest {
     @Test
     void resolveForPopulation_falseReturnsEmpty() {
         EvaluationResult evaluationResult = new EvaluationResult();
-        var patient = modelResolver.toCqlValue(new Patient(), false);
+        var patient = modelResolver.toCqlValue(new Patient(), false, false);
         evaluationResult.set(new EvaluationExpressionRef("Patient"), new ExpressionResult(patient, Set.of()));
 
         Iterable<Object> result = CqlExpressionValue.ofRaw(null, new Boolean(false), null)
@@ -213,7 +213,7 @@ class CqlExpressionValueTest {
 
     @Test
     void resolveForPopulation_trueLooksUpSubjectContextValue() {
-        var patient = modelResolver.toCqlValue(new Patient().setId("p1"), false);
+        var patient = modelResolver.toCqlValue(new Patient().setId("p1"), false, false);
         var evaluationResult = new EvaluationResult();
         evaluationResult.set(new EvaluationExpressionRef("Patient"), new ExpressionResult(patient, Set.of()));
 

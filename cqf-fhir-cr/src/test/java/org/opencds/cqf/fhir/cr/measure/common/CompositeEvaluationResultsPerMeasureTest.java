@@ -114,7 +114,7 @@ class CompositeEvaluationResultsPerMeasureTest {
                 new IdType(ResourceType.Measure.name(), "measure123"), "http://example.com/Measure/test");
 
         // Create a patient resource with ID
-        var patient = modelResolver.toCqlValue(new Patient().setId("Patient/patient-1"), false);
+        var patient = modelResolver.toCqlValue(new Patient().setId("Patient/patient-1"), false, false);
 
         // Create an EvaluationResult with expression results
         EvaluationResult er = new EvaluationResult();
@@ -173,9 +173,10 @@ class CompositeEvaluationResultsPerMeasureTest {
         var measureDef2 = MeasureDef.fromIdAndUrl(new IdType(ResourceType.Measure.name(), "measure-null-url"), null);
 
         // Create resources
-        var patient = modelResolver.toCqlValue(new Patient().setId("Patient/patient-2"), false);
+        var patient = modelResolver.toCqlValue(new Patient().setId("Patient/patient-2"), false, false);
 
-        var encounter = modelResolver.toCqlValue(new Encounter().setId("Encounter/patient-2-encounter-1"), false);
+        var encounter =
+                modelResolver.toCqlValue(new Encounter().setId("Encounter/patient-2-encounter-1"), false, false);
 
         // Create EvaluationResult with multiple expression results
         EvaluationResult er = new EvaluationResult();
@@ -228,12 +229,12 @@ class CompositeEvaluationResultsPerMeasureTest {
         EvaluationResult er = new EvaluationResult();
 
         var localDate =
-                modelResolver.toCqlValue(new DateType(LocalDate.of(2024, 1, 15).toString()), false);
+                modelResolver.toCqlValue(new DateType(LocalDate.of(2024, 1, 15).toString()), false, false);
         ExpressionResult dateResult = new ExpressionResult(localDate, Set.of());
         er.set(new EvaluationExpressionRef("Date Expression"), dateResult);
 
         var localDateTime = modelResolver.toCqlValue(
-                new DateTimeType(LocalDateTime.of(2024, 1, 15, 14, 30, 45).toString()), false);
+                new DateTimeType(LocalDateTime.of(2024, 1, 15, 14, 30, 45).toString()), false, false);
         ExpressionResult dateTimeResult = new ExpressionResult(localDateTime, Set.of());
         er.set(new EvaluationExpressionRef("DateTime Expression"), dateTimeResult);
 
@@ -260,9 +261,9 @@ class CompositeEvaluationResultsPerMeasureTest {
                 new IdType(ResourceType.Measure.name(), "measure-list"), "http://example.com/Measure/collections");
 
         // Create resources
-        var patient1 = modelResolver.toCqlValue(new Patient().setId("Patient/patient-1"), false);
+        var patient1 = modelResolver.toCqlValue(new Patient().setId("Patient/patient-1"), false, false);
 
-        var patient2 = modelResolver.toCqlValue(new Patient().setId("Patient/patient-2"), false);
+        var patient2 = modelResolver.toCqlValue(new Patient().setId("Patient/patient-2"), false, false);
 
         // Create EvaluationResult with collection value
         EvaluationResult er = new EvaluationResult();

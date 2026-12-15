@@ -6,6 +6,7 @@ plugins {
 kover { reports { total { xml { onCheck = true } } } }
 
 kotlin {
+    compilerOptions { freeCompilerArgs.add("-Xexpect-actual-classes") }
     jvmToolchain(17)
     jvm()
 

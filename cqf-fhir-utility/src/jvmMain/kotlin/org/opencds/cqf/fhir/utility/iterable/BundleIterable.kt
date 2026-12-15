@@ -9,14 +9,14 @@ import java.util.stream.StreamSupport
 import org.hl7.fhir.instance.model.api.IBaseBundle
 
 class BundleIterable<B : IBaseBundle>(private val repository: IRepository, private val bundle: B?) :
-    Iterable<BundleEntryParts?> {
-    override fun iterator(): Iterator<BundleEntryParts?> {
+    Iterable<BundleEntryParts> {
+    override fun iterator(): Iterator<BundleEntryParts> {
         return BundleIterator(repository, bundle)
     }
 
-    fun toStream(): Stream<BundleEntryParts?> {
+    fun toStream(): Stream<BundleEntryParts> {
         return StreamSupport.stream(
-            Spliterators.spliteratorUnknownSize<BundleEntryParts?>(iterator(), Spliterator.ORDERED),
+            Spliterators.spliteratorUnknownSize(iterator(), Spliterator.ORDERED),
             false,
         )
     }

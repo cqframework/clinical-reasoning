@@ -11,6 +11,7 @@ jakarta-annotation = "2.1.1"
 commons-compress = "1.28.0"
 commons-codec = "1.21.0"
 
+kotlin-logging = "8.0.01"
 slf4j = "2.0.17"
 slf4j-test = "3.0.3"
 
@@ -88,6 +89,7 @@ spring-boot-starter-test = { module = "org.springframework.boot:spring-boot-star
 spring-boot-autoconfigure = { module = "org.springframework.boot:spring-boot-autoconfigure", version.ref = "spring-boot" }
 
 # Logging
+kotlin-logging = { module = "io.github.oshai:kotlin-logging", version.ref = "kotlin-logging" }
 slf4j-api = { module = "org.slf4j:slf4j-api", version.ref = "slf4j" }
 slf4j-simple = { module = "org.slf4j:slf4j-simple", version.ref = "slf4j" }
 slf4j-test = { module = "com.github.valfirst:slf4j-test", version.ref = "slf4j-test" }

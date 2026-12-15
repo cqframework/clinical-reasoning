@@ -57,7 +57,7 @@ public class Resources {
                         String fullPath = new File(url.toURI()).getAbsolutePath();
                         String root = fullPath.substring(0, fullPath.length() - probe.length() - 1);
                         // Prefer the resources directory over any classes directory
-                        if (root.contains("resources")) {
+                        if (root.toLowerCase(java.util.Locale.ROOT).contains("resources")) {
                             return root;
                         }
                     }

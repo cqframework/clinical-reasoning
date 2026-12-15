@@ -8,16 +8,16 @@ import org.hl7.fhir.instance.model.api.IBaseBundle
 class BundleIterator<B : IBaseBundle>(
     protected val repository: IRepository,
     protected var bundle: B?,
-) : Iterator<BundleEntryParts?> {
+) : Iterator<BundleEntryParts> {
     protected var index: Int = 0
-    protected var parts: MutableList<BundleEntryParts?> =
+    protected var parts: MutableList<BundleEntryParts> =
         BundleUtil.toListOfEntries(repository.fhirContext(), bundle)
 
     override fun hasNext(): Boolean {
         return parts.size > index
     }
 
-    override fun next(): BundleEntryParts? {
+    override fun next(): BundleEntryParts {
         if (!hasNext()) {
             throw NoSuchElementException()
         }
@@ -46,7 +46,7 @@ class BundleIterator<B : IBaseBundle>(
 
             // No next Bundle, no parts.
             if (nextLink == null) {
-                this.parts = mutableListOf<BundleEntryParts?>()
+                this.parts = mutableListOf<BundleEntryParts>()
                 return
             }
 
@@ -56,7 +56,7 @@ class BundleIterator<B : IBaseBundle>(
 
             // No Bundle returned, no parts
             if (bundle == null) {
-                this.parts = mutableListOf<BundleEntryParts?>()
+                this.parts = mutableListOf<BundleEntryParts>()
                 return
             }
 

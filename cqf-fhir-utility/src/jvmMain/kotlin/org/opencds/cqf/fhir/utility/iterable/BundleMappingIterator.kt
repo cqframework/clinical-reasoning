@@ -8,15 +8,15 @@ import org.hl7.fhir.instance.model.api.IBaseBundle
 class BundleMappingIterator<B : IBaseBundle, T>(
     repository: IRepository,
     bundle: B?,
-    private val mapper: Function<BundleEntryParts?, T?>,
-) : Iterator<T?> {
+    private val mapper: Function<BundleEntryParts, T>,
+) : Iterator<T> {
     private val inner = BundleIterator(repository, bundle)
 
     override fun hasNext(): Boolean {
         return inner.hasNext()
     }
 
-    override fun next(): T? {
+    override fun next(): T {
         if (!hasNext()) {
             throw NoSuchElementException()
         }

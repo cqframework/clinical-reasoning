@@ -27,6 +27,6 @@ actual fun IRepository.searchResources(
     }
 
     val bundle = search(bundleClass, resourceClass, multimap, headers)
-    val iterable = BundleMappingIterable(this, bundle) { obj -> obj!!.resource }
-    return Iterable { iterable.iterator().asSequence().map { it!! }.iterator() }
+    val iterable = BundleMappingIterable(this, bundle) { obj -> obj.resource }
+    return iterable.asSequence().filterNotNull().asIterable()
 }

@@ -15,13 +15,13 @@ import org.hl7.fhir.instance.model.api.IBaseBundle
 class BundleMappingIterable<B : IBaseBundle, T>(
     private val repository: IRepository?,
     private val bundle: B?,
-    private val mapper: Function<BundleEntryParts?, T?>?,
-) : Iterable<T?> {
-    override fun iterator(): Iterator<T?> {
+    private val mapper: Function<BundleEntryParts, T>?,
+) : Iterable<T> {
+    override fun iterator(): Iterator<T> {
         return BundleMappingIterator(repository!!, bundle, mapper!!)
     }
 
-    fun toStream(): Stream<T?> {
+    fun toStream(): Stream<T> {
         return StreamSupport.stream(
             Spliterators.spliteratorUnknownSize(iterator(), Spliterator.ORDERED),
             false,

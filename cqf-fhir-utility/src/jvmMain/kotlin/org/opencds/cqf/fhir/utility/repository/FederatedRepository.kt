@@ -93,8 +93,7 @@ class FederatedRepository(private val local: IRepository, vararg repositories: I
         val results = mutableListOf<T?>()
         val bundle = repository.search(bundleType, resourceType, searchParameters, headers)
         val iterator = BundleIterator(repository, bundle)
-        @Suppress("UNCHECKED_CAST")
-        iterator.forEachRemaining { b -> results.add(b!!.resource as T?) }
+        @Suppress("UNCHECKED_CAST") iterator.forEachRemaining { b -> results.add(b.resource as T?) }
         return results
     }
 

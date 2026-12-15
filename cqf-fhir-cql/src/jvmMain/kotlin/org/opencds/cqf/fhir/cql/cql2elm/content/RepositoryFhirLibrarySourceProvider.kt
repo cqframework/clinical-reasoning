@@ -38,7 +38,7 @@ class RepositoryFhirLibrarySourceProvider(
         }
 
         val libraries = mutableListOf<IBaseResource?>()
-        iter.forEachRemaining { x -> libraries.add(x!!.resource) }
+        iter.forEachRemaining { x -> libraries.add(x.resource) }
 
         return this.libraryVersionSelector.select(libraryIdentifier, libraries)
     }

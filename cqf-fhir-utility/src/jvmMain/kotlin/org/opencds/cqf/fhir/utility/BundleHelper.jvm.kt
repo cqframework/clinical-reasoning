@@ -10,7 +10,7 @@ import org.hl7.fhir.instance.model.api.IBaseBundle
 import org.hl7.fhir.instance.model.api.IBaseResource
 import org.hl7.fhir.instance.model.api.IIdType
 
-object BundleHelper {
+actual object BundleHelper {
     private val UNSUPPORTED_VERSION_OF_FHIR = { v: String -> "Unsupported version of FHIR: $v" }
 
     /**
@@ -20,7 +20,7 @@ object BundleHelper {
      * @return IBaseBackboneElement
      */
     @JvmStatic
-    fun getEntryFirstRep(bundle: IBaseBundle): IBaseBackboneElement? {
+    actual fun getEntryFirstRep(bundle: IBaseBundle): IBaseBackboneElement? {
         return when (val fhirVersion = bundle.structureFhirVersionEnum) {
             FhirVersionEnum.DSTU3 -> (bundle as org.hl7.fhir.dstu3.model.Bundle).entryFirstRep
             FhirVersionEnum.R4 -> (bundle as org.hl7.fhir.r4.model.Bundle).entryFirstRep
@@ -39,7 +39,7 @@ object BundleHelper {
      * @return IBaseResource
      */
     @JvmStatic
-    fun getEntryResourceFirstRep(bundle: IBaseBundle): IBaseResource? {
+    actual fun getEntryResourceFirstRep(bundle: IBaseBundle): IBaseResource? {
         return when (val fhirVersion = bundle.structureFhirVersionEnum) {
             FhirVersionEnum.DSTU3 -> {
                 val dstu3Entry = (bundle as org.hl7.fhir.dstu3.model.Bundle).entryFirstRep
@@ -70,7 +70,7 @@ object BundleHelper {
      * @return List of IBaseResource
      */
     @JvmStatic
-    fun getEntryResources(bundle: IBaseBundle): MutableList<IBaseResource> {
+    actual fun getEntryResources(bundle: IBaseBundle): MutableList<IBaseResource> {
         return when (val fhirVersion = bundle.structureFhirVersionEnum) {
             FhirVersionEnum.DSTU3 -> {
                 (bundle as org.hl7.fhir.dstu3.model.Bundle)
@@ -111,7 +111,7 @@ object BundleHelper {
      * @return IBaseResource
      */
     @JvmStatic
-    fun getEntryResource(
+    actual fun getEntryResource(
         fhirVersion: FhirVersionEnum,
         entry: IBaseBackboneElement,
     ): IBaseResource? {
@@ -137,7 +137,10 @@ object BundleHelper {
      * @return boolean
      */
     @JvmStatic
-    fun isEntryRequestPut(fhirVersion: FhirVersionEnum, entry: IBaseBackboneElement): Boolean {
+    actual fun isEntryRequestPut(
+        fhirVersion: FhirVersionEnum,
+        entry: IBaseBackboneElement,
+    ): Boolean {
         return when (fhirVersion) {
             FhirVersionEnum.DSTU3 ->
                 (entry as org.hl7.fhir.dstu3.model.Bundle.BundleEntryComponent).request.method ==
@@ -166,7 +169,10 @@ object BundleHelper {
      * @return boolean
      */
     @JvmStatic
-    fun isEntryRequestPost(fhirVersion: FhirVersionEnum, entry: IBaseBackboneElement): Boolean {
+    actual fun isEntryRequestPost(
+        fhirVersion: FhirVersionEnum,
+        entry: IBaseBackboneElement,
+    ): Boolean {
         return when (fhirVersion) {
             FhirVersionEnum.DSTU3 ->
                 (entry as org.hl7.fhir.dstu3.model.Bundle.BundleEntryComponent).request.method ==
@@ -195,7 +201,10 @@ object BundleHelper {
      * @return boolean
      */
     @JvmStatic
-    fun isEntryRequestDelete(fhirVersion: FhirVersionEnum, entry: IBaseBackboneElement): Boolean {
+    actual fun isEntryRequestDelete(
+        fhirVersion: FhirVersionEnum,
+        entry: IBaseBackboneElement,
+    ): Boolean {
         return when (fhirVersion) {
             FhirVersionEnum.DSTU3 ->
                 (entry as org.hl7.fhir.dstu3.model.Bundle.BundleEntryComponent).request.method ==
@@ -224,7 +233,10 @@ object BundleHelper {
      * @return boolean
      */
     @JvmStatic
-    fun isEntryRequestGet(fhirVersion: FhirVersionEnum, entry: IBaseBackboneElement): Boolean {
+    actual fun isEntryRequestGet(
+        fhirVersion: FhirVersionEnum,
+        entry: IBaseBackboneElement,
+    ): Boolean {
         return when (fhirVersion) {
             FhirVersionEnum.DSTU3 ->
                 (entry as org.hl7.fhir.dstu3.model.Bundle.BundleEntryComponent).request.method ==
@@ -252,7 +264,7 @@ object BundleHelper {
      * @return IBaseBackboneElement
      */
     @JvmStatic
-    fun <T : IBaseBackboneElement> getEntry(bundle: IBaseBundle): MutableList<T?> {
+    actual fun <T : IBaseBackboneElement> getEntry(bundle: IBaseBundle): MutableList<T?> {
         @Suppress("UNCHECKED_CAST")
         return when (val fhirVersion = bundle.structureFhirVersionEnum) {
             FhirVersionEnum.DSTU3 -> (bundle as org.hl7.fhir.dstu3.model.Bundle).entry
@@ -274,7 +286,10 @@ object BundleHelper {
      * @return Optional IIdType
      */
     @JvmStatic
-    fun getEntryRequestId(fhirVersion: FhirVersionEnum, entry: IBaseBackboneElement): IIdType? {
+    actual fun getEntryRequestId(
+        fhirVersion: FhirVersionEnum,
+        entry: IBaseBackboneElement,
+    ): IIdType? {
         return when (fhirVersion) {
             FhirVersionEnum.DSTU3 ->
                 (entry as org.hl7.fhir.dstu3.model.Bundle.BundleEntryComponent)
@@ -305,7 +320,7 @@ object BundleHelper {
     }
 
     @JvmStatic
-    fun getBundleEntryResourceIds(
+    actual fun getBundleEntryResourceIds(
         fhirContext: FhirContext,
         bundle: IBaseBundle,
     ): MutableList<IIdType?> {
@@ -313,7 +328,7 @@ object BundleHelper {
     }
 
     @JvmStatic
-    fun getBundleEntryResourceIds(
+    actual fun getBundleEntryResourceIds(
         fhirVersion: FhirVersionEnum,
         bundle: IBaseBundle,
     ): MutableList<IIdType?> {
@@ -332,7 +347,10 @@ object BundleHelper {
      * @return url of request
      */
     @JvmStatic
-    fun getEntryRequestUrl(fhirVersion: FhirVersionEnum, entry: IBaseBackboneElement): String? {
+    actual fun getEntryRequestUrl(
+        fhirVersion: FhirVersionEnum,
+        entry: IBaseBackboneElement,
+    ): String? {
         return when (fhirVersion) {
             FhirVersionEnum.DSTU3 ->
                 (entry as org.hl7.fhir.dstu3.model.Bundle.BundleEntryComponent).request.url
@@ -356,7 +374,7 @@ object BundleHelper {
      * @param entries List of IBaseBackboneElement type
      */
     @JvmStatic
-    fun setEntry(bundle: IBaseBundle, entries: MutableList<out IBaseBackboneElement>) {
+    actual fun setEntry(bundle: IBaseBundle, entries: MutableList<out IBaseBackboneElement>) {
         @Suppress("UNCHECKED_CAST")
         when (val fhirVersion = bundle.structureFhirVersionEnum) {
             FhirVersionEnum.DSTU3 ->
@@ -389,7 +407,7 @@ object BundleHelper {
      * @return IBaseBundle
      */
     @JvmStatic
-    fun addEntry(bundle: IBaseBundle, entry: IBaseBackboneElement?): IBaseBundle {
+    actual fun addEntry(bundle: IBaseBundle, entry: IBaseBackboneElement?): IBaseBundle {
         when (val fhirVersion = bundle.structureFhirVersionEnum) {
             FhirVersionEnum.DSTU3 ->
                 (bundle as org.hl7.fhir.dstu3.model.Bundle).addEntry(
@@ -423,7 +441,7 @@ object BundleHelper {
      * @return IBaseBundle
      */
     @JvmStatic
-    fun newBundle(fhirVersion: FhirVersionEnum, type: String?): IBaseBundle {
+    actual fun newBundle(fhirVersion: FhirVersionEnum, type: String?): IBaseBundle {
         return newBundle(fhirVersion, null, type)
     }
 
@@ -436,7 +454,7 @@ object BundleHelper {
      * @return IBaseBundle
      */
     @JvmStatic
-    fun newBundle(fhirVersion: FhirVersionEnum, id: String?, type: String?): IBaseBundle {
+    actual fun newBundle(fhirVersion: FhirVersionEnum, id: String?, type: String?): IBaseBundle {
         return when (fhirVersion) {
             FhirVersionEnum.DSTU3 -> newDstu3Bundle(id, type)
             FhirVersionEnum.R4 -> newR4Bundle(id, type)
@@ -455,7 +473,7 @@ object BundleHelper {
      * @return IBaseBundle
      */
     @JvmStatic
-    fun newBundle(fhirVersion: FhirVersionEnum): IBaseBundle {
+    actual fun newBundle(fhirVersion: FhirVersionEnum): IBaseBundle {
         return newBundle(fhirVersion, null, null)
     }
 
@@ -503,7 +521,7 @@ object BundleHelper {
      * @return IBaseBundle
      */
     @JvmStatic
-    fun setBundleType(bundle: IBaseBundle, bundleType: String?): IBaseBundle? {
+    actual fun setBundleType(bundle: IBaseBundle, bundleType: String?): IBaseBundle? {
         return when (val fhirVersion = bundle.structureFhirVersionEnum) {
             FhirVersionEnum.DSTU3 ->
                 (bundle as org.hl7.fhir.dstu3.model.Bundle).setType(
@@ -535,7 +553,7 @@ object BundleHelper {
      * @return IBaseBundle
      */
     @JvmStatic
-    fun setBundleTotal(bundle: IBaseBundle, total: Int): IBaseBundle? {
+    actual fun setBundleTotal(bundle: IBaseBundle, total: Int): IBaseBundle? {
         return when (val fhirVersion = bundle.structureFhirVersionEnum) {
             FhirVersionEnum.DSTU3 -> (bundle as org.hl7.fhir.dstu3.model.Bundle).setTotal(total)
             FhirVersionEnum.R4 -> (bundle as org.hl7.fhir.r4.model.Bundle).setTotal(total)
@@ -554,7 +572,7 @@ object BundleHelper {
      * @return IBaseBackboneElement
      */
     @JvmStatic
-    fun newEntry(fhirVersion: FhirVersionEnum): IBaseBackboneElement {
+    actual fun newEntry(fhirVersion: FhirVersionEnum): IBaseBackboneElement {
         return when (fhirVersion) {
             FhirVersionEnum.DSTU3 -> org.hl7.fhir.dstu3.model.Bundle.BundleEntryComponent()
             FhirVersionEnum.R4 -> org.hl7.fhir.r4.model.Bundle.BundleEntryComponent()
@@ -573,7 +591,7 @@ object BundleHelper {
      * @return IBaseBackboneElement
      */
     @JvmStatic
-    fun newEntryWithResource(resource: IBaseResource): IBaseBackboneElement {
+    actual fun newEntryWithResource(resource: IBaseResource): IBaseBackboneElement {
         return when (val fhirVersion = resource.structureFhirVersionEnum) {
             FhirVersionEnum.DSTU3 ->
                 org.hl7.fhir.dstu3.model.Bundle.BundleEntryComponent()
@@ -602,7 +620,7 @@ object BundleHelper {
      * @return IBaseBackboneElement
      */
     @JvmStatic
-    fun newEntryWithResponse(
+    actual fun newEntryWithResponse(
         fhirVersion: FhirVersionEnum,
         response: IBaseBackboneElement?,
     ): IBaseBackboneElement? {
@@ -640,7 +658,7 @@ object BundleHelper {
      * @return IBaseBackboneElement
      */
     @JvmStatic
-    fun newResponseWithLocation(
+    actual fun newResponseWithLocation(
         fhirVersion: FhirVersionEnum,
         location: String?,
     ): IBaseBackboneElement? {
@@ -667,7 +685,7 @@ object BundleHelper {
      * @return IBaseBackboneElement
      */
     @JvmStatic
-    fun newRequest(
+    actual fun newRequest(
         fhirVersion: FhirVersionEnum,
         method: String?,
         url: String?,
@@ -703,7 +721,7 @@ object BundleHelper {
      * @return IBaseBackboneElement
      */
     @JvmStatic
-    fun newRequest(fhirVersion: FhirVersionEnum, method: String?): IBaseBackboneElement? {
+    actual fun newRequest(fhirVersion: FhirVersionEnum, method: String?): IBaseBackboneElement? {
         return when (fhirVersion) {
             FhirVersionEnum.DSTU3 ->
                 org.hl7.fhir.dstu3.model.Bundle.BundleEntryRequestComponent()
@@ -733,7 +751,7 @@ object BundleHelper {
      * @return IBaseBackboneElement
      */
     @JvmStatic
-    fun setRequestUrl(
+    actual fun setRequestUrl(
         fhirVersion: FhirVersionEnum,
         request: IBaseBackboneElement,
         url: String?,
@@ -761,7 +779,7 @@ object BundleHelper {
      * @return IBaseBackboneElement
      */
     @JvmStatic
-    fun setRequestIfNoneExist(
+    actual fun setRequestIfNoneExist(
         fhirVersion: FhirVersionEnum,
         request: IBaseBackboneElement,
         ifNoneExist: String?,
@@ -795,7 +813,7 @@ object BundleHelper {
      * @return IBaseBackboneElement
      */
     @JvmStatic
-    fun setEntryFullUrl(
+    actual fun setEntryFullUrl(
         fhirVersion: FhirVersionEnum,
         entry: IBaseBackboneElement,
         fullUrl: String?,
@@ -823,7 +841,7 @@ object BundleHelper {
      * @return IBaseBackboneElement
      */
     @JvmStatic
-    fun setEntryRequest(
+    actual fun setEntryRequest(
         fhirVersion: FhirVersionEnum,
         entry: IBaseBackboneElement,
         request: IBaseBackboneElement?,
@@ -868,7 +886,7 @@ object BundleHelper {
     }
 
     @JvmStatic
-    fun resourceToRuntimeSearchParam(resource: IBaseResource): RuntimeSearchParam {
+    actual fun resourceToRuntimeSearchParam(resource: IBaseResource): RuntimeSearchParam {
         return when (val fhirVersion = resource.structureFhirVersionEnum) {
             FhirVersionEnum.DSTU3 -> {
                 val res = resource as org.hl7.fhir.dstu3.model.SearchParameter

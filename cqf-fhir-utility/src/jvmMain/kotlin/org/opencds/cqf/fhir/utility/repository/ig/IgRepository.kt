@@ -1,6 +1,7 @@
 package org.opencds.cqf.fhir.utility.repository.ig
 
 import ca.uhn.fhir.context.FhirContext
+import ca.uhn.fhir.context.FhirVersionEnum
 import ca.uhn.fhir.model.api.IQueryParameterType
 import ca.uhn.fhir.parser.DataFormatException
 import ca.uhn.fhir.parser.IParser
@@ -735,83 +736,99 @@ constructor(
         BundleHelper.getEntry<IBaseBackboneElement>(transaction)
             .forEach(
                 Consumer { e: IBaseBackboneElement? ->
-                    if (BundleHelper.isEntryRequestPut(version, e!!)) {
-                        val resource = BundleHelper.getEntryResource(version, e)
-                        this.update(resource!!, headers)
-                        val location = resource.idElement.value
-                        BundleHelper.addEntry(
-                            returnBundle!!,
-                            newEntryWithResponse(
-                                version,
-                                withStatus(newResponseWithLocation(version, location), "200 OK"),
-                            ),
-                        )
-                    } else if (BundleHelper.isEntryRequestPost(version, e)) {
-                        val resource = BundleHelper.getEntryResource(version, e)
-                        val existing =
-                            findExisting(
-                                resource!!.javaClass,
-                                fhirContext
-                                    .newTerser()
-                                    .getSinglePrimitiveValueOrNull(e, "request.ifNoneExist"),
-                            )
-                        if (existing == null) {
-                            if (!resource.idElement.hasIdPart()) {
-                                resource.setId(UUID.randomUUID().toString())
-                            }
-                            this.create(resource, headers)
-                        }
-                        val made = existing ?: resource
-                        val location = "${made.fhirType()}/${made.idElement.idPart}"
-                        BundleHelper.addEntry(
-                            returnBundle!!,
-                            newEntryWithResponse(
-                                version,
-                                withStatus(
-                                    newResponseWithLocation(version, location),
-                                    if (existing == null) "201 Created" else "200 OK",
-                                ),
-                            ),
-                        )
-                    } else if (BundleHelper.isEntryRequestDelete(version, e)) {
-                        val requestId = BundleHelper.getEntryRequestId(version, e)
-                        if (requestId == null) {
-                            throw ResourceNotFoundException("Trying to delete an entry without id")
-                        }
-                        val requestUrl = BundleHelper.getEntryRequestUrl(version, e)
-                        val resourceType = Canonicals.getResourceType(requestUrl!!)
-                        val resourceClass =
-                            fhirContext.getResourceDefinition(resourceType).implementingClass
-                        this.delete(
-                            resourceClass,
-                            requestId.withResourceType(resourceType),
-                            headers,
-                        )
-                        BundleHelper.addEntry(
-                            returnBundle!!,
-                            newEntryWithResponse(
-                                version,
-                                withStatus(
-                                    newResponseWithLocation(version, requestUrl),
-                                    "204 No Content",
-                                ),
-                            ),
-                        )
-                    } else if (
-                        BundleHelper.isEntryRequestGet(version, e) &&
-                            BundleHelper.getEntryRequestUrl(version, e)!!.contains("?")
-                    ) {
-                        val searchResult =
-                            executeSearchUrl(BundleHelper.getEntryRequestUrl(version, e)!!, headers)
-                        BundleHelper.addEntry(returnBundle!!, newEntryWithResource(searchResult))
-                    } else {
-                        throw NotImplementedOperationException(
-                            "Transaction only supports PUT, POST, DELETE, or search-style GET"
-                        )
-                    }
+                    BundleHelper.addEntry(returnBundle!!, transactionEntry(version, e!!, headers))
                 }
             )
         return returnBundle
+    }
+
+    /** The response entry for one transaction entry, after carrying it out. */
+    private fun transactionEntry(
+        version: FhirVersionEnum,
+        e: IBaseBackboneElement,
+        headers: MutableMap<String?, String?>?,
+    ): IBaseBackboneElement? =
+        when {
+            BundleHelper.isEntryRequestPut(version, e) -> transactionPut(version, e, headers)
+            BundleHelper.isEntryRequestPost(version, e) -> transactionPost(version, e, headers)
+            BundleHelper.isEntryRequestDelete(version, e) -> transactionDelete(version, e, headers)
+            BundleHelper.isEntryRequestGet(version, e) &&
+                BundleHelper.getEntryRequestUrl(version, e)!!.contains("?") ->
+                newEntryWithResource(
+                    executeSearchUrl(BundleHelper.getEntryRequestUrl(version, e)!!, headers)
+                )
+            else ->
+                throw NotImplementedOperationException(
+                    "Transaction only supports PUT, POST, DELETE, or search-style GET"
+                )
+        }
+
+    private fun responseEntry(
+        version: FhirVersionEnum,
+        location: String?,
+        status: String,
+    ): IBaseBackboneElement? =
+        newEntryWithResponse(
+            version,
+            withStatus(newResponseWithLocation(version, location), status),
+        )
+
+    private fun transactionPut(
+        version: FhirVersionEnum,
+        e: IBaseBackboneElement,
+        headers: MutableMap<String?, String?>?,
+    ): IBaseBackboneElement? {
+        val resource = BundleHelper.getEntryResource(version, e)
+        this.update(resource!!, headers)
+        return responseEntry(version, resource.idElement.value, "200 OK")
+    }
+
+    /**
+     * A POST creates the resource, unless its If-None-Exist finds an earlier copy: then that is the
+     * answer.
+     */
+    private fun transactionPost(
+        version: FhirVersionEnum,
+        e: IBaseBackboneElement,
+        headers: MutableMap<String?, String?>?,
+    ): IBaseBackboneElement? {
+        val resource = BundleHelper.getEntryResource(version, e)
+        val existing =
+            findExisting(
+                resource!!.javaClass,
+                fhirContext.newTerser().getSinglePrimitiveValueOrNull(e, "request.ifNoneExist"),
+            )
+        if (existing != null) {
+            return responseEntry(
+                version,
+                "${existing.fhirType()}/${existing.idElement.idPart}",
+                "200 OK",
+            )
+        }
+        if (!resource.idElement.hasIdPart()) {
+            resource.setId(UUID.randomUUID().toString())
+        }
+        this.create(resource, headers)
+        return responseEntry(
+            version,
+            "${resource.fhirType()}/${resource.idElement.idPart}",
+            "201 Created",
+        )
+    }
+
+    private fun transactionDelete(
+        version: FhirVersionEnum,
+        e: IBaseBackboneElement,
+        headers: MutableMap<String?, String?>?,
+    ): IBaseBackboneElement? {
+        val requestId =
+            BundleHelper.getEntryRequestId(version, e)
+                ?: throw ResourceNotFoundException("Trying to delete an entry without id")
+        val requestUrl = BundleHelper.getEntryRequestUrl(version, e)
+        val resourceType = Canonicals.getResourceType(requestUrl!!)
+        val resourceClass = fhirContext.getResourceDefinition(resourceType).implementingClass
+        this.delete(resourceClass, requestId.withResourceType(resourceType), headers)
+        return responseEntry(version, requestUrl, "204 No Content")
     }
 
     protected fun <R : IBaseResource> invokeOperation(

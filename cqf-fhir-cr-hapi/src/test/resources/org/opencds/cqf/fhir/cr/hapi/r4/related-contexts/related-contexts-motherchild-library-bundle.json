@@ -1,0 +1,37 @@
+{
+  "resourceType": "Bundle",
+  "id": "related-contexts-motherchild-library-bundle",
+  "type": "transaction",
+  "entry": [
+    {
+      "resource": {
+        "resourceType": "Library",
+        "id": "motherchild",
+        "url": "http://example.org/Library/motherchild",
+        "version": "1.0.0",
+        "name": "motherchild",
+        "title": "Mother Child Related Context Retrieve",
+        "status": "active",
+        "type": {
+          "coding": [
+            {
+              "system": "http://terminology.hl7.org/CodeSystem/library-type",
+              "code": "logic-library"
+            }
+          ]
+        },
+        "description": "Given a mother Patient, follows her Patient.link (seealso) references to the RelatedPerson resources in her children's contexts, then uses related context retrieves to fetch each child's Patient resource.",
+        "content": [
+          {
+            "contentType": "text/cql",
+            "data": "bGlicmFyeSBtb3RoZXJjaGlsZCB2ZXJzaW9uICcxLjAuMCcKCnVzaW5nIEZISVIgdmVyc2lvbiAnNC4wLjEnCgppbmNsdWRlIEZISVJIZWxwZXJzIHZlcnNpb24gJzQuMC4xJyBjYWxsZWQgRkhJUkhlbHBlcnMKCmNvbnRleHQgUGF0aWVudAoKZGVmaW5lICJDaGlsZCBSZWxhdGVkIFBlcnNvbiBSZWZlcmVuY2VzIjoKICAgIFBhdGllbnQubGluayBMCiAgICAgICAgd2hlcmUgTC50eXBlID0gJ3NlZWFsc28nCiAgICAgICAgcmV0dXJuIEwub3RoZXIKCmRlZmluZSAiQ2hpbGQgUGF0aWVudHMiOgogICJDaGlsZCBSZWxhdGVkIFBlcnNvbiBSZWZlcmVuY2VzIiBSZWYKICAgIGxldAogICAgICBSZWxhdGVkUGVyc29uRHVtbXk6IEZISVIuUmVsYXRlZFBlcnNvbiB7CiAgICAgICAgaWQ6IEZISVIuaWQgewogICAgICAgICAgdmFsdWU6IExhc3QoU3BsaXQoUmVmLnJlZmVyZW5jZSwgJy8nKSkKICAgICAgICB9CiAgICAgIH0sCiAgICAgIENoaWxkUGF0aWVudFJlZmVyZW5jZTogc2luZ2xldG9uIGZyb20gKAogICAgICAgIFtSZWxhdGVkUGVyc29uRHVtbXkgLT4gUmVsYXRlZFBlcnNvbl0gUgogICAgICAgICAgcmV0dXJuIFIucGF0aWVudAogICAgICApLAogICAgICBQYXRpZW50RHVtbXk6IEZISVIuUGF0aWVudCB7CiAgICAgICAgaWQ6IEZISVIuaWQgewogICAgICAgICAgdmFsdWU6IExhc3QoU3BsaXQoQ2hpbGRQYXRpZW50UmVmZXJlbmNlLnJlZmVyZW5jZSwgJy8nKSkKICAgICAgICB9CiAgICAgIH0KICAgIHJldHVybiBzaW5nbGV0b24gZnJvbSAoCiAgICAgIFtQYXRpZW50RHVtbXkgLT4gUGF0aWVudF0KICAgICkK"
+          }
+        ]
+      },
+      "request": {
+        "method": "PUT",
+        "url": "Library/motherchild"
+      }
+    }
+  ]
+}

@@ -1,0 +1,37 @@
+{
+  "resourceType": "Bundle",
+  "id": "related-contexts-library-bundle",
+  "type": "transaction",
+  "entry": [
+    {
+      "resource": {
+        "resourceType": "Library",
+        "id": "childmother",
+        "url": "http://example.org/Library/childmother",
+        "version": "1.0.0",
+        "name": "childmother",
+        "title": "Child Mother Related Context Retrieve",
+        "status": "active",
+        "type": {
+          "coding": [
+            {
+              "system": "http://terminology.hl7.org/CodeSystem/library-type",
+              "code": "logic-library"
+            }
+          ]
+        },
+        "description": "Given a child Patient, uses related context retrieves to navigate to the mother's Patient resource (via a RelatedPerson with relationship GESTM) and retrieve the mother's Conditions.",
+        "content": [
+          {
+            "contentType": "text/cql",
+            "data": "bGlicmFyeSBjaGlsZG1vdGhlciB2ZXJzaW9uICcxLjAuMCcKCnVzaW5nIEZISVIgdmVyc2lvbiAnNC4wLjEnCgppbmNsdWRlIEZISVJIZWxwZXJzIHZlcnNpb24gJzQuMC4xJyBjYWxsZWQgRkhJUkhlbHBlcnMKCmNvbnRleHQgUGF0aWVudAoKZGVmaW5lICJNb3RoZXIgUmVsYXRlZCBQZXJzb24iOgogIHNpbmdsZXRvbiBmcm9tICgKICAgIFtSZWxhdGVkUGVyc29uXSBSCiAgICAgIHdoZXJlIGV4aXN0cyAoCiAgICAgICAgUi5yZWxhdGlvbnNoaXAuY29kaW5nIEMKICAgICAgICAgIHdoZXJlIEMuY29kZS52YWx1ZSA9ICdHRVNUTScKICAgICAgKQogICkKCmRlZmluZSAiTW90aGVyIFBhdGllbnQiOgogIHNpbmdsZXRvbiBmcm9tICgKICAgIFsiTW90aGVyIFJlbGF0ZWQgUGVyc29uIiAtPiBQYXRpZW50XQogICkKCmRlZmluZSAiTW90aGVyIENvbmRpdGlvbnMiOgogICAgWyJNb3RoZXIgUGF0aWVudCIgLT4gQ29uZGl0aW9uXQo="
+          }
+        ]
+      },
+      "request": {
+        "method": "PUT",
+        "url": "Library/childmother"
+      }
+    }
+  ]
+}

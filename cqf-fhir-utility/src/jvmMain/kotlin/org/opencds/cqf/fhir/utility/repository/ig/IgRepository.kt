@@ -7,13 +7,24 @@ import ca.uhn.fhir.parser.IParser
 import ca.uhn.fhir.repository.IRepository
 import ca.uhn.fhir.rest.api.EncodingEnum
 import ca.uhn.fhir.rest.api.MethodOutcome
+import ca.uhn.fhir.rest.api.RestSearchParameterTypeEnum
+import ca.uhn.fhir.rest.param.DateParam
+import ca.uhn.fhir.rest.param.NumberParam
+import ca.uhn.fhir.rest.param.QuantityParam
+import ca.uhn.fhir.rest.param.ReferenceParam
+import ca.uhn.fhir.rest.param.StringParam
+import ca.uhn.fhir.rest.param.TokenParam
+import ca.uhn.fhir.rest.param.UriParam
 import ca.uhn.fhir.rest.server.exceptions.ForbiddenOperationException
+import ca.uhn.fhir.rest.server.exceptions.InvalidRequestException
 import ca.uhn.fhir.rest.server.exceptions.NotImplementedOperationException
+import ca.uhn.fhir.rest.server.exceptions.PreconditionFailedException
 import ca.uhn.fhir.rest.server.exceptions.ResourceNotFoundException
 import ca.uhn.fhir.rest.server.exceptions.UnclassifiedServerFailureException
 import ca.uhn.fhir.util.BundleBuilder
 import com.google.common.cache.Cache
 import com.google.common.cache.CacheBuilder
+import com.google.common.collect.ArrayListMultimap
 import com.google.common.collect.Multimap
 import java.io.FileNotFoundException
 import java.io.FileOutputStream
@@ -365,6 +376,12 @@ constructor(
         resource: T,
         headers: MutableMap<String?, String?>?,
     ): MethodOutcome {
+        // Conditional create: an earlier copy the If-None-Exist query finds is returned, not
+        // duplicated.
+        val existing = findExisting(resource.javaClass, ifNoneExistOf(headers))
+        if (existing != null) {
+            return MethodOutcome(existing.idElement, false).also { it.resource = existing }
+        }
         requireNotNull(resource.idElement.idPart) { "resource id cannot be null" }
 
         val assignment =
@@ -416,6 +433,62 @@ constructor(
         }
 
         return resourceType.cast(resource)
+    }
+
+    /** Bundle.entry.response.status is required (1..1): what happened to the entry. */
+    private fun withStatus(response: IBaseBackboneElement?, status: String): IBaseBackboneElement? {
+        if (response != null)
+            fhirContext.newTerser().setElement<IBaseBackboneElement>(response, "status", status)
+        return response
+    }
+
+    private fun ifNoneExistOf(headers: Map<String?, String?>?): String? =
+        headers?.entries?.firstOrNull { it.key.equals("If-None-Exist", ignoreCase = true) }?.value
+
+    /**
+     * Conditional create (If-None-Exist): the one resource of this type the query finds, or null. A
+     * query that finds more than one is a 412, as the FHIR spec requires.
+     */
+    private fun findExisting(
+        resourceType: Class<out IBaseResource>,
+        query: String?,
+    ): IBaseResource? {
+        if (query.isNullOrBlank()) return null
+        val def = fhirContext.getResourceDefinition(resourceType)
+        val params: Multimap<String?, MutableList<IQueryParameterType?>?> =
+            ArrayListMultimap.create()
+        for (pair in query.substringAfter('?').split('&').filter { it.isNotEmpty() }) {
+            val name = URLDecoder.decode(pair.substringBefore('='), StandardCharsets.UTF_8)
+            val value = URLDecoder.decode(pair.substringAfter('=', ""), StandardCharsets.UTF_8)
+            val sp =
+                def.getSearchParam(name)
+                    ?: throw InvalidRequestException(
+                        "Unknown search parameter in If-None-Exist: $name"
+                    )
+            val param: IQueryParameterType =
+                when (sp.paramType) {
+                    RestSearchParameterTypeEnum.TOKEN -> TokenParam()
+                    RestSearchParameterTypeEnum.REFERENCE -> ReferenceParam()
+                    RestSearchParameterTypeEnum.DATE -> DateParam()
+                    RestSearchParameterTypeEnum.URI -> UriParam()
+                    RestSearchParameterTypeEnum.NUMBER -> NumberParam()
+                    RestSearchParameterTypeEnum.QUANTITY -> QuantityParam()
+                    else -> StringParam()
+                }
+            param.setValueAsQueryToken(fhirContext, name, null, value)
+            params.put(name, mutableListOf(param))
+        }
+        @Suppress("UNCHECKED_CAST")
+        val bundleType =
+            fhirContext.getResourceDefinition("Bundle").implementingClass as Class<IBaseBundle>
+        val found =
+            BundleHelper.getEntryResources(this.search(bundleType, resourceType, params, null)!!)
+        if (found.size > 1) {
+            throw PreconditionFailedException(
+                "If-None-Exist matched ${found.size} ${def.name} resources: $query"
+            )
+        }
+        return found.firstOrNull()
     }
 
     /**
@@ -669,21 +742,34 @@ constructor(
                             returnBundle!!,
                             newEntryWithResponse(
                                 version,
-                                newResponseWithLocation(version, location),
+                                withStatus(newResponseWithLocation(version, location), "200 OK"),
                             ),
                         )
                     } else if (BundleHelper.isEntryRequestPost(version, e)) {
                         val resource = BundleHelper.getEntryResource(version, e)
-                        if (!resource!!.idElement.hasIdPart()) {
-                            resource.setId(UUID.randomUUID().toString())
+                        val existing =
+                            findExisting(
+                                resource!!.javaClass,
+                                fhirContext
+                                    .newTerser()
+                                    .getSinglePrimitiveValueOrNull(e, "request.ifNoneExist"),
+                            )
+                        if (existing == null) {
+                            if (!resource.idElement.hasIdPart()) {
+                                resource.setId(UUID.randomUUID().toString())
+                            }
+                            this.create(resource, headers)
                         }
-                        this.create(resource, headers)
-                        val location = resource.idElement.value
+                        val made = existing ?: resource
+                        val location = "${made.fhirType()}/${made.idElement.idPart}"
                         BundleHelper.addEntry(
                             returnBundle!!,
                             newEntryWithResponse(
                                 version,
-                                newResponseWithLocation(version, location),
+                                withStatus(
+                                    newResponseWithLocation(version, location),
+                                    if (existing == null) "201 Created" else "200 OK",
+                                ),
                             ),
                         )
                     } else if (BundleHelper.isEntryRequestDelete(version, e)) {
@@ -704,7 +790,10 @@ constructor(
                             returnBundle!!,
                             newEntryWithResponse(
                                 version,
-                                newResponseWithLocation(version, requestUrl),
+                                withStatus(
+                                    newResponseWithLocation(version, requestUrl),
+                                    "204 No Content",
+                                ),
                             ),
                         )
                     } else if (

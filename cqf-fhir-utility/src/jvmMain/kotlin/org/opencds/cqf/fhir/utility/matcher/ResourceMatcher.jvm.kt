@@ -77,6 +77,15 @@ actual interface ResourceMatcher {
             path = name.substring(1)
         }
 
+        // `resolve()` needs a server to follow the reference; in memory it resolves nothing, so
+        // `Observation?patient=...` (`subject.where(resolve() is Patient)`) never matched. Test the
+        // reference's type from the reference itself instead.
+        path =
+            resolveIsType.replace(path) { m ->
+                val type = m.groupValues[1]
+                ".where(reference.startsWith('$type/') or reference.contains('/$type/'))"
+            }
+
         var pathResult: MutableList<IBase>? = null
         try {
             val parsed =
@@ -241,11 +250,35 @@ actual interface ResourceMatcher {
                     "Expected date, found " + pathResult.javaClass.simpleName
                 )
             }
+        } else if (pathResult is ICompositeType && pathResult.fhirType() == "Period") {
+            val range = getDateRange(pathResult)
+            return isPeriodMatch(param, range.lowerBoundAsInstant, range.upperBoundAsInstant)
         } else {
             throw UnsupportedOperationException(
                 "Expected element of type date, dateTime, instant, Timing or Period, found " +
                     pathResult.javaClass.simpleName
             )
+        }
+    }
+
+    /**
+     * A Period against a date (FHIR search: a period matches when it overlaps the range the prefix
+     * describes). A missing start or end is open on that side: a period with no end has not ended.
+     */
+    fun isPeriodMatch(param: DateParam, start: Date?, end: Date?): Boolean {
+        val x = param.value ?: return false
+        return when (param.prefix) {
+            null,
+            ParamPrefixEnum.EQUAL ->
+                (start == null || !start.after(x)) && (end == null || !end.before(x))
+            ParamPrefixEnum.LESSTHAN -> start == null || start.before(x)
+            ParamPrefixEnum.LESSTHAN_OR_EQUALS -> start == null || !start.after(x)
+            ParamPrefixEnum.GREATERTHAN -> end == null || end.after(x)
+            ParamPrefixEnum.GREATERTHAN_OR_EQUALS -> end == null || !end.before(x)
+            else ->
+                throw UnsupportedOperationException(
+                    "Unsupported Period comparison operation ${param.prefix.value}"
+                )
         }
     }
 
@@ -383,3 +416,8 @@ actual interface ResourceMatcher {
         }
     }
 }
+
+/**
+ * `.where(resolve() is Patient)` in a search parameter's path: the type the reference must name.
+ */
+private val resolveIsType = Regex("""\.where\(\s*resolve\(\)\s+is\s+([A-Za-z]+)\s*\)""")

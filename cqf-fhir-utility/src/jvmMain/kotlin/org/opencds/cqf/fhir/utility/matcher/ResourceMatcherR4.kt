@@ -59,6 +59,13 @@ class ResourceMatcherR4 : ResourceMatcher {
     }
 
     override fun isMatchToken(param: TokenParam, pathResult: IBase?): Boolean {
+        // [system]| matches on the system alone; checked before the "no value matches anything"
+        // rule below.
+        if (
+            pathResult is Identifier && param.value.isNullOrEmpty() && !param.system.isNullOrEmpty()
+        ) {
+            return isMatchIdentifier(param, pathResult)
+        }
         if (param.value == null) {
             // TODO - should this be false?
             return true
@@ -79,24 +86,7 @@ class ResourceMatcherR4 : ResourceMatcher {
         // Coding/Identifier has no system property
         // [parameter]=[system]|: any
         if (pathResult is Identifier) {
-            val system = pathResult.system
-            val value = pathResult.value
-
-            if (
-                param.system != null &&
-                    param.system == system &&
-                    param.value != null &&
-                    param.value == value
-            ) {
-                return true
-            } else if (param.value != null && param.value == value) {
-                return true
-            } else if (param.system != null && param.system == system) {
-                return true
-            } else {
-                // this will never be reached because of the top null check
-                return false
-            }
+            return isMatchIdentifier(param, pathResult)
         }
 
         if (pathResult is IBaseEnumeration<*>) {
@@ -118,4 +108,24 @@ class ResourceMatcherR4 : ResourceMatcher {
         get() {
             return this.searchParams
         }
+
+    /**
+     * Token search on an Identifier, as FHIR defines it: `[value]` matches the value whatever the
+     * system; `[system]|[value]` needs both; `|[value]` needs the value and no system; `[system]|`
+     * needs the system. A system alone never matches a search that also names a value (a client
+     * token would otherwise find any resource with a token, and If-None-Exist would mistake a new
+     * item for an old one).
+     */
+    private fun isMatchIdentifier(param: TokenParam, identifier: Identifier): Boolean {
+        val wantSystem = param.system
+        val wantValue = param.value
+        val valueOk = wantValue.isNullOrEmpty() || wantValue == identifier.value
+        val systemOk =
+            when {
+                wantSystem == null -> true
+                wantSystem.isEmpty() -> !identifier.hasSystem()
+                else -> wantSystem == identifier.system
+            }
+        return valueOk && systemOk
+    }
 }

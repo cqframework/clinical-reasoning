@@ -493,7 +493,7 @@ class ResourceMatcherTest {
 
             args.add(Arguments.of("identifier", params, measure, true));
         }
-        // 6 Measure with identifier matching on system only
+        // 6 [system]|[value] needs both (FHIR token search): the system alone is not a match
         {
             var measure = new Measure();
             measure.addIdentifier().setSystem("http://system.com");
@@ -501,9 +501,9 @@ class ResourceMatcherTest {
             var params = new ArrayList<IQueryParameterType>();
             params.add(new TokenParam().setSystem("http://system.com").setValue("value1"));
 
-            args.add(Arguments.of("identifier", params, measure, true));
+            args.add(Arguments.of("identifier", params, measure, false));
         }
-        // 7 Measure with identifier matching on value only
+        // 7 [system]|[value] needs both: the value alone is not a match
         {
             var measure = new Measure();
             measure.addIdentifier().setValue("value1");
@@ -511,7 +511,50 @@ class ResourceMatcherTest {
             var params = new ArrayList<IQueryParameterType>();
             params.add(new TokenParam().setSystem("http://system.com").setValue("value1"));
 
+            args.add(Arguments.of("identifier", params, measure, false));
+        }
+        // 7a Same system, another value: not a match (a conditional create must not find another item's token)
+        {
+            var measure = new Measure();
+            measure.addIdentifier().setSystem("http://system.com").setValue("value2");
+
+            var params = new ArrayList<IQueryParameterType>();
+            params.add(new TokenParam().setSystem("http://system.com").setValue("value1"));
+
+            args.add(Arguments.of("identifier", params, measure, false));
+        }
+        // 7b [value] matches whatever the system
+        {
+            var measure = new Measure();
+            measure.addIdentifier().setSystem("http://system.com").setValue("value1");
+
+            var params = new ArrayList<IQueryParameterType>();
+            params.add(new TokenParam().setValue("value1"));
+
             args.add(Arguments.of("identifier", params, measure, true));
+        }
+        // 7c [system]| matches on the system
+        {
+            var measure = new Measure();
+            measure.addIdentifier().setSystem("http://system.com").setValue("value1");
+
+            var params = new ArrayList<IQueryParameterType>();
+            params.add(new TokenParam().setSystem("http://system.com"));
+            var other = new ArrayList<IQueryParameterType>();
+            other.add(new TokenParam().setSystem("http://other.com"));
+
+            args.add(Arguments.of("identifier", params, measure, true));
+            args.add(Arguments.of("identifier", other, measure, false));
+        }
+        // 7d |[value] needs an identifier with no system
+        {
+            var measure = new Measure();
+            measure.addIdentifier().setSystem("http://system.com").setValue("value1");
+
+            var params = new ArrayList<IQueryParameterType>();
+            params.add(new TokenParam().setSystem("").setValue("value1"));
+
+            args.add(Arguments.of("identifier", params, measure, false));
         }
         // TODO - should this even be a valid test or should it return false?
         // 8 Measure matching on empty
@@ -526,6 +569,45 @@ class ResourceMatcherTest {
         }
 
         return args;
+    }
+
+    @Test
+    void isMatchDate_period_overlapsTheSearchedRange() {
+        var p = new Period().setStart(createDate("2026-01-01")).setEnd(createDate("2026-02-28"));
+        var open = new Period().setStart(createDate("2026-01-01"));
+        var le = ParamPrefixEnum.LESSTHAN_OR_EQUALS;
+        var ge = ParamPrefixEnum.GREATERTHAN_OR_EQUALS;
+        var eq = ParamPrefixEnum.EQUAL;
+        // le: the period started by then.
+        assertTrue(resourceMatcher.isMatchDate(new DateParam(le, createDate("2026-01-15")), p));
+        assertFalse(resourceMatcher.isMatchDate(new DateParam(le, createDate("2025-12-31")), p));
+        // ge: the period had not ended by then; with no end it has not ended.
+        assertTrue(resourceMatcher.isMatchDate(new DateParam(ge, createDate("2026-02-01")), p));
+        assertFalse(resourceMatcher.isMatchDate(new DateParam(ge, createDate("2026-03-01")), p));
+        assertTrue(resourceMatcher.isMatchDate(new DateParam(ge, createDate("2030-01-01")), open));
+        // eq: inside the period.
+        assertTrue(resourceMatcher.isMatchDate(new DateParam(eq, createDate("2026-02-01")), p));
+        assertFalse(resourceMatcher.isMatchDate(new DateParam(eq, createDate("2026-03-01")), p));
+    }
+
+    @Test
+    void matches_referenceParameterWithResolveIsType_checksTheReferencedType() {
+        // Observation's "patient" parameter is `Observation.subject.where(resolve() is Patient)`.
+        // resolve() can't follow a reference in memory, so the type is read from the reference.
+        var forPatient = new Observation();
+        forPatient.getSubject().setReference("Patient/p1");
+        var forGroup = new Observation();
+        forGroup.getSubject().setReference("Group/p1");
+        var absolute = new Observation();
+        absolute.getSubject().setReference("http://example.org/fhir/Patient/p1");
+
+        List<IQueryParameterType> params = List.of(new ReferenceParam("Patient/p1"));
+
+        assertTrue(resourceMatcher.matches("patient", params, forPatient));
+        assertFalse(resourceMatcher.matches("patient", params, forGroup));
+        assertTrue(resourceMatcher.matches("subject", params, forPatient));
+        assertTrue(resourceMatcher.matches(
+                "patient", List.of(new ReferenceParam("http://example.org/fhir/Patient/p1")), absolute));
     }
 
     private static Date createDate(String dateStr) {

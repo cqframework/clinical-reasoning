@@ -128,19 +128,21 @@ class HashSetForFhirResourcesAndCqlTypesTest {
     }
 
     @Test
-    void retainAllKeepsOnlyMatchingCqlDateWithPrecisionMismatch() {
+    void retainAllDoesNotKeepCqlDateWithPrecisionMismatch() {
         var set = new HashSetForFhirResourcesAndCqlTypes<Date>();
         var date1 = new Date(LocalDate.of(2024, Month.JANUARY, 1), Precision.DAY);
-        var date2 = new Date(LocalDate.of(2025, Month.JANUARY, 1), Precision.HOUR);
+        var date2 = new Date(LocalDate.of(2025, Month.JANUARY, 1), Precision.DAY);
         set.add(date1);
         set.add(date2);
 
-        // equals logic considers the actual precision, not the intended precision
-        var retainDate = new Date(LocalDate.of(2024, Month.JANUARY, 1), Precision.MINUTE);
-        set.retainAll(List.of(retainDate));
+        // @2024-01-01 = @2024-01 is uncertain (null) in CQL, which is not a match,
+        // while @2025-01-01 = @2025-01-01 is an exact match
+        var retainMonth = new Date(LocalDate.of(2024, Month.JANUARY, 1), Precision.MONTH);
+        var retainDay = new Date(LocalDate.of(2025, Month.JANUARY, 1), Precision.DAY);
+        set.retainAll(List.of(retainMonth, retainDay));
 
-        assertTrue(set.contains(date1));
-        assertFalse(set.contains(date2));
+        assertFalse(set.contains(date1));
+        assertTrue(set.contains(date2));
         assertEquals(1, set.size());
     }
 

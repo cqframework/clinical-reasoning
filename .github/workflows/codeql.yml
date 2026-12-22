@@ -40,7 +40,8 @@ jobs:
         build-mode: manual
 
     - name: Build
-      run: ./gradlew assemble --no-build-cache
+      # The Kotlin daemon otherwise inherits Gradle's 2g heap, which is too small for this build under CodeQL.
+      run: ./gradlew assemble --no-build-cache -Pkotlin.daemon.jvmargs=-Xmx4g
 
     - name: Perform CodeQL Analysis
       uses: github/codeql-action/analyze@c4a7bc332abaec03596ff2803dd7f3ca3a238975 # v3

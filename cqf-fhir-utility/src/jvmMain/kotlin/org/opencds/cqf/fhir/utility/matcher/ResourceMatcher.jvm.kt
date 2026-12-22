@@ -289,6 +289,8 @@ actual interface ResourceMatcher {
         }
 
         when (param.prefix) {
+            // No prefix means eq (FHIR search).
+            null,
             ParamPrefixEnum.EQUAL -> {
                 return date == compareDate
             }

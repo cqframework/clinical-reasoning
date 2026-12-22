@@ -636,6 +636,13 @@ class ResourceMatcherTest {
     }
 
     @Test
+    void isDateMatch_withNoPrefix_isEq() {
+        var date = createDate("2026-01-15");
+        assertTrue(resourceMatcher.isDateMatch(new DateParam("2026-01-15"), date));
+        assertFalse(resourceMatcher.isDateMatch(new DateParam("2026-01-16"), date));
+    }
+
+    @Test
     void isMatchDate_withAnotherTypeThanADateOrPeriod_throws() {
         var param = new DateParam(ParamPrefixEnum.EQUAL, createDate("2026-01-15"));
         assertThrows(UnsupportedOperationException.class, () -> resourceMatcher.isMatchDate(param, new Quantity()));

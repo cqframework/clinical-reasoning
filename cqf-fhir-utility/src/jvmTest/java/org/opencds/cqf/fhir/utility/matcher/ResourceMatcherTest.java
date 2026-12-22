@@ -22,6 +22,7 @@ import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
+import java.util.function.BiFunction;
 import org.apache.commons.lang3.NotImplementedException;
 import org.hl7.fhir.instance.model.api.IBaseResource;
 import org.hl7.fhir.r4.model.DateTimeType;
@@ -32,7 +33,9 @@ import org.hl7.fhir.r4.model.Measure;
 import org.hl7.fhir.r4.model.Observation;
 import org.hl7.fhir.r4.model.Observation.ObservationStatus;
 import org.hl7.fhir.r4.model.Organization;
+import org.hl7.fhir.r4.model.Patient;
 import org.hl7.fhir.r4.model.Period;
+import org.hl7.fhir.r4.model.Quantity;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -556,6 +559,16 @@ class ResourceMatcherTest {
 
             args.add(Arguments.of("identifier", params, measure, false));
         }
+        // 7e |[value] matches an identifier with no system
+        {
+            var measure = new Measure();
+            measure.addIdentifier().setValue("value1");
+
+            var params = new ArrayList<IQueryParameterType>();
+            params.add(new TokenParam().setSystem("").setValue("value1"));
+
+            args.add(Arguments.of("identifier", params, measure, true));
+        }
         // TODO - should this even be a valid test or should it return false?
         // 8 Measure matching on empty
         {
@@ -588,6 +601,45 @@ class ResourceMatcherTest {
         // eq: inside the period.
         assertTrue(resourceMatcher.isMatchDate(new DateParam(eq, createDate("2026-02-01")), p));
         assertFalse(resourceMatcher.isMatchDate(new DateParam(eq, createDate("2026-03-01")), p));
+    }
+
+    @Test
+    void isPeriodMatch_eachPrefix_withOpenEnds() {
+        var start = createDate("2026-01-01");
+        var end = createDate("2026-02-28");
+        var before = createDate("2025-12-01");
+        var during = createDate("2026-01-15");
+        var after = createDate("2026-03-15");
+        BiFunction<ParamPrefixEnum, java.util.Date, DateParam> at = DateParam::new;
+
+        // No date to compare: no match.
+        assertFalse(resourceMatcher.isPeriodMatch(new DateParam(), start, end));
+        // No prefix, or eq: the date is inside the period; an open side reaches forever.
+        assertTrue(resourceMatcher.isPeriodMatch(at.apply(null, during), start, end));
+        assertFalse(resourceMatcher.isPeriodMatch(at.apply(null, before), start, end));
+        assertFalse(resourceMatcher.isPeriodMatch(at.apply(null, after), start, end));
+        assertTrue(resourceMatcher.isPeriodMatch(at.apply(ParamPrefixEnum.EQUAL, after), null, null));
+        // lt / le: the period started before (or by) then.
+        assertTrue(resourceMatcher.isPeriodMatch(at.apply(ParamPrefixEnum.LESSTHAN, during), start, end));
+        assertFalse(resourceMatcher.isPeriodMatch(at.apply(ParamPrefixEnum.LESSTHAN, start), start, end));
+        assertTrue(resourceMatcher.isPeriodMatch(at.apply(ParamPrefixEnum.LESSTHAN, before), null, end));
+        assertTrue(resourceMatcher.isPeriodMatch(at.apply(ParamPrefixEnum.LESSTHAN_OR_EQUALS, start), start, end));
+        assertTrue(resourceMatcher.isPeriodMatch(at.apply(ParamPrefixEnum.LESSTHAN_OR_EQUALS, before), null, end));
+        // gt / ge: the period ended after (or by) then, or has not ended.
+        assertTrue(resourceMatcher.isPeriodMatch(at.apply(ParamPrefixEnum.GREATERTHAN, during), start, end));
+        assertFalse(resourceMatcher.isPeriodMatch(at.apply(ParamPrefixEnum.GREATERTHAN, end), start, end));
+        assertTrue(resourceMatcher.isPeriodMatch(at.apply(ParamPrefixEnum.GREATERTHAN, after), start, null));
+        assertTrue(resourceMatcher.isPeriodMatch(at.apply(ParamPrefixEnum.GREATERTHAN_OR_EQUALS, end), start, end));
+        // Other prefixes are not supported against a Period.
+        var sa = at.apply(ParamPrefixEnum.STARTS_AFTER, during);
+        assertThrows(UnsupportedOperationException.class, () -> resourceMatcher.isPeriodMatch(sa, start, end));
+    }
+
+    @Test
+    void isMatchDate_withAnotherTypeThanADateOrPeriod_throws() {
+        var param = new DateParam(ParamPrefixEnum.EQUAL, createDate("2026-01-15"));
+        assertThrows(UnsupportedOperationException.class, () -> resourceMatcher.isMatchDate(param, new Quantity()));
+        assertThrows(UnsupportedOperationException.class, () -> resourceMatcher.isMatchDate(param, new Patient()));
     }
 
     @Test

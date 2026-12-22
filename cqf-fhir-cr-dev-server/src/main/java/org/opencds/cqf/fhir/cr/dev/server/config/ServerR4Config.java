@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Map;
 import org.opencds.cqf.fhir.cql.EvaluationSettings;
 import org.opencds.cqf.fhir.cr.CrSettings;
+import org.opencds.cqf.fhir.cr.dev.server.ContentRootChanges;
 import org.opencds.cqf.fhir.cr.dev.server.ContentRootWatcher;
 import org.opencds.cqf.fhir.cr.dev.server.RepositoryRestProviderRegistrar;
 import org.opencds.cqf.fhir.cr.hapi.common.StringTimePeriodHandler;
@@ -86,12 +87,8 @@ public class ServerR4Config {
             IRepository repository, ServerProperties properties, EvaluationSettings evaluationSettings) {
         if (repository instanceof IgRepository ig && properties.getContentRoot() != null) {
             return new ContentRootWatcher(
-                    Path.of(properties.getContentRoot()).toAbsolutePath().normalize(), () -> {
-                        ig.clearCache();
-                        // An edited .cql file must be compiled again; the compiled libraries are keyed by name and
-                        // version.
-                        evaluationSettings.getLibraryCache().clear();
-                    });
+                    Path.of(properties.getContentRoot()).toAbsolutePath().normalize(),
+                    new ContentRootChanges(ig, evaluationSettings.getLibraryCache(), ig.fhirContext()));
         }
         return null; // in-memory store: nothing to watch
     }

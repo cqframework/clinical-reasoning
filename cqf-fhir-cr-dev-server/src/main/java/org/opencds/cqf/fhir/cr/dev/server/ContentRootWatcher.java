@@ -3,6 +3,7 @@ package org.opencds.cqf.fhir.cr.dev.server;
 import static java.nio.file.StandardWatchEventKinds.ENTRY_CREATE;
 import static java.nio.file.StandardWatchEventKinds.ENTRY_DELETE;
 import static java.nio.file.StandardWatchEventKinds.ENTRY_MODIFY;
+import static java.nio.file.StandardWatchEventKinds.OVERFLOW;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -12,27 +13,38 @@ import java.nio.file.Path;
 import java.nio.file.WatchKey;
 import java.nio.file.WatchService;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.Map;
+import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
  * Keeps a content-root server in step with the folder: when a file under it is added, changed or
- * removed (by hand, by an editor, by an agent), {@code onChange} runs: the server clears the
- * repository's parsed resources and the compiled CQL libraries, so the next request reads and
- * compiles what is on disk. New subfolders are watched as they appear.
+ * removed (by hand, by an editor, by an agent), the {@link Listener} gets the files that changed, so the
+ * server can drop what it cached from them (see {@link ContentRootChanges}). New subfolders are
+ * watched as they appear.
  */
 public final class ContentRootWatcher implements AutoCloseable {
 
     private static final Logger logger = LoggerFactory.getLogger(ContentRootWatcher.class);
 
-    private final Runnable onChange;
+    /** What the server does when files change. */
+    public interface Listener {
+        /** These files were added, changed or removed. */
+        void changed(Set<Path> files);
+
+        /** Changes were missed (too many at once, a new folder): which files changed is unknown. */
+        void lostTrack();
+    }
+
+    private final Listener listener;
     private final WatchService watcher;
     private final Map<WatchKey, Path> keys = new HashMap<>();
     private final Thread thread;
 
-    public ContentRootWatcher(Path root, Runnable onChange) {
-        this.onChange = onChange;
+    public ContentRootWatcher(Path root, Listener listener) {
+        this.listener = listener;
         try {
             this.watcher = root.getFileSystem().newWatchService();
             registerTree(root);
@@ -63,20 +75,39 @@ public final class ContentRootWatcher implements AutoCloseable {
                 return;
             }
             var dir = keys.get(key);
+            var changed = new LinkedHashSet<Path>();
+            var lostTrack = dir == null;
             for (var event : key.pollEvents()) {
-                if (dir != null && event.kind() == ENTRY_CREATE && event.context() instanceof Path name) {
-                    var created = dir.resolve(name);
-                    if (Files.isDirectory(created)) {
+                if (event.kind() == OVERFLOW || !(event.context() instanceof Path name)) {
+                    lostTrack = true; // events were dropped: which files changed is unknown
+                    continue;
+                }
+                if (dir == null) {
+                    continue;
+                }
+                var path = dir.resolve(name);
+                if (Files.isDirectory(path)) {
+                    if (event.kind() == ENTRY_CREATE) {
                         try {
-                            registerTree(created);
+                            registerTree(path);
                         } catch (IOException e) {
-                            logger.warn("Could not watch {}", created, e);
+                            logger.warn("Could not watch {}", path, e);
                         }
+                        lostTrack = true; // files may have landed in it before it was watched
                     }
+                } else {
+                    changed.add(path);
                 }
             }
-            // Anything changed: drop everything cached. Folders are small; correctness first.
-            onChange.run();
+            try {
+                if (lostTrack) {
+                    listener.lostTrack();
+                } else if (!changed.isEmpty()) {
+                    listener.changed(changed);
+                }
+            } catch (RuntimeException e) {
+                logger.warn("Could not take in changes to {}", changed, e);
+            }
             if (!key.reset()) {
                 keys.remove(key);
             }

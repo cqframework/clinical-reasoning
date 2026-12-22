@@ -22,6 +22,7 @@ import java.net.URLDecoder
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.attribute.FileTime
 import java.util.Optional
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -145,6 +146,36 @@ constructor(
         this.operationProvider = operationProvider
     }
 
+    /**
+     * The files this repository last wrote or deleted itself: when it wrote each one (its modified
+     * time then), or [GONE] for one it deleted. A file watcher uses [wroteLast] to tell the
+     * repository's own changes, which it has already cached, from changes made outside it.
+     */
+    private val ownChanges = ConcurrentHashMap<Path, FileTime>()
+
+    /**
+     * Whether the file is as this repository left it: written by it and not modified since, or
+     * deleted by it and not there. False for a file changed by anything else after the repository's
+     * own change.
+     */
+    fun wroteLast(path: Path): Boolean {
+        val time = ownChanges[path] ?: return false
+        return try {
+            if (time == GONE) !Files.exists(path)
+            else Files.exists(path) && Files.getLastModifiedTime(path) == time
+        } catch (e: IOException) {
+            false
+        }
+    }
+
+    private fun recordOwnChange(path: Path, deleted: Boolean) {
+        try {
+            ownChanges[path] = if (deleted) GONE else Files.getLastModifiedTime(path)
+        } catch (e: IOException) {
+            ownChanges.remove(path)
+        }
+    }
+
     /** Clears all cached resources and path indexes maintained by the repository. */
     fun clearCache() {
         this.resourceCache.invalidateAll()
@@ -152,12 +183,26 @@ constructor(
 
     /**
      * Removes cached entries for the specified file system paths from both the resource cache and
-     * the internal path index.
+     * the internal path index, and the Libraries whose CQL content was read from one of them.
      *
      * @param paths the set of paths to evict from the cache
      */
     fun clearCache(paths: Iterable<Path>) {
         this.resourceCache.invalidateAll(paths)
+        // A Library holds the text of the .cql file it points to, read in with it: a changed .cql
+        // file changes it too.
+        val cql =
+            paths
+                .map { it.toAbsolutePath().normalize() }
+                .filter { it.toString().endsWith(".cql") }
+                .toSet()
+        if (cql.isNotEmpty()) {
+            this.resourceCache.asMap().entries.removeIf { (_, cached) ->
+                val source =
+                    cached.orElse(null)?.getUserData(CqlContent.CQL_SOURCE_PATH_TAG) as? Path
+                source != null && source.toAbsolutePath().normalize() in cql
+            }
+        }
     }
 
     /**
@@ -230,6 +275,7 @@ constructor(
                 resource!!.setUserData(SOURCE_PATH_TAG, path)
                 this.resourceCache.put(path, Optional.of(resource))
             }
+            recordOwnChange(path, deleted = false)
         } catch (e: IOException) {
             throw UnclassifiedServerFailureException(500, "Unable to write resource to path $path")
         } catch (e: SecurityException) {
@@ -472,6 +518,7 @@ constructor(
             try {
                 this.resourceCache.invalidate(existingPath)
                 Files.deleteIfExists(existingPath)
+                recordOwnChange(existingPath, deleted = true)
             } catch (e: IOException) {
                 throw UnclassifiedServerFailureException(
                     500,
@@ -516,6 +563,7 @@ constructor(
                 deleted = Files.deleteIfExists(path)
                 if (deleted) {
                     this.resourceCache.invalidate(path)
+                    recordOwnChange(path, deleted = true)
                     break
                 }
             } catch (e: IOException) {
@@ -759,6 +807,9 @@ constructor(
     }
 
     companion object {
+        /** Marks a file the repository deleted (see [wroteLast]). */
+        private val GONE: FileTime = FileTime.fromMillis(Long.MIN_VALUE)
+
         // Metadata fields attached to resources that are read from the repository
         // This fields are used to determine if a resource is external, and to
         // maintain the original encoding of the resource.

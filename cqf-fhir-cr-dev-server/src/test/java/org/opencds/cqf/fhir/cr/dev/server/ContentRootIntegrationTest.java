@@ -1,6 +1,7 @@
 package org.opencds.cqf.fhir.cr.dev.server;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import ca.uhn.fhir.context.FhirContext;
@@ -12,8 +13,9 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.List;
-import java.util.stream.Collectors;
+import org.awaitility.Awaitility;
 import org.hl7.fhir.r4.model.Bundle;
 import org.hl7.fhir.r4.model.Composition;
 import org.junit.jupiter.api.BeforeAll;
@@ -69,10 +71,10 @@ class ContentRootIntegrationTest {
         // `patient` is `subject.where(resolve() is Patient)` in R4: it must match without a server.
         var ids = bundle.getEntry().stream()
                 .map(e -> e.getResource().getIdElement().getIdPart())
-                .collect(Collectors.toList());
+                .toList();
         assertTrue(ids.contains("o1"), resp::body);
         // Another patient's data is not in this patient's results.
-        assertEquals(get("/Observation?patient=Patient/nobody").body().contains("\"entry\""), false);
+        assertFalse(get("/Observation?patient=Patient/nobody").body().contains("\"entry\""));
     }
 
     @Test
@@ -91,7 +93,7 @@ class ContentRootIntegrationTest {
         try (var files = Files.walk(ROOT)) {
             var written = files.filter(p -> p.getFileName().toString().equals("o2.json"))
                     .map(Path::toString)
-                    .collect(Collectors.toList());
+                    .toList();
             assertEquals(1, written.size(), () -> "o2.json under " + ROOT + ": " + written);
         }
     }
@@ -104,13 +106,10 @@ class ContentRootIntegrationTest {
                 file,
                 "{ \"resourceType\": \"Practitioner\", \"id\": \"dr1\", \"name\": [{ \"family\": \"Okafor\" }] }");
         // The watcher clears the cache when the file changes; give the file system a moment to tell it.
-        var deadline = System.currentTimeMillis() + 20_000;
-        String body;
-        do {
-            Thread.sleep(200);
-            body = get("/Practitioner/dr1").body();
-        } while (!body.contains("Okafor") && System.currentTimeMillis() < deadline);
-        assertTrue(body.contains("Okafor"), body);
+        Awaitility.await()
+                .atMost(Duration.ofSeconds(20))
+                .pollInterval(Duration.ofMillis(200))
+                .until(() -> get("/Practitioner/dr1").body(), body -> body.contains("Okafor"));
     }
 
     @Test
@@ -120,13 +119,10 @@ class ContentRootIntegrationTest {
         // Edit the .cql file by hand: the next apply compiles the new logic.
         var cql = ROOT.resolve("src/cql/Dates.cql");
         Files.writeString(cql, Files.readString(cql).replace("AsOf < @2026-01-01T", "AsOf >= @2026-01-01T"));
-        var deadline = System.currentTimeMillis() + 20_000;
-        List<String> after;
-        do {
-            Thread.sleep(200);
-            after = proposed("2027-06-01");
-        } while (after.isEmpty() && System.currentTimeMillis() < deadline);
-        assertEquals(List.of("Only before 2026"), after);
+        Awaitility.await()
+                .atMost(Duration.ofSeconds(20))
+                .pollInterval(Duration.ofMillis(200))
+                .until(() -> proposed("2027-06-01"), after -> after.equals(List.of("Only before 2026")));
     }
 
     /** The titles of the actions PlanDefinition/dated proposes for p1 as of a date. */
@@ -153,7 +149,7 @@ class ContentRootIntegrationTest {
         var composition = (Composition) bundle.getEntryFirstRep().getResource();
         var titles = composition.getSection().stream()
                 .map(Composition.SectionComponent::getTitle)
-                .collect(Collectors.toList());
+                .toList();
         assertEquals(java.util.List.of("problems", "readings"), titles, resp::body);
         var problems = composition.getSection().get(0).getSection().get(0).getEntry();
         var readings = composition.getSection().get(1).getSection().get(0).getEntry();

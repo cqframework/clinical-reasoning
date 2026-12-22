@@ -68,7 +68,7 @@ public final class ContentRootWatcher implements AutoCloseable {
     }
 
     private void run() {
-        while (true) {
+        while (!Thread.currentThread().isInterrupted()) {
             WatchKey key;
             try {
                 key = watcher.take();
@@ -91,21 +91,7 @@ public final class ContentRootWatcher implements AutoCloseable {
         var changed = new LinkedHashSet<Path>();
         var lostTrack = dir == null;
         for (var event : events) {
-            if (event.kind() == OVERFLOW || !(event.context() instanceof Path name)) {
-                lostTrack = true; // events were dropped: which files changed is unknown
-            } else if (dir != null) {
-                var path = dir.resolve(name);
-                if (!Files.isDirectory(path)) {
-                    changed.add(path);
-                } else if (event.kind() == ENTRY_CREATE) {
-                    try {
-                        registerTree(path);
-                    } catch (IOException e) {
-                        logger.warn("Could not watch {}", path, e);
-                    }
-                    lostTrack = true; // files may have landed in it before it was watched
-                }
-            }
+            lostTrack |= take(dir, event, changed);
         }
         try {
             if (lostTrack) {
@@ -116,6 +102,30 @@ public final class ContentRootWatcher implements AutoCloseable {
         } catch (RuntimeException e) {
             logger.warn("Could not take in changes to {}", changed, e);
         }
+    }
+
+    /** Adds the file an event is about to {@code changed}; true when it means track was lost. */
+    private boolean take(Path dir, WatchEvent<?> event, Set<Path> changed) {
+        if (event.kind() == OVERFLOW || !(event.context() instanceof Path name)) {
+            return true; // events were dropped: which files changed is unknown
+        }
+        if (dir == null) {
+            return false;
+        }
+        var path = dir.resolve(name);
+        if (!Files.isDirectory(path)) {
+            changed.add(path);
+            return false;
+        }
+        if (event.kind() != ENTRY_CREATE) {
+            return false;
+        }
+        try {
+            registerTree(path);
+        } catch (IOException e) {
+            logger.warn("Could not watch {}", path, e);
+        }
+        return true; // files may have landed in it before it was watched
     }
 
     @Override

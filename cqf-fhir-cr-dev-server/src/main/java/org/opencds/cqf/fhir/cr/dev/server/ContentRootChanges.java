@@ -63,51 +63,70 @@ public final class ContentRootChanges implements ContentRootWatcher.Listener {
      * only: a .cql file, a "Library-" file, or a file in a "library" folder.
      */
     Set<String> libraryNames(Path file) {
-        var names = new HashSet<String>();
         var fileName = file.getFileName().toString();
         var dot = fileName.lastIndexOf('.');
         var stem = dot < 0 ? fileName : fileName.substring(0, dot);
         var extension = dot < 0 ? "" : fileName.substring(dot + 1).toLowerCase();
         var exists = Files.isRegularFile(file);
         if (extension.equals("cql")) {
-            names.add(stem);
-            if (exists) {
-                try {
-                    var m = CQL_LIBRARY.matcher(Files.readString(file));
-                    if (m.find()) {
-                        names.add(m.group(1) != null ? m.group(1) : m.group(2));
-                    }
-                } catch (IOException e) {
-                    logger.debug("Could not read {}", file, e);
-                }
-            }
-            return names;
+            return cqlNames(file, stem, exists);
         }
-        var inLibraryFolder = file.getParent() != null
-                && file.getParent().getFileName() != null
-                && file.getParent().getFileName().toString().equalsIgnoreCase("library");
+        var names = new HashSet<String>();
         if (stem.startsWith("Library-")) {
             names.add(stem.substring("Library-".length()));
-        } else if (inLibraryFolder) {
+        } else if (inLibraryFolder(file)) {
             names.add(stem);
         }
         if (exists && (extension.equals("json") || extension.equals("xml"))) {
-            try {
-                var text = Files.readString(file);
-                if (text.contains("Library")) {
-                    var parser = extension.equals("json") ? fhirContext.newJsonParser() : fhirContext.newXmlParser();
-                    if (parser.parseResource(text) instanceof Library library) {
-                        if (library.hasName()) {
-                            names.add(library.getName());
-                        }
-                        if (library.getIdElement().hasIdPart()) {
-                            names.add(library.getIdElement().getIdPart());
-                        }
-                    }
-                }
-            } catch (IOException | RuntimeException e) {
-                logger.debug("Could not read {} as a resource", file, e);
+            names.addAll(libraryResourceNames(file, extension));
+        }
+        return names;
+    }
+
+    /** A .cql file: its file name, and the library name it declares when it can be read. */
+    private static Set<String> cqlNames(Path file, String stem, boolean exists) {
+        var names = new HashSet<String>();
+        names.add(stem);
+        if (!exists) {
+            return names;
+        }
+        try {
+            var m = CQL_LIBRARY.matcher(Files.readString(file));
+            if (m.find()) {
+                names.add(m.group(1) != null ? m.group(1) : m.group(2));
             }
+        } catch (IOException e) {
+            logger.debug("Could not read {}", file, e);
+        }
+        return names;
+    }
+
+    private static boolean inLibraryFolder(Path file) {
+        var parent = file.getParent();
+        return parent != null
+                && parent.getFileName() != null
+                && parent.getFileName().toString().equalsIgnoreCase("library");
+    }
+
+    /** A JSON or XML file holding a Library resource: its name and its id. */
+    private Set<String> libraryResourceNames(Path file, String extension) {
+        var names = new HashSet<String>();
+        try {
+            var text = Files.readString(file);
+            if (!text.contains("Library")) {
+                return names;
+            }
+            var parser = extension.equals("json") ? fhirContext.newJsonParser() : fhirContext.newXmlParser();
+            if (parser.parseResource(text) instanceof Library library) {
+                if (library.hasName()) {
+                    names.add(library.getName());
+                }
+                if (library.getIdElement().hasIdPart()) {
+                    names.add(library.getIdElement().getIdPart());
+                }
+            }
+        } catch (IOException | RuntimeException e) {
+            logger.debug("Could not read {} as a resource", file, e);
         }
         return names;
     }
@@ -124,10 +143,11 @@ public final class ContentRootChanges implements ContentRootWatcher.Listener {
         var more = true;
         while (more) {
             more = false;
-            for (var entry : libraries.entrySet()) {
+            for (var it = libraries.entrySet().iterator(); it.hasNext(); ) {
+                var entry = it.next();
                 var id = entry.getKey().getId();
                 if (names.contains(id) || includesAny(entry.getValue(), gone) || includesAny(entry.getValue(), names)) {
-                    libraries.remove(entry.getKey());
+                    it.remove();
                     more |= gone.add(id);
                 }
             }

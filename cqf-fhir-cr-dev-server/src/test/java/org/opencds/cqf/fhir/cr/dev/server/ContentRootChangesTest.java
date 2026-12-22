@@ -90,7 +90,7 @@ class ContentRootChangesTest {
     }
 
     @Test
-    void a_data_file_changed_by_hand_drops_no_library_missed_changes_drop_everything() throws Exception {
+    void a_data_file_changed_by_hand_drops_no_library_missed_changes_drop_everything() {
         changes.changed(Set.of(root.resolve("tests/data/fhir/patient/p1/Patient-p1.json")));
         assertEquals(Set.of("Dates", "UsesDates", "UsesUsesDates", "Other"), cached());
         changes.lostTrack();

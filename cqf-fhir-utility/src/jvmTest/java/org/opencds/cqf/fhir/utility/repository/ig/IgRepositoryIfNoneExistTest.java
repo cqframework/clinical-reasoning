@@ -14,9 +14,14 @@ import java.net.URISyntaxException;
 import java.nio.file.Path;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import org.hl7.fhir.r4.model.Bundle;
+import org.hl7.fhir.r4.model.IdType;
 import org.hl7.fhir.r4.model.Library;
+import org.hl7.fhir.r4.model.Observation;
+import org.hl7.fhir.r4.model.Reference;
+import org.hl7.fhir.r4.model.RiskAssessment;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -114,6 +119,41 @@ class IgRepositoryIfNoneExistTest {
     void create_withIfNoneExistOnAnUnknownParameter_isRejected() {
         assertThrows(
                 InvalidRequestException.class, () -> repository.create(library("bad", "x"), header("no-such-param=1")));
+    }
+
+    @Test
+    void create_withIfNoneExist_onStringUriDateAndReferenceParameters_findsTheEarlierCopy() {
+        var lib = new Library();
+        lib.setId("by-fields");
+        lib.setName("ByFields");
+        lib.setUrl("http://example.org/Library/by-fields");
+        lib.setDate(new java.util.GregorianCalendar(2026, java.util.Calendar.JANUARY, 15).getTime());
+        var first = repository.create(lib, header("name=ByFields"));
+        for (var query : List.of(
+                "name=ByFields",
+                "url=http%3A%2F%2Fexample.org%2FLibrary%2Fby-fields",
+                "date=2026-01-15",
+                "Library?name=ByFields&date=2026-01-15")) {
+            var again = repository.create(lib.copy().setIdElement(new IdType("Library", "other")), header(query));
+            assertEquals(first.getId().getIdPart(), again.getId().getIdPart(), query);
+            assertFalse(again.getCreated(), query);
+        }
+
+        var obs = new Observation();
+        obs.setId("obs-1");
+        obs.setSubject(new Reference("Patient/p1"));
+        var firstObs = repository.create(obs, header("subject=Patient/p1"));
+        var againObs = repository.create(
+                obs.copy().setIdElement(new IdType("Observation", "obs-2")), header("subject=Patient/p1"));
+        assertEquals(firstObs.getId().getIdPart(), againObs.getId().getIdPart());
+    }
+
+    @Test
+    void create_withIfNoneExistOnAParameterTheMatcherCannotCompare_isRejected() {
+        var risk = new RiskAssessment();
+        risk.setId("r1");
+        var e = assertThrows(InvalidRequestException.class, () -> repository.create(risk, header("probability=0.5")));
+        assertTrue(e.getMessage().contains("number"), e.getMessage());
     }
 
     @Test

@@ -9,8 +9,6 @@ import ca.uhn.fhir.rest.api.EncodingEnum
 import ca.uhn.fhir.rest.api.MethodOutcome
 import ca.uhn.fhir.rest.api.RestSearchParameterTypeEnum
 import ca.uhn.fhir.rest.param.DateParam
-import ca.uhn.fhir.rest.param.NumberParam
-import ca.uhn.fhir.rest.param.QuantityParam
 import ca.uhn.fhir.rest.param.ReferenceParam
 import ca.uhn.fhir.rest.param.StringParam
 import ca.uhn.fhir.rest.param.TokenParam
@@ -471,9 +469,12 @@ constructor(
                     RestSearchParameterTypeEnum.REFERENCE -> ReferenceParam()
                     RestSearchParameterTypeEnum.DATE -> DateParam()
                     RestSearchParameterTypeEnum.URI -> UriParam()
-                    RestSearchParameterTypeEnum.NUMBER -> NumberParam()
-                    RestSearchParameterTypeEnum.QUANTITY -> QuantityParam()
-                    else -> StringParam()
+                    RestSearchParameterTypeEnum.STRING -> StringParam()
+                    // The resource matcher cannot compare the others (number, quantity, composite).
+                    else ->
+                        throw InvalidRequestException(
+                            "If-None-Exist on a ${sp.paramType.code} parameter is not supported: $name"
+                        )
                 }
             param.setValueAsQueryToken(fhirContext, name, null, value)
             params.put(name, mutableListOf(param))

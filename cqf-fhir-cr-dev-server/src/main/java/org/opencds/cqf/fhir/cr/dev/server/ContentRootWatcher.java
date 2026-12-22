@@ -13,26 +13,26 @@ import java.nio.file.WatchKey;
 import java.nio.file.WatchService;
 import java.util.HashMap;
 import java.util.Map;
-import org.opencds.cqf.fhir.utility.repository.ig.IgRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
  * Keeps a content-root server in step with the folder: when a file under it is added, changed or
- * removed (by hand, by an editor, by an agent), the repository's parsed-resource cache is cleared,
- * so the next request reads what is on disk. New subfolders are watched as they appear.
+ * removed (by hand, by an editor, by an agent), {@code onChange} runs: the server clears the
+ * repository's parsed resources and the compiled CQL libraries, so the next request reads and
+ * compiles what is on disk. New subfolders are watched as they appear.
  */
 public final class ContentRootWatcher implements AutoCloseable {
 
     private static final Logger logger = LoggerFactory.getLogger(ContentRootWatcher.class);
 
-    private final IgRepository repository;
+    private final Runnable onChange;
     private final WatchService watcher;
     private final Map<WatchKey, Path> keys = new HashMap<>();
     private final Thread thread;
 
-    public ContentRootWatcher(IgRepository repository, Path root) {
-        this.repository = repository;
+    public ContentRootWatcher(Path root, Runnable onChange) {
+        this.onChange = onChange;
         try {
             this.watcher = root.getFileSystem().newWatchService();
             registerTree(root);
@@ -75,8 +75,8 @@ public final class ContentRootWatcher implements AutoCloseable {
                     }
                 }
             }
-            // Anything changed: drop every parsed resource. Folders are small; correctness first.
-            repository.clearCache();
+            // Anything changed: drop everything cached. Folders are small; correctness first.
+            onChange.run();
             if (!key.reset()) {
                 keys.remove(key);
             }

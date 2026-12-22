@@ -82,10 +82,16 @@ public class ServerR4Config {
 
     /** Hand edits to the content root show on the next request (see {@link ContentRootWatcher}). */
     @Bean
-    public ContentRootWatcher contentRootWatcher(IRepository repository, ServerProperties properties) {
+    public ContentRootWatcher contentRootWatcher(
+            IRepository repository, ServerProperties properties, EvaluationSettings evaluationSettings) {
         if (repository instanceof IgRepository ig && properties.getContentRoot() != null) {
             return new ContentRootWatcher(
-                    ig, Path.of(properties.getContentRoot()).toAbsolutePath().normalize());
+                    Path.of(properties.getContentRoot()).toAbsolutePath().normalize(), () -> {
+                        ig.clearCache();
+                        // An edited .cql file must be compiled again; the compiled libraries are keyed by name and
+                        // version.
+                        evaluationSettings.getLibraryCache().clear();
+                    });
         }
         return null; // in-memory store: nothing to watch
     }

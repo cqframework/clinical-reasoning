@@ -12,6 +12,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.stream.Collectors;
 import org.hl7.fhir.r4.model.Bundle;
 import org.hl7.fhir.r4.model.Composition;
@@ -113,6 +114,38 @@ class ContentRootIntegrationTest {
     }
 
     @Test
+    void plan_definition_apply_passes_parameters_to_its_library_and_recompiles_edited_cql() throws Exception {
+        assertEquals(List.of("Only before 2026"), proposed("2025-06-01"));
+        assertEquals(List.of(), proposed("2027-06-01"));
+        // Edit the .cql file by hand: the next apply compiles the new logic.
+        var cql = ROOT.resolve("src/cql/Dates.cql");
+        Files.writeString(cql, Files.readString(cql).replace("AsOf < @2026-01-01T", "AsOf >= @2026-01-01T"));
+        var deadline = System.currentTimeMillis() + 20_000;
+        List<String> after;
+        do {
+            Thread.sleep(200);
+            after = proposed("2027-06-01");
+        } while (after.isEmpty() && System.currentTimeMillis() < deadline);
+        assertEquals(List.of("Only before 2026"), after);
+    }
+
+    /** The titles of the actions PlanDefinition/dated proposes for p1 as of a date. */
+    private List<String> proposed(String asOf) throws Exception {
+        var resp = post("/PlanDefinition/dated/$r5.apply", """
+                {"resourceType": "Parameters", "parameter": [
+                  {"name": "subject", "valueString": "Patient/p1"},
+                  {"name": "parameters", "resource": {"resourceType": "Parameters", "parameter": [
+                    {"name": "AsOf", "valueDateTime": "%s"}]}}]}""".formatted(asOf));
+        assertEquals(200, resp.statusCode(), resp::body);
+        var body = new com.fasterxml.jackson.databind.ObjectMapper().readTree(resp.body());
+        var group = body.at("/parameter/0/resource/entry/0/resource");
+        assertTrue(!resp.body().contains("\"OperationOutcome\""), resp.body());
+        var titles = new java.util.ArrayList<String>();
+        group.path("action").forEach(a -> titles.add(a.path("title").asText()));
+        return titles;
+    }
+
+    @Test
     void graph_definition_apply_returns_a_composition_led_bundle() throws Exception {
         var resp = get("/GraphDefinition/case-summary/$apply?subject=Patient/p1&practitioner=Practitioner/dr1");
         assertEquals(200, resp.statusCode(), resp::body);
@@ -130,6 +163,16 @@ class ContentRootIntegrationTest {
         assertEquals(
                 "Observation/o1",
                 readings.get(0).getReferenceElement().toUnqualifiedVersionless().getValue());
+    }
+
+    private HttpResponse<String> post(String path, String body) throws Exception {
+        return http.send(
+                HttpRequest.newBuilder(URI.create(baseUrl + path))
+                        .header("Accept", "application/fhir+json")
+                        .header("Content-Type", "application/fhir+json")
+                        .POST(HttpRequest.BodyPublishers.ofString(body))
+                        .build(),
+                HttpResponse.BodyHandlers.ofString());
     }
 
     private HttpResponse<String> get(String path) throws Exception {

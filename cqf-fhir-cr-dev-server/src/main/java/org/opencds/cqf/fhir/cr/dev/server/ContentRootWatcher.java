@@ -10,10 +10,12 @@ import java.io.UncheckedIOException;
 import java.nio.file.ClosedWatchServiceException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.WatchEvent;
 import java.nio.file.WatchKey;
 import java.nio.file.WatchService;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.slf4j.Logger;
@@ -74,43 +76,45 @@ public final class ContentRootWatcher implements AutoCloseable {
                 Thread.currentThread().interrupt();
                 return;
             }
-            var dir = keys.get(key);
-            var changed = new LinkedHashSet<Path>();
-            var lostTrack = dir == null;
-            for (var event : key.pollEvents()) {
-                if (event.kind() == OVERFLOW || !(event.context() instanceof Path name)) {
-                    lostTrack = true; // events were dropped: which files changed is unknown
-                    continue;
-                }
-                if (dir == null) {
-                    continue;
-                }
-                var path = dir.resolve(name);
-                if (Files.isDirectory(path)) {
-                    if (event.kind() == ENTRY_CREATE) {
-                        try {
-                            registerTree(path);
-                        } catch (IOException e) {
-                            logger.warn("Could not watch {}", path, e);
-                        }
-                        lostTrack = true; // files may have landed in it before it was watched
-                    }
-                } else {
-                    changed.add(path);
-                }
-            }
-            try {
-                if (lostTrack) {
-                    listener.lostTrack();
-                } else if (!changed.isEmpty()) {
-                    listener.changed(changed);
-                }
-            } catch (RuntimeException e) {
-                logger.warn("Could not take in changes to {}", changed, e);
-            }
+            handle(keys.get(key), key.pollEvents());
             if (!key.reset()) {
                 keys.remove(key);
             }
+        }
+    }
+
+    /**
+     * One batch of events from a watched folder ({@code dir}, null if no longer tracked): tells the listener which
+     * files changed, or that it lost track (events dropped, a new folder, an unknown key).
+     */
+    void handle(Path dir, List<WatchEvent<?>> events) {
+        var changed = new LinkedHashSet<Path>();
+        var lostTrack = dir == null;
+        for (var event : events) {
+            if (event.kind() == OVERFLOW || !(event.context() instanceof Path name)) {
+                lostTrack = true; // events were dropped: which files changed is unknown
+            } else if (dir != null) {
+                var path = dir.resolve(name);
+                if (!Files.isDirectory(path)) {
+                    changed.add(path);
+                } else if (event.kind() == ENTRY_CREATE) {
+                    try {
+                        registerTree(path);
+                    } catch (IOException e) {
+                        logger.warn("Could not watch {}", path, e);
+                    }
+                    lostTrack = true; // files may have landed in it before it was watched
+                }
+            }
+        }
+        try {
+            if (lostTrack) {
+                listener.lostTrack();
+            } else if (!changed.isEmpty()) {
+                listener.changed(changed);
+            }
+        } catch (RuntimeException e) {
+            logger.warn("Could not take in changes to {}", changed, e);
         }
     }
 

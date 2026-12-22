@@ -52,6 +52,12 @@ class IgRepositoryCacheTest {
 
         Files.writeString(file, "{\"resourceType\": \"Patient\", \"id\": \"p1\"}");
         assertFalse(repository.wroteLast(file));
+
+        // Written by the repository, then deleted by hand.
+        repository.update(patient);
+        assertTrue(repository.wroteLast(file));
+        Files.delete(file);
+        assertFalse(repository.wroteLast(file));
         assertFalse(repository.wroteLast(root.resolve("never-written.json")));
     }
 
@@ -69,6 +75,8 @@ class IgRepositoryCacheTest {
 
         Files.writeString(cql, "library Dates version '1'\ndefine \"V\": 2\n");
         assertEquals("1", definedValue()); // still cached
+        repository.clearCache(List.of(cql.resolveSibling("unrelated.json")));
+        assertEquals("1", definedValue()); // no .cql file among them: the Library stays
         repository.clearCache(List.of(cql));
         assertEquals("2", definedValue());
     }

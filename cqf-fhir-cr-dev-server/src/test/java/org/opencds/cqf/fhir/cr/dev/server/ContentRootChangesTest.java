@@ -97,6 +97,51 @@ class ContentRootChangesTest {
         assertEquals(Set.of(), cached());
     }
 
+    @Test
+    void files_that_say_nothing_about_a_library_name_none() throws Exception {
+        // No extension; a .cql file without a library line; a quoted library name; unreadable bytes.
+        assertEquals(Set.of(), changes.libraryNames(Files.writeString(root.resolve("README"), "notes")));
+        assertEquals(
+                Set.of("helpers"), changes.libraryNames(Files.writeString(root.resolve("helpers.cql"), "define X: 1")));
+        assertEquals(
+                Set.of("quoted", "Quoted Name"),
+                changes.libraryNames(Files.writeString(root.resolve("quoted.cql"), "library \"Quoted Name\"")));
+        var bad = new byte[] {(byte) 0xC3, (byte) 0x28};
+        assertEquals(Set.of("broken"), changes.libraryNames(Files.write(root.resolve("broken.cql"), bad)));
+        assertEquals(Set.of(), changes.libraryNames(Files.write(root.resolve("broken.json"), bad)));
+        // Not a resource after all, a Library with neither name nor id, and an XML Library.
+        assertEquals(
+                Set.of(),
+                changes.libraryNames(Files.writeString(root.resolve("notes.json"), "Library notes, not JSON")));
+        assertEquals(
+                Set.of(),
+                changes.libraryNames(Files.writeString(root.resolve("anon.json"), "{\"resourceType\": \"Library\"}")));
+        assertEquals(
+                Set.of("x", "XmlLib"),
+                changes.libraryNames(Files.writeString(
+                        root.resolve("x.xml"),
+                        "<Library xmlns=\"http://hl7.org/fhir\"><id value=\"x\"/><name value=\"XmlLib\"/></Library>")));
+        // A file at the top of the file system has no folder to go by.
+        assertEquals(Set.of(), changes.libraryNames(root.getRoot().resolve("loose.json")));
+    }
+
+    @Test
+    void evicting_tolerates_odd_cache_entries_and_drops_nothing_for_no_names() {
+        libraries.put(new VersionedIdentifier().withId("NoElm").withVersion("1"), new CompiledLibrary());
+        libraries.put(new VersionedIdentifier().withId("Missing").withVersion("1"), nullCompiled());
+        assertEquals(Set.of(), ContentRootChanges.evict(libraries, Set.of()));
+        assertEquals(
+                Set.of("Dates", "UsesDates", "UsesUsesDates"), ContentRootChanges.evict(libraries, Set.of("Dates")));
+        assertEquals(Set.of("Other", "NoElm", "Missing"), cached());
+    }
+
+    /** A cache that maps a key to null, as a concurrent cache never does; evict must still not fail. */
+    private static CompiledLibrary nullCompiled() {
+        var compiled = new CompiledLibrary();
+        compiled.setLibrary(null);
+        return compiled;
+    }
+
     private Path onlyFile() throws Exception {
         try (var files = Files.walk(root)) {
             var all = files.filter(Files::isRegularFile).toList();

@@ -5,11 +5,14 @@ import ca.uhn.fhir.context.FhirVersionEnum;
 import ca.uhn.fhir.repository.IRepository;
 import ca.uhn.fhir.rest.api.server.IRepositoryFactory;
 import ca.uhn.fhir.rest.server.RestfulServer;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import org.opencds.cqf.fhir.cql.EvaluationSettings;
 import org.opencds.cqf.fhir.cr.CrSettings;
+import org.opencds.cqf.fhir.cr.dev.server.ContentRootWatcher;
 import org.opencds.cqf.fhir.cr.dev.server.RepositoryRestProviderRegistrar;
 import org.opencds.cqf.fhir.cr.hapi.common.StringTimePeriodHandler;
 import org.opencds.cqf.fhir.cr.hapi.config.ProviderLoader;
@@ -22,6 +25,7 @@ import org.opencds.cqf.fhir.cr.measure.common.MeasurePeriodValidator;
 import org.opencds.cqf.fhir.cr.measure.r4.R4MultiMeasureService;
 import org.opencds.cqf.fhir.utility.client.TerminologyServerClientSettings;
 import org.opencds.cqf.fhir.utility.repository.InMemoryFhirRepository;
+import org.opencds.cqf.fhir.utility.repository.ig.IgRepository;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.web.servlet.ServletRegistrationBean;
 import org.springframework.context.ApplicationContext;
@@ -63,14 +67,33 @@ public class ServerR4Config {
     }
 
     @Bean
-    public IRepository inMemoryRepository(FhirContext fhirContext) {
-        return new InMemoryFhirRepository(fhirContext);
+    public IRepository repository(FhirContext fhirContext, ServerProperties properties) {
+        var root = properties.getContentRoot();
+        if (root == null || root.isBlank()) {
+            return new InMemoryFhirRepository(fhirContext);
+        }
+        var path = Path.of(root).toAbsolutePath().normalize();
+        if (!Files.isDirectory(path)) {
+            throw new IllegalArgumentException("cqf.server.content-root is not a directory: " + path);
+        }
+        // Conventions (IG or KALM) are auto-detected from the folder's layout.
+        return new IgRepository(fhirContext, path);
+    }
+
+    /** Hand edits to the content root show on the next request (see {@link ContentRootWatcher}). */
+    @Bean
+    public ContentRootWatcher contentRootWatcher(IRepository repository, ServerProperties properties) {
+        if (repository instanceof IgRepository ig && properties.getContentRoot() != null) {
+            return new ContentRootWatcher(
+                    ig, Path.of(properties.getContentRoot()).toAbsolutePath().normalize());
+        }
+        return null; // in-memory store: nothing to watch
     }
 
     @Bean
-    public IRepositoryFactory repositoryFactory(IRepository inMemoryRepository) {
-        // Single shared in-memory store; ignore RequestDetails (no per-tenant scoping yet).
-        return rd -> inMemoryRepository;
+    public IRepositoryFactory repositoryFactory(IRepository repository) {
+        // Single shared store; ignore RequestDetails (no per-tenant scoping yet).
+        return rd -> repository;
     }
 
     @Bean

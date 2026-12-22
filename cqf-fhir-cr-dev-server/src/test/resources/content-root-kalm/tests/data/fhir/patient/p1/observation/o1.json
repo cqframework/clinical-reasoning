@@ -1,0 +1,10 @@
+{
+  "resourceType": "Observation",
+  "id": "o1",
+  "meta": { "profile": ["http://example.org/fhir/StructureDefinition/bp-reading"] },
+  "status": "final",
+  "subject": { "reference": "Patient/p1" },
+  "code": { "text": "Systolic blood pressure" },
+  "effectiveDateTime": "2026-06-14",
+  "valueQuantity": { "value": 148, "unit": "mmHg" }
+}

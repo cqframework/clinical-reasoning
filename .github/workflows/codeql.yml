@@ -8,6 +8,13 @@ on:
   schedule:
     - cron: '36 15 * * 1'
 
+concurrency:
+  # One run per workflow and PR branch: a newer push cancels the older run. The workflow name keeps
+  # these from cancelling each other (groups are shared across workflows); pushes to main, schedules
+  # and manual runs have no head_ref, so each gets its own group and is never cancelled.
+  group: ${{ github.workflow }}-${{ github.head_ref || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   CodeQLBuild:
     runs-on: 'ubuntu-latest'

@@ -7,6 +7,7 @@ import ca.uhn.fhir.fhirpath.IFhirPath
 import ca.uhn.fhir.fhirpath.IFhirPath.IParsedExpression
 import ca.uhn.fhir.rest.param.DateRangeParam
 import ca.uhn.fhir.rest.param.TokenParam
+import java.util.Date
 import java.util.concurrent.ConcurrentHashMap
 import org.apache.commons.lang3.NotImplementedException
 import org.hl7.fhir.instance.model.api.*
@@ -41,6 +42,13 @@ class ResourceMatcherR4 : ResourceMatcher {
             )
         }
     }
+
+    override fun getPeriodBounds(type: ICompositeType): Pair<Date?, Date?> =
+        if (type is Period) {
+            ResourceMatcher.lowOf(type.startElement) to ResourceMatcher.highOf(type.endElement)
+        } else {
+            super.getPeriodBounds(type)
+        }
 
     override fun getCodes(codeElement: IBase?): MutableList<TokenParam?> {
         var resolvedCodes = mutableListOf<TokenParam?>()
@@ -119,7 +127,10 @@ class ResourceMatcherR4 : ResourceMatcher {
     private fun isMatchIdentifier(param: TokenParam, identifier: Identifier): Boolean {
         val wantSystem = param.system
         val wantValue = param.value
-        val valueOk = wantValue.isNullOrEmpty() || wantValue == identifier.value
+        // An empty value is a wildcard only in the `[system]|` form; `identifier=` matches nothing.
+        val valueOk =
+            if (wantValue.isNullOrEmpty()) !wantSystem.isNullOrEmpty()
+            else wantValue == identifier.value
         val systemOk =
             when {
                 wantSystem == null -> true

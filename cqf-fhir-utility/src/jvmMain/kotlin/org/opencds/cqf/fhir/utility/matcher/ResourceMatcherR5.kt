@@ -7,6 +7,7 @@ import ca.uhn.fhir.fhirpath.IFhirPath
 import ca.uhn.fhir.fhirpath.IFhirPath.IParsedExpression
 import ca.uhn.fhir.rest.param.DateRangeParam
 import ca.uhn.fhir.rest.param.TokenParam
+import java.util.Date
 import java.util.concurrent.ConcurrentHashMap
 import org.apache.commons.lang3.NotImplementedException
 import org.hl7.fhir.instance.model.api.IBase
@@ -42,6 +43,13 @@ class ResourceMatcherR5 : ResourceMatcher {
             )
         }
     }
+
+    override fun getPeriodBounds(type: ICompositeType): Pair<Date?, Date?> =
+        if (type is Period) {
+            ResourceMatcher.lowOf(type.startElement) to ResourceMatcher.highOf(type.endElement)
+        } else {
+            super.getPeriodBounds(type)
+        }
 
     override fun getCodes(codeElement: IBase?): MutableList<TokenParam?> {
         var resolvedCodes = mutableListOf<TokenParam?>()

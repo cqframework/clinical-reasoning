@@ -21,7 +21,8 @@ jobs:
       - name: spotlessCheck
         run: ./gradlew spotlessCheck
       - uses: mshick/add-pr-comment@8e4927817251f1ff60c001f04568532b38e0b4a0 # v3.11.0
-        if: always()
+        # PRs from forks get a read-only token, which can't comment
+        if: always() && github.event.pull_request.head.repo.fork != true
         with:
           message-success: |
             Formatting check succeeded!

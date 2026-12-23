@@ -1,0 +1,18 @@
+{
+  "resourceType": "GraphDefinition",
+  "id": "case-summary",
+  "url": "http://example.org/fhir/GraphDefinition/case-summary",
+  "name": "CaseSummary",
+  "status": "active",
+  "start": "Patient",
+  "link": [
+    {
+      "description": "problems",
+      "target": [{ "type": "Condition", "profile": "http://example.org/fhir/StructureDefinition/active-problem" }]
+    },
+    {
+      "description": "readings",
+      "target": [{ "type": "Observation", "profile": "http://example.org/fhir/StructureDefinition/bp-reading" }]
+    }
+  ]
+}

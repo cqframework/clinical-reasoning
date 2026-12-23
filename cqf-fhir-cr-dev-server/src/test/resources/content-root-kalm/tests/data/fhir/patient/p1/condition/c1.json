@@ -1,0 +1,7 @@
+{
+  "resourceType": "Condition",
+  "id": "c1",
+  "meta": { "profile": ["http://example.org/fhir/StructureDefinition/active-problem"] },
+  "subject": { "reference": "Patient/p1" },
+  "code": { "text": "Essential hypertension" }
+}

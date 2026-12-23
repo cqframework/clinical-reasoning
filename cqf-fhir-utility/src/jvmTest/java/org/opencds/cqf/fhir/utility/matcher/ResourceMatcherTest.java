@@ -22,10 +22,12 @@ import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
-import java.util.function.BiFunction;
 import org.apache.commons.lang3.NotImplementedException;
+import org.hl7.fhir.instance.model.api.IBase;
 import org.hl7.fhir.instance.model.api.IBaseResource;
+import org.hl7.fhir.r4.model.Address;
 import org.hl7.fhir.r4.model.DateTimeType;
+import org.hl7.fhir.r4.model.DateType;
 import org.hl7.fhir.r4.model.Encounter;
 import org.hl7.fhir.r4.model.Endpoint;
 import org.hl7.fhir.r4.model.Enumerations.PublicationStatus;
@@ -580,66 +582,84 @@ class ResourceMatcherTest {
 
             args.add(Arguments.of("identifier", params, measure, true));
         }
+        // An empty value with no system (identifier=) matches no identifier.
+        {
+            var measure = new Measure();
+            measure.addIdentifier().setSystem("http://system.com").setValue("value1");
+
+            var params = new ArrayList<IQueryParameterType>();
+            params.add(new TokenParam(null, ""));
+
+            args.add(Arguments.of("identifier", params, measure, false));
+        }
 
         return args;
     }
 
-    @Test
-    void isMatchDate_period_overlapsTheSearchedRange() {
-        var p = new Period().setStart(createDate("2026-01-01")).setEnd(createDate("2026-02-28"));
-        var open = new Period().setStart(createDate("2026-01-01"));
-        var le = ParamPrefixEnum.LESSTHAN_OR_EQUALS;
-        var ge = ParamPrefixEnum.GREATERTHAN_OR_EQUALS;
-        var eq = ParamPrefixEnum.EQUAL;
-        // le: the period started by then.
-        assertTrue(resourceMatcher.isMatchDate(new DateParam(le, createDate("2026-01-15")), p));
-        assertFalse(resourceMatcher.isMatchDate(new DateParam(le, createDate("2025-12-31")), p));
-        // ge: the period had not ended by then; with no end it has not ended.
-        assertTrue(resourceMatcher.isMatchDate(new DateParam(ge, createDate("2026-02-01")), p));
-        assertFalse(resourceMatcher.isMatchDate(new DateParam(ge, createDate("2026-03-01")), p));
-        assertTrue(resourceMatcher.isMatchDate(new DateParam(ge, createDate("2030-01-01")), open));
-        // eq: inside the period.
-        assertTrue(resourceMatcher.isMatchDate(new DateParam(eq, createDate("2026-02-01")), p));
-        assertFalse(resourceMatcher.isMatchDate(new DateParam(eq, createDate("2026-03-01")), p));
+    /** A Period or dateTime from FHIR strings, so each element keeps its precision. */
+    private static Period period(String start, String end) {
+        var p = new Period();
+        if (start != null) p.setStartElement(new DateTimeType(start));
+        if (end != null) p.setEndElement(new DateTimeType(end));
+        return p;
+    }
+
+    private boolean matches(String search, IBase target) {
+        var param = new DateParam(search);
+        return resourceMatcher.isMatchDate(param, target);
     }
 
     @Test
-    void isPeriodMatch_eachPrefix_withOpenEnds() {
-        var start = createDate("2026-01-01");
-        var end = createDate("2026-02-28");
-        var before = createDate("2025-12-01");
-        var during = createDate("2026-01-15");
-        var after = createDate("2026-03-15");
-        BiFunction<ParamPrefixEnum, java.util.Date, DateParam> at = DateParam::new;
-
-        // No date to compare: no match.
-        assertFalse(resourceMatcher.isPeriodMatch(new DateParam(), start, end));
-        // No prefix, or eq: the date is inside the period; an open side reaches forever.
-        assertTrue(resourceMatcher.isPeriodMatch(at.apply(null, during), start, end));
-        assertFalse(resourceMatcher.isPeriodMatch(at.apply(null, before), start, end));
-        assertFalse(resourceMatcher.isPeriodMatch(at.apply(null, after), start, end));
-        assertTrue(resourceMatcher.isPeriodMatch(at.apply(ParamPrefixEnum.EQUAL, after), null, null));
-        // lt / le: the period started before (or by) then.
-        assertTrue(resourceMatcher.isPeriodMatch(at.apply(ParamPrefixEnum.LESSTHAN, during), start, end));
-        assertFalse(resourceMatcher.isPeriodMatch(at.apply(ParamPrefixEnum.LESSTHAN, start), start, end));
-        assertTrue(resourceMatcher.isPeriodMatch(at.apply(ParamPrefixEnum.LESSTHAN, before), null, end));
-        assertTrue(resourceMatcher.isPeriodMatch(at.apply(ParamPrefixEnum.LESSTHAN_OR_EQUALS, start), start, end));
-        assertTrue(resourceMatcher.isPeriodMatch(at.apply(ParamPrefixEnum.LESSTHAN_OR_EQUALS, before), null, end));
-        // gt / ge: the period ended after (or by) then, or has not ended.
-        assertTrue(resourceMatcher.isPeriodMatch(at.apply(ParamPrefixEnum.GREATERTHAN, during), start, end));
-        assertFalse(resourceMatcher.isPeriodMatch(at.apply(ParamPrefixEnum.GREATERTHAN, end), start, end));
-        assertTrue(resourceMatcher.isPeriodMatch(at.apply(ParamPrefixEnum.GREATERTHAN, after), start, null));
-        assertTrue(resourceMatcher.isPeriodMatch(at.apply(ParamPrefixEnum.GREATERTHAN_OR_EQUALS, end), start, end));
-        // Other prefixes are not supported against a Period.
-        var sa = at.apply(ParamPrefixEnum.STARTS_AFTER, during);
-        assertThrows(UnsupportedOperationException.class, () -> resourceMatcher.isPeriodMatch(sa, start, end));
+    void isMatchDate_eachPrefix_onRangesAtTheirPrecision() {
+        // https://hl7.org/fhir/R4/search.html#prefix: eq, the search range contains the target's;
+        // gt/lt, the range above/below the search value overlaps the target's.
+        var p = period("2026-01-01", "2026-02-28");
+        assertTrue(matches("2026", p));
+        assertTrue(matches("eq2026", p));
+        assertFalse(matches("2026-01", p));
+        assertTrue(matches("ne2026-01", p));
+        assertFalse(matches("ne2026", p));
+        assertTrue(matches("lt2026-01-15", p));
+        assertFalse(matches("lt2026-01-01", p));
+        assertTrue(matches("le2026-01-01", p));
+        assertFalse(matches("le2025-12-31", p));
+        assertTrue(matches("le2026-01-01T10:00:00Z", period("2026-01-01T09:00:00Z", null)));
+        assertTrue(matches("gt2026-02-27", p));
+        assertFalse(matches("gt2026-02-28", p));
+        assertTrue(matches("ge2026-02-28", p));
+        assertFalse(matches("ge2026-03-01", p));
+        assertTrue(matches("sa2025-12-31", p));
+        assertFalse(matches("sa2026-01-01", p));
+        assertTrue(matches("eb2026-03-01", p));
+        assertFalse(matches("eb2026-02-28", p));
+        assertThrows(UnsupportedOperationException.class, () -> matches("ap2026-01-15", p));
+        // An open side reaches forever.
+        var open = period("2026-01-01", null);
+        assertTrue(matches("ge2030-01-01", open));
+        assertFalse(matches("eq2026", open));
+        assertFalse(matches("eb2030-01-01", open));
+        // No value to compare: no match.
+        assertFalse(resourceMatcher.isPeriodMatch(new DateParam(), null, null));
     }
 
     @Test
-    void isDateMatch_withNoPrefix_isEq() {
-        var date = createDate("2026-01-15");
-        assertTrue(resourceMatcher.isDateMatch(new DateParam("2026-01-15"), date));
-        assertFalse(resourceMatcher.isDateMatch(new DateParam("2026-01-16"), date));
+    void isMatchDate_aDateCoversItsWholeDay() {
+        // A Period that ends on the 15th is not after the 15th.
+        assertFalse(matches("gt2026-01-15", period("2026-01-14", "2026-01-15T18:00:00Z")));
+        // A date-only end covers the whole day.
+        assertTrue(matches("ge2026-12-31T10:00:00Z", period("2026-01-01", "2026-12-31")));
+        // A day contains the times in it; no prefix is eq.
+        var at = new DateTimeType("2026-01-15T10:00:00Z");
+        assertTrue(matches("2026-01-15", at));
+        assertFalse(matches("2026-01-16", at));
+        assertTrue(matches("2026-01", new DateType("2026-01-15")));
+        // A Period that only overlaps the day is not contained in it (eq is containment, not overlap).
+        assertFalse(matches("eq2026-01-15", period("2026-01-15T10:00:00Z", "2026-01-20")));
+        assertTrue(matches("eq2026-01", period("2026-01-15T10:00:00Z", "2026-01-20")));
+        // Times are instants.
+        var d = createDate("2026-01-15");
+        assertTrue(resourceMatcher.isDateMatch(new DateParam(ParamPrefixEnum.EQUAL, d), d));
+        assertTrue(resourceMatcher.isPeriodMatch(new DateParam(ParamPrefixEnum.GREATERTHAN, d), null, null));
     }
 
     @Test
@@ -760,6 +780,26 @@ class ResourceMatcherTest {
         var matcher = new ResourceMatcherDSTU3();
         var timing = new org.hl7.fhir.dstu3.model.Timing();
         assertThrows(NotImplementedException.class, () -> matcher.getDateRange(timing));
+    }
+
+    @Test
+    void periodBounds_keepEachElementsPrecision_inEveryVersion() {
+        var dstu3 = new org.hl7.fhir.dstu3.model.Period()
+                .setStartElement(new org.hl7.fhir.dstu3.model.DateTimeType("2026-01-01"))
+                .setEndElement(new org.hl7.fhir.dstu3.model.DateTimeType("2026-12-31"));
+        var r5 = new org.hl7.fhir.r5.model.Period()
+                .setStartElement(new org.hl7.fhir.r5.model.DateTimeType("2026-01-01"))
+                .setEndElement(new org.hl7.fhir.r5.model.DateTimeType("2026-12-31"));
+        var search = new DateParam("ge2026-12-31T10:00:00Z");
+        // The date-only end covers all of Dec 31.
+        assertTrue(new ResourceMatcherDSTU3().isMatchDate(search, dstu3));
+        assertTrue(new ResourceMatcherR5().isMatchDate(search, r5));
+        // Anything but a Period falls back to getDateRange, which refuses it.
+        var timing = new org.hl7.fhir.r5.model.Timing();
+        assertThrows(RuntimeException.class, () -> new ResourceMatcherR5().getPeriodBounds(timing));
+        var address = new org.hl7.fhir.dstu3.model.Address();
+        assertThrows(UnsupportedOperationException.class, () -> new ResourceMatcherDSTU3().getPeriodBounds(address));
+        assertThrows(UnsupportedOperationException.class, () -> resourceMatcher.getPeriodBounds(new Address()));
     }
 
     @Test

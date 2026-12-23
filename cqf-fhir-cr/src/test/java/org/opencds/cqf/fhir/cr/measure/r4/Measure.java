@@ -28,6 +28,7 @@ import org.opencds.cqf.fhir.cr.measure.MeasureEvaluationOptions;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureEnvironment;
 import org.opencds.cqf.fhir.cr.measure.common.MeasurePeriodValidator;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureReference;
+import org.opencds.cqf.fhir.cr.measure.common.MembershipRules;
 import org.opencds.cqf.fhir.cr.measure.common.SupportingEvidenceMode;
 import org.opencds.cqf.fhir.cr.measure.r4.selected.def.SelectedMeasureDef;
 import org.opencds.cqf.fhir.cr.measure.r4.selected.report.SelectedMeasureReport;
@@ -99,7 +100,7 @@ public class Measure {
             this.evaluationOptions = MeasureEvaluationOptions.defaultOptions();
             if (applyScoringSetMembership != null && !applyScoringSetMembership) {
                 MeasureEvaluationOptions options = MeasureEvaluationOptions.defaultOptions();
-                options.setApplyScoringSetMembership(false);
+                options.setMembershipRules(MembershipRules.NONE);
                 this.evaluationOptions = options;
             } else {
                 this.evaluationOptions = MeasureEvaluationOptions.defaultOptions();

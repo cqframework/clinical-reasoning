@@ -1,5 +1,6 @@
 package org.opencds.cqf.fhir.benchmark;
 
+import ca.uhn.fhir.repository.IRepository;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
@@ -16,7 +17,9 @@ import org.opencds.cqf.fhir.benchmark.measure.synthetic.SyntheticOptions;
 import org.opencds.cqf.fhir.benchmark.measure.synthetic.SyntheticRepository;
 import org.opencds.cqf.fhir.cql.CqlEngineFactory;
 import org.opencds.cqf.fhir.cql.Engines;
+import org.opencds.cqf.fhir.cql.EvaluationSettings;
 import org.opencds.cqf.fhir.cql.KnowledgeEnvironment;
+import org.opencds.cqf.fhir.cql.SubjectDataSource;
 import org.opencds.cqf.fhir.cql.engine.retrieve.RetrieveCachingDataProvider;
 import org.opencds.cqf.fhir.cr.measure.MeasureEvaluationOptions;
 import org.opencds.cqf.fhir.cr.measure.common.CompositeEvaluationResultsPerMeasure;
@@ -99,20 +102,19 @@ public class MeasurePerMember {
     public List<MeasureReport> sharedKnowledge() {
         var parameters = new Parameters();
         var processor = new R4MeasureProcessor(knowledgeRepository, options);
-        var factory = new CqlEngineFactory(
-                KnowledgeEnvironment.forRepository(knowledgeRepository, options.getEvaluationSettings()),
-                List.of(RetrieveCachingDataProvider::new));
+        var settings = options.getEvaluationSettings();
+        var knowledge = KnowledgeEnvironment.forRepository(knowledgeRepository, settings);
         var prepared = processor.prepareEvaluateMultiMeasuresWithCqlEngine(
                 measures,
                 SyntheticOptions.PERIOD_START,
                 SyntheticOptions.PERIOD_END,
                 parameters,
-                factory.engineFor(knowledgeRepository));
+                engineOver(knowledgeRepository, knowledge, settings));
 
         var reports = new ArrayList<MeasureReport>();
         for (int i = 0; i < MEMBERS; i++) {
             var subjects = List.of("Patient/" + SyntheticCohort.memberId(i));
-            var engine = factory.engineFor(charts.get(i));
+            var engine = engineOver(charts.get(i), knowledge, settings);
             var results = processor.preparedEvaluateMultiMeasuresWithCqlEngine(
                     subjects,
                     measures,
@@ -126,6 +128,12 @@ public class MeasurePerMember {
             }
         }
         return reports;
+    }
+
+    private static CqlEngine engineOver(IRepository data, KnowledgeEnvironment knowledge, EvaluationSettings settings) {
+        var source = SubjectDataSource.forRepository(
+                data, knowledge.getTerminologyProvider(), settings.getRetrieveSettings());
+        return new CqlEngineFactory(knowledge, source, List.of(RetrieveCachingDataProvider::new)).engineFor(null);
     }
 
     private static MeasureReport report(

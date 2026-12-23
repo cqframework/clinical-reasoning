@@ -54,39 +54,24 @@ public class MeasureEvaluator {
             String subjectType,
             String subjectId,
             CqlEvaluationResult evaluationResult,
-            boolean applyScoring) {
+            MembershipRules rules) {
         Objects.requireNonNull(measureDef, "measureDef is a required argument");
         Objects.requireNonNull(subjectId, "subjectIds is a required argument");
 
         return switch (measureEvalType) {
             case PATIENT, SUBJECT ->
                 this.evaluateSubject(
-                        measureDef,
-                        subjectType,
-                        subjectId,
-                        MeasureReportType.INDIVIDUAL,
-                        evaluationResult,
-                        applyScoring);
+                        measureDef, subjectType, subjectId, MeasureReportType.INDIVIDUAL, evaluationResult, rules);
             case SUBJECTLIST ->
                 this.evaluateSubject(
-                        measureDef,
-                        subjectType,
-                        subjectId,
-                        MeasureReportType.SUBJECTLIST,
-                        evaluationResult,
-                        applyScoring);
+                        measureDef, subjectType, subjectId, MeasureReportType.SUBJECTLIST, evaluationResult, rules);
             case PATIENTLIST ->
                 // DSTU3 Only
                 this.evaluateSubject(
-                        measureDef,
-                        subjectType,
-                        subjectId,
-                        MeasureReportType.PATIENTLIST,
-                        evaluationResult,
-                        applyScoring);
+                        measureDef, subjectType, subjectId, MeasureReportType.PATIENTLIST, evaluationResult, rules);
             case POPULATION ->
                 this.evaluateSubject(
-                        measureDef, subjectType, subjectId, MeasureReportType.SUMMARY, evaluationResult, applyScoring);
+                        measureDef, subjectType, subjectId, MeasureReportType.SUMMARY, evaluationResult, rules);
         };
     }
 
@@ -96,10 +81,10 @@ public class MeasureEvaluator {
             String subjectId,
             MeasureReportType reportType,
             CqlEvaluationResult evaluationResult,
-            boolean applyScoring) {
+            MembershipRules rules) {
         evaluateSdes(subjectId, measureDef.sdes(), evaluationResult);
         for (GroupDef groupDef : measureDef.groups()) {
-            evaluateGroup(measureDef, groupDef, subjectType, subjectId, reportType, evaluationResult, applyScoring);
+            evaluateGroup(measureDef, groupDef, subjectType, subjectId, reportType, evaluationResult, rules);
         }
         return measureDef;
     }
@@ -201,7 +186,7 @@ public class MeasureEvaluator {
             String subjectId,
             MeasureReportType reportType,
             CqlEvaluationResult evaluationResult,
-            boolean applyScoring) {
+            MembershipRules rules) {
         // check populations
         R4MeasureScoringTypePopulations.validateScoringTypePopulations(
                 groupDef.populations().stream().map(PopulationDef::type).toList(), groupDef.measureScoring());
@@ -219,7 +204,7 @@ public class MeasureEvaluator {
         PopulationDef observationDen = getPopulationDefByCriteriaRef(groupDef, MEASUREOBSERVATION, denominator);
         validateRatioContinuousVariable(groupDef);
         applyMembership(
-                SubjectMembership.classify(groupDef, subjectType, evaluationResult, applyScoring),
+                SubjectMembership.classify(groupDef, subjectType, evaluationResult, rules),
                 subjectId,
                 evaluationResult,
                 initialPopulation,
@@ -298,7 +283,7 @@ public class MeasureEvaluator {
             String subjectType,
             String subjectId,
             CqlEvaluationResult evaluationResult,
-            boolean applyScoring,
+            MembershipRules rules,
             MeasureReportType reportType) {
         PopulationDef initialPopulation = groupDef.getSingle(INITIALPOPULATION);
         PopulationDef measurePopulation = groupDef.getSingle(MEASUREPOPULATION);
@@ -309,7 +294,7 @@ public class MeasureEvaluator {
                 groupDef.populations().stream().map(PopulationDef::type).toList(), MeasureScoring.CONTINUOUSVARIABLE);
 
         applyMembership(
-                SubjectMembership.classify(groupDef, subjectType, evaluationResult, applyScoring),
+                SubjectMembership.classify(groupDef, subjectType, evaluationResult, rules),
                 subjectId,
                 evaluationResult,
                 initialPopulation,
@@ -321,7 +306,7 @@ public class MeasureEvaluator {
                     + measurePopulationObservation.expression();
             // assumes only one population
             addObservations(subjectId, measurePopulationObservation, evaluationResult, expressionName);
-            if (applyScoring && measurePopulation != null) {
+            if (rules.alignsObservations() && measurePopulation != null) {
                 // only measureObservations that intersect with measureObservation should be retained
                 retainObservationResourcesInPopulation(subjectId, measurePopulation, measurePopulationObservation);
                 retainObservationSubjectResourcesInPopulation(
@@ -426,7 +411,7 @@ public class MeasureEvaluator {
         R4MeasureScoringTypePopulations.validateScoringTypePopulations(
                 groupDef.populations().stream().map(PopulationDef::type).toList(), MeasureScoring.COHORT);
         applyMembership(
-                SubjectMembership.classify(groupDef, subjectType, evaluationResult, false),
+                SubjectMembership.classify(groupDef, subjectType, evaluationResult, MembershipRules.NONE),
                 subjectId,
                 evaluationResult,
                 initialPopulation);
@@ -444,7 +429,7 @@ public class MeasureEvaluator {
             String subjectId,
             MeasureReportType reportType,
             CqlEvaluationResult evaluationResult,
-            boolean applyScoring) {
+            MembershipRules rules) {
 
         populationBasisValidator.validateGroupPopulations(measureDef, groupDef, evaluationResult);
         populationBasisValidator.validateStratifiers(measureDef, groupDef, evaluationResult);
@@ -454,11 +439,10 @@ public class MeasureEvaluator {
         var scoring = groupDef.measureScoring();
         switch (scoring) {
             case PROPORTION, RATIO:
-                evaluateProportion(groupDef, subjectType, subjectId, reportType, evaluationResult, applyScoring);
+                evaluateProportion(groupDef, subjectType, subjectId, reportType, evaluationResult, rules);
                 break;
             case CONTINUOUSVARIABLE:
-                evaluateContinuousVariable(
-                        groupDef, subjectType, subjectId, evaluationResult, applyScoring, reportType);
+                evaluateContinuousVariable(groupDef, subjectType, subjectId, evaluationResult, rules, reportType);
                 break;
             case COHORT:
                 evaluateCohort(groupDef, subjectType, subjectId, evaluationResult, reportType);

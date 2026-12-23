@@ -31,6 +31,7 @@ import org.opencds.cqf.fhir.cr.cli.command.EngineFactory.EngineBundle;
 import org.opencds.cqf.fhir.cr.measure.MeasureEvaluationOptions;
 import org.opencds.cqf.fhir.cr.measure.common.CompositeEvaluationResultsPerMeasure;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureEvalType;
+import org.opencds.cqf.fhir.cr.measure.common.MembershipRules;
 import org.opencds.cqf.fhir.cr.measure.r4.R4MeasureProcessor;
 import picocli.CommandLine.ArgGroup;
 import picocli.CommandLine.Command;
@@ -192,7 +193,7 @@ public class MeasureCommand implements Callable<Integer> {
             EvaluationSettings evaluationSettings, IRepository repository, boolean applyScoring) {
 
         MeasureEvaluationOptions evaluationOptions = new MeasureEvaluationOptions();
-        evaluationOptions.setApplyScoringSetMembership(applyScoring);
+        evaluationOptions.setMembershipRules(applyScoring ? MembershipRules.STANDARD : MembershipRules.NONE);
         evaluationOptions.setEvaluationSettings(evaluationSettings);
 
         return new R4MeasureProcessor(repository, evaluationOptions);

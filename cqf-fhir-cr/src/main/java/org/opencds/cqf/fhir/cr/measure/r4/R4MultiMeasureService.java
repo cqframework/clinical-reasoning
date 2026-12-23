@@ -24,8 +24,8 @@ import org.hl7.fhir.r4.model.MeasureReport;
 import org.hl7.fhir.r4.model.Parameters;
 import org.hl7.fhir.r4.model.Resource;
 import org.opencds.cqf.cql.engine.execution.CqlEngine;
-import org.opencds.cqf.fhir.cql.Engines;
-import org.opencds.cqf.fhir.cql.engine.retrieve.RetrieveCachingDataProvider;
+import org.opencds.cqf.fhir.cql.EngineFactoryProvider;
+import org.opencds.cqf.fhir.cql.RepositoryEngineFactoryProvider;
 import org.opencds.cqf.fhir.cr.measure.MeasureEvaluationOptions;
 import org.opencds.cqf.fhir.cr.measure.common.CompositeEvaluationResultsPerMeasure;
 import org.opencds.cqf.fhir.cr.measure.common.CqlEvaluationResult;
@@ -48,6 +48,7 @@ public class R4MultiMeasureService implements R4MeasureEvaluatorSingle, R4Measur
     private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(R4MultiMeasureService.class);
 
     private final IRepository repository;
+    private final EngineFactoryProvider engines;
     private final MeasureEvaluationOptions measureEvaluationOptions;
     private final MeasurePeriodValidator measurePeriodValidator;
     private final String serverBase;
@@ -63,6 +64,22 @@ public class R4MultiMeasureService implements R4MeasureEvaluatorSingle, R4Measur
             MeasureEvaluationOptions measureEvaluationOptions,
             String serverBase,
             MeasurePeriodValidator measurePeriodValidator) {
+        this(
+                repository,
+                measureEvaluationOptions,
+                serverBase,
+                measurePeriodValidator,
+                new RepositoryEngineFactoryProvider());
+    }
+
+    /** @param engines creates the CQL engine for each request */
+    public R4MultiMeasureService(
+            IRepository repository,
+            MeasureEvaluationOptions measureEvaluationOptions,
+            String serverBase,
+            MeasurePeriodValidator measurePeriodValidator,
+            EngineFactoryProvider engines) {
+        this.engines = engines;
         this.repository = repository;
         this.measureEvaluationOptions = measureEvaluationOptions;
         this.measurePeriodValidator = measurePeriodValidator;
@@ -260,12 +277,8 @@ public class R4MultiMeasureService implements R4MeasureEvaluatorSingle, R4Measur
 
         var evalType = r4MeasureServiceUtilsToUse.getMeasureEvalType(reportType, subjectToUse);
 
-        // Data does not change during the operation, so the measures can share what they retrieve
-        var context = Engines.forRepository(
-                resolvedRepo,
-                this.measureEvaluationOptions.getEvaluationSettings(),
-                null,
-                List.of(RetrieveCachingDataProvider::new));
+        var context = engines.engineFactory(resolvedRepo, this.measureEvaluationOptions.getEvaluationSettings(), null)
+                .engineFor(null);
 
         var preparedContext = r4ProcessorToUse.prepareEvaluateMultiMeasuresWithCqlEngine(
                 measures, periodStart, periodEnd, parameters, context);

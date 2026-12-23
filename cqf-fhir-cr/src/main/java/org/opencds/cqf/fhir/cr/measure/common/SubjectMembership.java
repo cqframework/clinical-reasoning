@@ -12,53 +12,89 @@ import static org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType.NUMER
 import jakarta.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.IdentityHashMap;
+import java.util.EnumMap;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
 /**
- * Which items of each of a group's populations one subject contributes, after the scoring set rules
- * (denominator within initial population, numerator within denominator, and so on).
+ * Which of a group's populations each of one subject's items is in: what CQL said, and what counts
+ * after the {@link MembershipRules}.
  * <p>
  * Classifying reads only this subject's CQL results and changes nothing else, so its cost does not
  * depend on the size of the cohort, and it can run during CQL evaluation to decide which items the
  * observation functions are needed for.
  */
-final class SubjectMembership {
-
-    // A population is absent when the subject is not in it. That differs from being in it with no
-    // items left, which can happen with a resource basis.
-    private final Map<PopulationDef, Set<CqlExpressionValue>> itemsByPopulation = new IdentityHashMap<>();
-
-    private final String subjectType;
-    private final CqlEvaluationResult results;
-
-    private SubjectMembership(String subjectType, CqlEvaluationResult results) {
-        this.subjectType = subjectType;
-        this.results = results;
-    }
+public final class SubjectMembership {
 
     /**
-     * @param applyRules whether to apply the set rules. When false, each population keeps exactly
-     *     what CQL returned for it.
+     * @param raw the populations whose criteria returned the item
+     * @param applied the populations it counts in
      */
-    static SubjectMembership classify(
-            GroupDef group, String subjectType, CqlEvaluationResult results, boolean applyRules) {
-        var membership = new SubjectMembership(subjectType, results);
-        switch (group.measureScoring()) {
-            case PROPORTION, RATIO -> membership.classifyProportion(group, applyRules);
-            case CONTINUOUSVARIABLE -> membership.classifyContinuousVariable(group, applyRules);
-            case COHORT -> membership.addRaw(group.getSingle(INITIALPOPULATION));
+    public record Item(CqlExpressionValue value, Set<MeasurePopulationType> raw, Set<MeasurePopulationType> applied) {}
+
+    private final List<Item> items;
+    private final Map<MeasurePopulationType, Set<CqlExpressionValue>> applied =
+            new EnumMap<>(MeasurePopulationType.class);
+
+    private SubjectMembership(List<Item> items) {
+        this.items = List.copyOf(items);
+        for (Item item : items) {
+            for (MeasurePopulationType type : item.applied()) {
+                applied.computeIfAbsent(type, k -> new HashSetForCqlExpressionValues())
+                        .add(item.value());
+            }
         }
-        return membership;
     }
 
-    /** The subject's items in the population, or null when the subject is not in it. */
+    public static SubjectMembership classify(
+            GroupDef group, String subjectType, CqlEvaluationResult results, MembershipRules rules) {
+
+        var rawByType = new EnumMap<MeasurePopulationType, Set<CqlExpressionValue>>(MeasurePopulationType.class);
+        var distinct = new HashSetForCqlExpressionValues();
+        for (MeasurePopulationType type : classifiedPopulations(group.measureScoring())) {
+            var returned = returnedFor(group.getSingle(type), subjectType, results);
+            if (!returned.isEmpty()) {
+                rawByType.put(type, returned);
+                distinct.addAll(returned);
+            }
+        }
+
+        // For a boolean basis the subject is the item. DSTU3 lets such criteria return lists, and then
+        // the subject's flags hold for everything in them.
+        var subjectApplied = group.isBooleanBasis() ? rules.apply(rawByType.keySet()) : null;
+
+        var items = new ArrayList<Item>(distinct.size());
+        for (CqlExpressionValue value : distinct) {
+            var raw = EnumSet.noneOf(MeasurePopulationType.class);
+            rawByType.forEach((type, returned) -> {
+                if (returned.contains(value)) {
+                    raw.add(type);
+                }
+            });
+            Set<MeasurePopulationType> applied;
+            if (subjectApplied == null) {
+                applied = rules.apply(raw);
+            } else {
+                applied = EnumSet.copyOf(raw);
+                applied.retainAll(subjectApplied);
+            }
+            items.add(new Item(value, raw, applied));
+        }
+        return new SubjectMembership(items);
+    }
+
+    /** Each distinct item that any population's criteria returned, whether or not it counts. */
+    public List<Item> items() {
+        return items;
+    }
+
+    /** The subject's items that count in the population, or null when there are none. */
     @Nullable
     Set<CqlExpressionValue> itemsIn(@Nullable PopulationDef population) {
-        return population == null ? null : itemsByPopulation.get(population);
+        return population == null ? null : applied.get(population.type());
     }
 
     /**
@@ -75,22 +111,22 @@ final class SubjectMembership {
     @Nullable
     Iterable<?> itemsToObserve(GroupDef group, PopulationDef population, Iterable<?> criteriaItems) {
         boolean ratio = group.measureScoring() != MeasureScoring.CONTINUOUSVARIABLE;
-        var observed = ratio ? population : group.getSingle(MEASUREPOPULATION);
-        var kept = itemsIn(observed);
-        var excluded = observed == null ? null : itemsIn(group.getSingle(exclusionFor(observed.type())));
+        var observed = ratio ? population.type() : MEASUREPOPULATION;
+        var kept = applied.get(observed);
+        var excluded = applied.get(exclusionFor(observed));
 
-        var items = new ArrayList<>();
+        var toObserve = new ArrayList<>();
         for (Object item : criteriaItems) {
             if (kept == null || !kept.contains(item)) {
                 return null;
             }
             if (excluded == null || !excluded.contains(item)) {
-                items.add(item);
+                toObserve.add(item);
             } else if (ratio) {
                 return null;
             }
         }
-        return items.isEmpty() ? null : items;
+        return toObserve.isEmpty() ? null : toObserve;
     }
 
     private static MeasurePopulationType exclusionFor(MeasurePopulationType observed) {
@@ -101,88 +137,31 @@ final class SubjectMembership {
         };
     }
 
-    private void classifyProportion(GroupDef group, boolean applyRules) {
-        var initialPopulation = group.getSingle(INITIALPOPULATION);
-        var denominator = group.getSingle(DENOMINATOR);
-        var numerator = group.getSingle(NUMERATOR);
-        var denominatorExclusion = group.getSingle(DENOMINATOREXCLUSION);
-        var denominatorException = group.getSingle(DENOMINATOREXCEPTION);
-        var numeratorExclusion = group.getSingle(NUMERATOREXCLUSION);
-
-        addRaw(initialPopulation);
-        addRaw(denominator);
-        addRaw(numerator);
-        addRaw(denominatorExclusion);
-        addRaw(denominatorException);
-        addRaw(numeratorExclusion);
-
-        if (!applyRules) {
-            return;
-        }
-
-        retainWithin(denominator, initialPopulation);
-        retainWithin(numerator, denominator);
-
-        if (group.isBooleanBasis()) {
-            if (denominatorExclusion != null) {
-                removeSubjectIfIn(numerator, denominatorExclusion);
-                retainWithin(denominatorExclusion, denominator);
-            }
-            if (numeratorExclusion != null) {
-                retainWithin(numeratorExclusion, numerator);
-            }
-            if (denominatorException != null) {
-                removeSubjectIfIn(denominatorException, numerator);
-                removeItems(denominatorException, numerator);
-                retainWithin(denominatorException, denominator);
-            }
-        } else {
-            // One subject can have items in several populations, so only items are compared here
-            if (denominatorExclusion != null) {
-                removeItems(numerator, denominatorExclusion);
-                retainItems(denominatorExclusion, denominator);
-            }
-            if (numeratorExclusion != null) {
-                retainItems(numeratorExclusion, numerator);
-            }
-            if (denominatorException != null) {
-                removeItems(denominatorException, numerator);
-                retainItems(denominatorException, denominator);
-            }
-        }
+    private static Set<MeasurePopulationType> classifiedPopulations(MeasureScoring scoring) {
+        return switch (scoring) {
+            case PROPORTION, RATIO ->
+                EnumSet.of(
+                        INITIALPOPULATION,
+                        DENOMINATOR,
+                        NUMERATOR,
+                        DENOMINATOREXCLUSION,
+                        DENOMINATOREXCEPTION,
+                        NUMERATOREXCLUSION);
+            case CONTINUOUSVARIABLE -> EnumSet.of(INITIALPOPULATION, MEASUREPOPULATION, MEASUREPOPULATIONEXCLUSION);
+            case COHORT -> EnumSet.of(INITIALPOPULATION);
+        };
     }
 
-    private void classifyContinuousVariable(GroupDef group, boolean applyRules) {
-        var initialPopulation = group.getSingle(INITIALPOPULATION);
-        var measurePopulation = group.getSingle(MEASUREPOPULATION);
-        var measurePopulationExclusion = group.getSingle(MEASUREPOPULATIONEXCLUSION);
-
-        addRaw(initialPopulation);
-        addRaw(measurePopulation);
-        addRaw(measurePopulationExclusion);
-
-        if (applyRules) {
-            retainWithin(measurePopulation, initialPopulation);
-            retainWithin(measurePopulationExclusion, measurePopulation);
-        }
-    }
-
-    /** Puts what CQL returned for the population's criteria into it, if it returned anything. */
-    private void addRaw(@Nullable PopulationDef population) {
-        if (population == null) {
-            return;
-        }
-        var value = results.get(population.expression());
-        if (value == null) {
-            return;
-        }
+    private static Set<CqlExpressionValue> returnedFor(
+            @Nullable PopulationDef population, String subjectType, CqlEvaluationResult results) {
         var items = new HashSetForCqlExpressionValues();
-        for (Object item : criteriaItems(subjectType, value, results)) {
-            items.add(CqlExpressionValue.ofRaw(value.expressionName(), item, null));
+        var value = population == null ? null : results.get(population.expression());
+        if (value != null) {
+            for (Object item : criteriaItems(subjectType, value, results)) {
+                items.add(CqlExpressionValue.ofRaw(value.expressionName(), item, null));
+            }
         }
-        if (!items.isEmpty()) {
-            itemsByPopulation.put(population, items);
-        }
+        return items;
     }
 
     /**
@@ -198,34 +177,5 @@ final class SubjectMembership {
                     : List.of();
         }
         return value.asIterable();
-    }
-
-    private void retainWithin(PopulationDef population, PopulationDef container) {
-        retainItems(population, container);
-        if (itemsIn(container) == null) {
-            itemsByPopulation.remove(population);
-        }
-    }
-
-    private void retainItems(PopulationDef population, PopulationDef container) {
-        var items = itemsIn(population);
-        if (items != null) {
-            var containerItems = itemsIn(container);
-            items.retainAll(containerItems == null ? Set.of() : containerItems);
-        }
-    }
-
-    private void removeItems(PopulationDef population, PopulationDef other) {
-        var items = itemsIn(population);
-        var otherItems = itemsIn(other);
-        if (items != null && otherItems != null) {
-            items.removeAll(otherItems);
-        }
-    }
-
-    private void removeSubjectIfIn(PopulationDef population, PopulationDef other) {
-        if (itemsIn(other) != null) {
-            itemsByPopulation.remove(population);
-        }
     }
 }

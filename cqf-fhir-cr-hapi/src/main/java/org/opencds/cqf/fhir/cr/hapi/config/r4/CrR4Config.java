@@ -6,6 +6,8 @@ import ca.uhn.fhir.rest.api.server.IRepositoryFactory;
 import ca.uhn.fhir.rest.server.RestfulServer;
 import java.util.Arrays;
 import java.util.Map;
+import org.opencds.cqf.fhir.cql.EngineFactoryProvider;
+import org.opencds.cqf.fhir.cql.RepositoryEngineFactoryProvider;
 import org.opencds.cqf.fhir.cr.crmi.R4ApproveService;
 import org.opencds.cqf.fhir.cr.crmi.R4DraftService;
 import org.opencds.cqf.fhir.cr.crmi.R4InferManifestParametersService;
@@ -52,6 +54,7 @@ import org.opencds.cqf.fhir.cr.measure.r4.R4DataRequirementsService;
 import org.opencds.cqf.fhir.cr.measure.r4.R4MultiMeasureService;
 import org.opencds.cqf.fhir.cr.measure.r4.R4SubmitDataService;
 import org.opencds.cqf.fhir.cr.measure.r4.utils.R4MeasureServiceUtils;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -77,25 +80,29 @@ public class CrR4Config {
     R4MeasureEvaluatorSingleFactory r4MeasureServiceFactory(
             IRepositoryFactory repositoryFactory,
             MeasureEvaluationOptions evaluationOptions,
-            MeasurePeriodValidator measurePeriodValidator) {
+            MeasurePeriodValidator measurePeriodValidator,
+            ObjectProvider<EngineFactoryProvider> engines) {
         // We are effectively returning an R4MeasureEvaluatorSingle her
         return (requestDetails, environment) -> new R4MultiMeasureService(
                 environment.resolve(repositoryFactory.create(requestDetails)),
                 evaluationOptions,
                 requestDetails.getFhirServerBase(),
-                measurePeriodValidator);
+                measurePeriodValidator,
+                engines.getIfAvailable(RepositoryEngineFactoryProvider::new));
     }
 
     @Bean
     R4MeasureEvaluatorMultipleFactory r4MeasureEvaluatorMultipleFactory(
             IRepositoryFactory repositoryFactory,
             MeasureEvaluationOptions evaluationOptions,
-            MeasurePeriodValidator measurePeriodValidator) {
+            MeasurePeriodValidator measurePeriodValidator,
+            ObjectProvider<EngineFactoryProvider> engines) {
         return (requestDetails, environment) -> new R4MultiMeasureService(
                 environment.resolve(repositoryFactory.create(requestDetails)),
                 evaluationOptions,
                 requestDetails.getFhirServerBase(),
-                measurePeriodValidator);
+                measurePeriodValidator,
+                engines.getIfAvailable(RepositoryEngineFactoryProvider::new));
     }
 
     @Bean
@@ -118,8 +125,12 @@ public class CrR4Config {
     ICollectDataServiceFactory collectDataServiceFactory(
             IRepositoryFactory repositoryFactory,
             MeasureEvaluationOptions measureEvaluationOptions,
-            R4MeasureServiceUtilsFactory r4MeasureServiceUtilsFactory) {
-        return rd -> new R4CollectDataService(repositoryFactory.create(rd), measureEvaluationOptions);
+            R4MeasureServiceUtilsFactory r4MeasureServiceUtilsFactory,
+            ObjectProvider<EngineFactoryProvider> engines) {
+        return rd -> new R4CollectDataService(
+                repositoryFactory.create(rd),
+                measureEvaluationOptions,
+                engines.getIfAvailable(RepositoryEngineFactoryProvider::new));
     }
 
     @Bean
@@ -139,13 +150,15 @@ public class CrR4Config {
             IRepositoryFactory repositoryFactory,
             CareGapsProperties careGapsProperties,
             MeasureEvaluationOptions measureEvaluationOptions,
-            MeasurePeriodValidator measurePeriodValidator) {
+            MeasurePeriodValidator measurePeriodValidator,
+            ObjectProvider<EngineFactoryProvider> engines) {
         return rd -> new R4CareGapsService(
                 careGapsProperties,
                 repositoryFactory.create(rd),
                 measureEvaluationOptions,
                 rd.getFhirServerBase(),
-                measurePeriodValidator);
+                measurePeriodValidator,
+                engines.getIfAvailable(RepositoryEngineFactoryProvider::new));
     }
 
     @Bean

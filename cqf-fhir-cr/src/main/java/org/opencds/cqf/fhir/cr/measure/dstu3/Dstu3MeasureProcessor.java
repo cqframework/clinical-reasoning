@@ -21,9 +21,9 @@ import org.hl7.fhir.dstu3.model.Parameters;
 import org.hl7.fhir.instance.model.api.IBaseBundle;
 import org.hl7.fhir.instance.model.api.IPrimitiveType;
 import org.opencds.cqf.cql.engine.runtime.Interval;
-import org.opencds.cqf.fhir.cql.Engines;
+import org.opencds.cqf.fhir.cql.EngineFactoryProvider;
 import org.opencds.cqf.fhir.cql.LibraryEngine;
-import org.opencds.cqf.fhir.cql.engine.retrieve.RetrieveCachingDataProvider;
+import org.opencds.cqf.fhir.cql.RepositoryEngineFactoryProvider;
 import org.opencds.cqf.fhir.cr.measure.MeasureEvaluationOptions;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureEvalType;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureEvaluationResultHandler;
@@ -39,6 +39,7 @@ import org.opencds.cqf.fhir.utility.repository.InMemoryFhirRepository;
 @SuppressWarnings("squid:S1135")
 public class Dstu3MeasureProcessor {
     private final IRepository repository;
+    private final EngineFactoryProvider engines;
     private final MeasureEvaluationOptions measureEvaluationOptions;
     private final SubjectProvider subjectProvider;
     private final FhirContext fhirContext = FhirContext.forDstu3Cached();
@@ -52,6 +53,16 @@ public class Dstu3MeasureProcessor {
             IRepository repository,
             MeasureEvaluationOptions measureEvaluationOptions,
             SubjectProvider subjectProvider) {
+        this(repository, measureEvaluationOptions, subjectProvider, new RepositoryEngineFactoryProvider());
+    }
+
+    /** @param engines creates the CQL engine for each evaluation */
+    public Dstu3MeasureProcessor(
+            IRepository repository,
+            MeasureEvaluationOptions measureEvaluationOptions,
+            SubjectProvider subjectProvider,
+            EngineFactoryProvider engines) {
+        this.engines = engines;
         this.repository = Objects.requireNonNull(repository);
         this.measureEvaluationOptions =
                 measureEvaluationOptions != null ? measureEvaluationOptions : MeasureEvaluationOptions.defaultOptions();
@@ -168,11 +179,9 @@ public class Dstu3MeasureProcessor {
         }
         var subjects = subjectProvider.getSubjects(actualRepo, subjectIds).toList();
         var evalType = getMeasureEvalType(reportType, subjects);
-        var context = Engines.forRepository(
-                this.repository,
-                this.measureEvaluationOptions.getEvaluationSettings(),
-                additionalData,
-                List.of(RetrieveCachingDataProvider::new));
+        var context = engines.engineFactory(
+                        this.repository, this.measureEvaluationOptions.getEvaluationSettings(), additionalData)
+                .engineFor(null);
 
         var measureLibraryIdEngineDetails = buildLibraryIdEngineDetails(measure);
 
@@ -199,7 +208,7 @@ public class Dstu3MeasureProcessor {
                             measureLibraryIdEngineDetails,
                             zonedMeasurementPeriod,
                             parametersMap,
-                            measureEvaluationOptions.getApplyScoringSetMembership())
+                            measureEvaluationOptions.getMembershipRules())
                     .evaluate(subjectIds);
 
             // Process Criteria Expression Results

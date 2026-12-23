@@ -449,7 +449,7 @@ public class R4MeasureProcessor {
                         multiLibraryIdMeasureEngineDetails,
                         zonedMeasurementPeriod,
                         parametersMap,
-                        measureEvaluationOptions.getApplyScoringSetMembership());
+                        measureEvaluationOptions.getMembershipRules());
             }
             return session;
         }

@@ -2,7 +2,9 @@ package org.opencds.cqf.fhir.cr.measure;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Objects;
 import org.opencds.cqf.fhir.cql.EvaluationSettings;
+import org.opencds.cqf.fhir.cr.measure.common.MembershipRules;
 import org.opencds.cqf.fhir.cr.measure.common.SupportingEvidenceMode;
 import org.opencds.cqf.fhir.utility.ValidationProfile;
 
@@ -13,7 +15,7 @@ public class MeasureEvaluationOptions {
         return options;
     }
 
-    private boolean applyScoringSetMembership = true;
+    private MembershipRules membershipRules = MembershipRules.STANDARD;
     private boolean isValidationEnabled = false;
     private Map<String, ValidationProfile> validationProfiles = new HashMap<>();
     private SubjectProviderOptions subjectProviderOptions;
@@ -56,13 +58,29 @@ public class MeasureEvaluationOptions {
         return subjectProviderOptions;
     }
 
-    public MeasureEvaluationOptions setApplyScoringSetMembership(boolean applyScoringSetMembership) {
-        this.applyScoringSetMembership = applyScoringSetMembership;
+    /** @param membershipRules decides which populations each item counts in, given what CQL returned */
+    public MeasureEvaluationOptions setMembershipRules(MembershipRules membershipRules) {
+        this.membershipRules = Objects.requireNonNull(membershipRules);
         return this;
     }
 
+    public MembershipRules getMembershipRules() {
+        return this.membershipRules;
+    }
+
+    /**
+     * @deprecated use {@link #setMembershipRules} with {@link MembershipRules#STANDARD} for true or
+     *     {@link MembershipRules#NONE} for false
+     */
+    @Deprecated(since = "4.19.0")
+    public MeasureEvaluationOptions setApplyScoringSetMembership(boolean applyScoringSetMembership) {
+        return setMembershipRules(applyScoringSetMembership ? MembershipRules.STANDARD : MembershipRules.NONE);
+    }
+
+    /** @deprecated use {@link #getMembershipRules} */
+    @Deprecated(since = "4.19.0")
     public boolean getApplyScoringSetMembership() {
-        return this.applyScoringSetMembership;
+        return this.membershipRules != MembershipRules.NONE;
     }
 
     public MeasureEvaluationOptions setSupportingEvidenceMode(SupportingEvidenceMode supportingEvidenceMode) {

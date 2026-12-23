@@ -24,14 +24,24 @@ import org.hl7.fhir.dstu3.model.MeasureReport;
 import org.hl7.fhir.dstu3.model.Parameters;
 import org.hl7.fhir.dstu3.model.SearchParameter;
 import org.hl7.fhir.dstu3.model.StringType;
+import org.opencds.cqf.fhir.cql.EngineFactoryProvider;
+import org.opencds.cqf.fhir.cql.RepositoryEngineFactoryProvider;
 import org.opencds.cqf.fhir.cr.measure.MeasureEvaluationOptions;
 
 public class Dstu3MeasureService implements Dstu3MeasureEvaluatorSingle {
     private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(Dstu3MeasureService.class);
     private final IRepository repository;
     private final MeasureEvaluationOptions measureEvaluationOptions;
+    private final EngineFactoryProvider engines;
 
     public Dstu3MeasureService(IRepository repository, MeasureEvaluationOptions measureEvaluationOptions) {
+        this(repository, measureEvaluationOptions, new RepositoryEngineFactoryProvider());
+    }
+
+    /** @param engines creates the CQL engine for each request */
+    public Dstu3MeasureService(
+            IRepository repository, MeasureEvaluationOptions measureEvaluationOptions, EngineFactoryProvider engines) {
+        this.engines = engines;
         this.repository = repository;
         this.measureEvaluationOptions = measureEvaluationOptions;
     }
@@ -106,7 +116,8 @@ public class Dstu3MeasureService implements Dstu3MeasureEvaluatorSingle {
 
         ensureSupplementalDataElementSearchParameter();
 
-        var dstu3MeasureProcessor = new Dstu3MeasureProcessor(repository, measureEvaluationOptions);
+        var dstu3MeasureProcessor = new Dstu3MeasureProcessor(
+                repository, measureEvaluationOptions, new Dstu3RepositorySubjectProvider(), engines);
 
         MeasureReport report = dstu3MeasureProcessor.evaluateMeasure(
                 id, periodStart, periodEnd, reportType, Collections.singletonList(subject), null, parameters);

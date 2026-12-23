@@ -94,7 +94,7 @@ public class MeasureScoreCalculator {
 
     public static Double scoreGroupAccordingToIncreaseImprovementNotation(
             Double originalScore, boolean isIncreaseImprovementNotation) {
-        // When applySetMembership=false, this value can receive strange values
+        // With MembershipRules.NONE, this value can receive strange values
         // This should prevent scoring in certain scenarios like <0
         if (originalScore != null && originalScore >= 0) {
             if (isIncreaseImprovementNotation) {

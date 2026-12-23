@@ -42,7 +42,7 @@ public class FunctionEvaluationHandler {
     private final CqlEngine engine;
     private final VersionedIdentifier libraryIdentifier;
     private final List<MeasureDef> measureDefs;
-    private final boolean applySetMembership;
+    private final MembershipRules rules;
 
     // The same for every subject, so resolved once
     private final Map<String, ExpressionDef> expressionDefs = new HashMap<>();
@@ -54,18 +54,18 @@ public class FunctionEvaluationHandler {
     /**
      * Bound to one library and the measures that use it, for use with any number of subjects in turn.
      *
-     * @param applySetMembership whether the scoring set rules will be applied to the results. When
-     *     they will, observation functions are not called for items that the rules discard.
+     * @param rules what will be applied to the results. Observation functions are not called for
+     *     items that the rules discard.
      */
     FunctionEvaluationHandler(
             CqlEngine engine,
             VersionedIdentifier libraryIdentifier,
             List<MeasureDef> measureDefs,
-            boolean applySetMembership) {
+            MembershipRules rules) {
         this.engine = engine;
         this.libraryIdentifier = libraryIdentifier;
         this.measureDefs = measureDefs;
-        this.applySetMembership = applySetMembership;
+        this.rules = rules;
     }
 
     // Unfortunately, we need this try/catch ceremony until we figure out a better way to check that
@@ -261,8 +261,9 @@ public class FunctionEvaluationHandler {
         final var expressionResult = optExpressionResult.get();
         final var criteriaItems =
                 getResultIterable(criteriaExpressionInput, evaluationResult, expressionResult, subjectTypePart);
-        final var resultsIter = applySetMembership && isNamedOnce(measureDef, populationDef)
-                ? SubjectMembership.classify(groupDef, subjectTypePart, new CqlEvaluationResult(evaluationResult), true)
+        final var resultsIter = rules.alignsObservations() && isNamedOnce(measureDef, populationDef)
+                ? SubjectMembership.classify(
+                                groupDef, subjectTypePart, new CqlEvaluationResult(evaluationResult), rules)
                         .itemsToObserve(groupDef, criteriaPopulation, criteriaItems)
                 : criteriaItems;
         if (resultsIter == null) {

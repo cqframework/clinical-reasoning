@@ -39,7 +39,7 @@ public final class MeasureSession {
     private final ZonedDateTime evaluationDateTime;
 
     private final Map<String, Object> parameters;
-    private final boolean applySetMembership;
+    private final MembershipRules rules;
     private final MeasureLibraryPreValidator preValidator;
     private final CqlFhirParametersConverter parametersConverter;
 
@@ -47,20 +47,20 @@ public final class MeasureSession {
     private final Map<VersionedIdentifier, FunctionEvaluationHandler> functionHandlers = new HashMap<>();
 
     /**
-     * @param applySetMembership whether the scoring set rules will be applied to the results. When
-     *     they will, observation functions are not called for items that the rules discard.
+     * @param rules what will be applied to the results. Observation functions are not called for
+     *     items that the rules discard.
      */
     public MeasureSession(
             CqlEngine engine,
             MultiLibraryIdMeasureEngineDetails details,
             @Nullable ZonedDateTime evaluationDateTime,
             Map<String, Object> parameters,
-            boolean applySetMembership) {
+            MembershipRules rules) {
         this.engine = engine;
         this.details = details;
         this.evaluationDateTime = evaluationDateTime;
         this.parameters = parameters;
-        this.applySetMembership = applySetMembership;
+        this.rules = rules;
         this.preValidator = new MeasureLibraryPreValidator(engine);
         this.parametersConverter = Engines.getCqlFhirParametersConverter(
                 details.getLibraryEngine().getRepository().fhirContext());
@@ -175,9 +175,7 @@ public final class MeasureSession {
         // records the error against measures of other libraries.
         final Map<MeasureDef, List<CqlEvaluationResult>> functionResults = exception == null
                 ? functionHandlers
-                        .computeIfAbsent(
-                                libraryId,
-                                id -> new FunctionEvaluationHandler(engine, id, measureDefs, applySetMembership))
+                        .computeIfAbsent(libraryId, id -> new FunctionEvaluationHandler(engine, id, measureDefs, rules))
                         .cqlFunctionEvaluation(result, subjectType)
                 : Map.of();
 

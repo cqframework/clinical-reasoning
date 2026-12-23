@@ -17,8 +17,8 @@ import org.hl7.fhir.r4.model.MeasureReport;
 import org.hl7.fhir.r4.model.Parameters;
 import org.hl7.fhir.r4.model.Resource;
 import org.opencds.cqf.cql.engine.execution.CqlEngine;
-import org.opencds.cqf.fhir.cql.Engines;
-import org.opencds.cqf.fhir.cql.engine.retrieve.RetrieveCachingDataProvider;
+import org.opencds.cqf.fhir.cql.EngineFactoryProvider;
+import org.opencds.cqf.fhir.cql.RepositoryEngineFactoryProvider;
 import org.opencds.cqf.fhir.cr.measure.MeasureEvaluationOptions;
 import org.opencds.cqf.fhir.cr.measure.common.CompositeEvaluationResultsPerMeasure;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureEvalType;
@@ -28,10 +28,18 @@ import org.opencds.cqf.fhir.utility.Ids;
 @SuppressWarnings("squid:S107")
 public class R4CollectDataService {
     private final IRepository repository;
+    private final EngineFactoryProvider engines;
     private final MeasureEvaluationOptions measureEvaluationOptions;
     private final R4RepositorySubjectProvider subjectProvider;
 
     public R4CollectDataService(IRepository repository, MeasureEvaluationOptions measureEvaluationOptions) {
+        this(repository, measureEvaluationOptions, new RepositoryEngineFactoryProvider());
+    }
+
+    /** @param engines creates the CQL engine for each request */
+    public R4CollectDataService(
+            IRepository repository, MeasureEvaluationOptions measureEvaluationOptions, EngineFactoryProvider engines) {
+        this.engines = engines;
         this.repository = repository;
         this.measureEvaluationOptions = measureEvaluationOptions;
         this.subjectProvider = new R4RepositorySubjectProvider(measureEvaluationOptions.getSubjectProviderOptions());
@@ -69,11 +77,9 @@ public class R4CollectDataService {
 
         List<String> subjectList = getSubjects(subject, practitioner, subjectProvider);
 
-        var context = Engines.forRepository(
-                this.repository,
-                this.measureEvaluationOptions.getEvaluationSettings(),
-                null,
-                List.of(RetrieveCachingDataProvider::new));
+        var context = engines.engineFactory(
+                        this.repository, this.measureEvaluationOptions.getEvaluationSettings(), null)
+                .engineFor(null);
 
         var foldedMeasure = repository.read(Measure.class, measureId);
 

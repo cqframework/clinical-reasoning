@@ -10,7 +10,9 @@ import java.nio.file.Path;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
+import org.opencds.cqf.fhir.cql.EngineFactoryProvider;
 import org.opencds.cqf.fhir.cql.EvaluationSettings;
+import org.opencds.cqf.fhir.cql.RepositoryEngineFactoryProvider;
 import org.opencds.cqf.fhir.cr.CrSettings;
 import org.opencds.cqf.fhir.cr.dev.server.ContentRootChanges;
 import org.opencds.cqf.fhir.cr.dev.server.ContentRootWatcher;
@@ -27,6 +29,7 @@ import org.opencds.cqf.fhir.cr.measure.r4.R4MultiMeasureService;
 import org.opencds.cqf.fhir.utility.client.TerminologyServerClientSettings;
 import org.opencds.cqf.fhir.utility.repository.InMemoryFhirRepository;
 import org.opencds.cqf.fhir.utility.repository.ig.IgRepository;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.web.servlet.ServletRegistrationBean;
 import org.springframework.context.ApplicationContext;
@@ -153,24 +156,28 @@ public class ServerR4Config {
     public R4MeasureEvaluatorSingleFactory r4MeasureEvaluatorSingleFactory(
             IRepositoryFactory repositoryFactory,
             MeasureEvaluationOptions evaluationOptions,
-            MeasurePeriodValidator measurePeriodValidator) {
+            MeasurePeriodValidator measurePeriodValidator,
+            ObjectProvider<EngineFactoryProvider> engines) {
         return (requestDetails, environment) -> new R4MultiMeasureService(
                 environment.resolve(repositoryFactory.create(requestDetails)),
                 evaluationOptions,
                 requestDetails.getFhirServerBase(),
-                measurePeriodValidator);
+                measurePeriodValidator,
+                engines.getIfAvailable(RepositoryEngineFactoryProvider::new));
     }
 
     @Bean
     public R4MeasureEvaluatorMultipleFactory r4MeasureEvaluatorMultipleFactory(
             IRepositoryFactory repositoryFactory,
             MeasureEvaluationOptions evaluationOptions,
-            MeasurePeriodValidator measurePeriodValidator) {
+            MeasurePeriodValidator measurePeriodValidator,
+            ObjectProvider<EngineFactoryProvider> engines) {
         return (requestDetails, environment) -> new R4MultiMeasureService(
                 environment.resolve(repositoryFactory.create(requestDetails)),
                 evaluationOptions,
                 requestDetails.getFhirServerBase(),
-                measurePeriodValidator);
+                measurePeriodValidator,
+                engines.getIfAvailable(RepositoryEngineFactoryProvider::new));
     }
 
     @Bean

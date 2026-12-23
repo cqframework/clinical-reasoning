@@ -27,6 +27,13 @@ class ContentRootWatcherTest {
     @TempDir
     Path root;
 
+    /**
+     * For the tests that hand events to {@code handle} themselves: a folder the watcher's own thread does not watch,
+     * so it cannot report the same change too (on Linux it sees a new folder at once and loses track a second time).
+     */
+    @TempDir
+    Path elsewhere;
+
     private final List<Set<Path>> changed = new CopyOnWriteArrayList<>();
     private final List<String> lost = new CopyOnWriteArrayList<>();
     private ContentRootWatcher watcher;
@@ -67,11 +74,11 @@ class ContentRootWatcherTest {
 
     @Test
     void changed_files_are_reported_together_and_folders_are_not_files() throws Exception {
-        var a = Files.writeString(root.resolve("a.json"), "{}");
-        var b = Files.writeString(root.resolve("b.cql"), "library B");
-        var folder = Files.createDirectory(root.resolve("library"));
+        var a = Files.writeString(elsewhere.resolve("a.json"), "{}");
+        var b = Files.writeString(elsewhere.resolve("b.cql"), "library B");
+        var folder = Files.createDirectory(elsewhere.resolve("library"));
         watcher.handle(
-                root,
+                elsewhere,
                 List.of(
                         event(ENTRY_MODIFY, a.getFileName()),
                         event(ENTRY_MODIFY, b.getFileName()),
@@ -82,9 +89,9 @@ class ContentRootWatcherTest {
 
     @Test
     void a_new_folder_dropped_events_or_an_unknown_folder_lose_track() throws Exception {
-        var folder = Files.createDirectory(root.resolve("plandefinition"));
-        watcher.handle(root, List.of(event(ENTRY_CREATE, folder.getFileName())));
-        watcher.handle(root, List.of(event(OVERFLOW, null)));
+        var folder = Files.createDirectory(elsewhere.resolve("plandefinition"));
+        watcher.handle(elsewhere, List.of(event(ENTRY_CREATE, folder.getFileName())));
+        watcher.handle(elsewhere, List.of(event(OVERFLOW, null)));
         watcher.handle(null, List.of(event(ENTRY_MODIFY, Path.of("x.json"))));
         assertEquals(3, lost.size());
     }

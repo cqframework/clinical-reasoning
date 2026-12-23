@@ -1,6 +1,7 @@
 package org.opencds.cqf.fhir.cr.measure.common;
 
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
@@ -25,6 +26,8 @@ public class SdeDef {
      * {@link HashSet} pays that walk per resource per subject.
      */
     private final Set<Value> allEvaluatedResources = new HashSetForFhirResourcesAndCqlTypes<>();
+
+    private final Set<String> evaluatedReferences = new HashSet<>();
 
     public SdeDef(String id, ConceptDef code, String expression) {
         this(id, code, expression, null);
@@ -59,6 +62,15 @@ public class SdeDef {
 
     public Map<StratumValueWrapper, Long> getAccumulatedValues() {
         return this.accumulatedValues;
+    }
+
+    /** References to resources that criteria used, where the resources themselves are not kept. */
+    public Set<String> getEvaluatedReferences() {
+        return this.evaluatedReferences;
+    }
+
+    public void addEvaluatedReference(String reference) {
+        this.evaluatedReferences.add(reference);
     }
 
     public Set<Value> getAllEvaluatedResources() {

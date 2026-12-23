@@ -303,7 +303,7 @@ public class MeasureMultiSubjectEvaluator {
      * @param stratumPopulations the list of stratum populations for this stratum
      * @return the cache or null if not applicable
      */
-    private static MeasureObservationStratumCache buildMeasureObservationCacheIfApplicable(
+    public static MeasureObservationStratumCache buildMeasureObservationCacheIfApplicable(
             GroupDef groupDef, List<StratumPopulationDef> stratumPopulations) {
 
         // Only applicable for measures with observations
@@ -1106,7 +1106,7 @@ public class MeasureMultiSubjectEvaluator {
      * For resources, we use the versionless reference (e.g., "Encounter/123").
      * For non-resource FHIR types and primitives, we fall back to {@code String.valueOf(obj)}.
      */
-    private static String normalizePopulationKey(Object objOrWrapper) {
+    public static String normalizePopulationKey(Object objOrWrapper) {
         // PopulationDef.subjectResources stores CqlExpressionValue wrappers; unwrap to the raw
         // FHIR/CQL value so callers can pass either a wrapper or an already-raw value (e.g. a
         // resource extracted from an observation accumulator).

@@ -173,22 +173,6 @@ public class PopulationDef {
         }
     }
 
-    public void retainAllResources(String subjectId, PopulationDef otherPopulationDef) {
-        getResourcesForSubject(subjectId).retainAll(otherPopulationDef.getResourcesForSubject(subjectId));
-    }
-
-    public void retainAllSubjects(PopulationDef otherPopulationDef) {
-        this.getSubjects().retainAll(otherPopulationDef.getSubjects());
-    }
-
-    public void removeAllResources(String subjectId, PopulationDef otherPopulationDef) {
-        getResourcesForSubject(subjectId).removeAll(otherPopulationDef.getResourcesForSubject(subjectId));
-    }
-
-    public void removeAllSubjects(PopulationDef otherPopulationDef) {
-        this.getSubjects().removeAll(otherPopulationDef.getSubjects());
-    }
-
     /**
      * Used if we want to count all resources that may be duplicated across subjects, for example,
      * for Date values that will be identical across subjects, but we want to count the duplicates.
@@ -270,6 +254,17 @@ public class PopulationDef {
 
     public void setAggregationResult(@Nullable Double aggregationResult) {
         this.aggregationResult = aggregationResult;
+    }
+
+    /** The value of every observation, for a measure-observation population. */
+    public List<QuantityDef> observedQuantities() {
+        return MeasureScoreCalculator.collectQuantities(getAllSubjectResources());
+    }
+
+    /** The observations combined with the population's aggregate method, or null if there are none. */
+    @Nullable
+    public QuantityDef aggregateObservations() {
+        return MeasureScoreCalculator.aggregateContinuousVariable(observedQuantities(), aggregateMethod);
     }
 
     /**

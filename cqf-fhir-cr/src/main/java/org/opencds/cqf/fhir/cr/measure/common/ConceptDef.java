@@ -1,8 +1,9 @@
 package org.opencds.cqf.fhir.cr.measure.common;
 
+import java.io.Serializable;
 import java.util.List;
 
-public class ConceptDef {
+public class ConceptDef implements Serializable {
 
     private final List<CodeDef> codes;
     private final String text;

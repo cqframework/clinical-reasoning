@@ -87,6 +87,14 @@ public class R4MultiMeasureService implements R4MeasureEvaluatorSingle, R4Measur
         this.subjectProvider = new R4RepositorySubjectProvider(measureEvaluationOptions.getSubjectProviderOptions());
     }
 
+    /** What the def returned with a summary report holds. The reports are the same. */
+    enum SummaryDefs {
+        /** Counts and scores only. The cohort is evaluated one subject at a time. */
+        TOTALS,
+        /** Every subject's results, which tests assert on. All of them are held in memory. */
+        SUBJECTS
+    }
+
     // We should eliminate this if/when we eliminate the Measure test class
     public IRepository getRepository() {
         return repository;
@@ -114,7 +122,8 @@ public class R4MultiMeasureService implements R4MeasureEvaluatorSingle, R4Measur
                         repository,
                         parameters,
                         productLine,
-                        null) // reporter is null in the single measure case
+                        null, // reporter is null in the single measure case
+                        SummaryDefs.TOTALS)
                 .measureReport();
     }
 
@@ -129,7 +138,8 @@ public class R4MultiMeasureService implements R4MeasureEvaluatorSingle, R4Measur
             IRepository resolvedRepo,
             Parameters parameters,
             String productLine,
-            String practitioner) {
+            String practitioner,
+            SummaryDefs summaryDefs) {
 
         final List<List<MeasureDefAndR4MeasureReport>> resultsAsListOfList = evaluateToListOfList(
                 SingleOrMultiple.SINGLE,
@@ -141,8 +151,9 @@ public class R4MultiMeasureService implements R4MeasureEvaluatorSingle, R4Measur
                 resolvedRepo,
                 parameters,
                 productLine,
-                null,
-                practitioner); // reporter is null in the single measure case
+                null, // reporter is null in the single measure case
+                practitioner,
+                summaryDefs);
 
         if (resultsAsListOfList.size() != 1) {
             throw new InternalErrorException(
@@ -181,7 +192,8 @@ public class R4MultiMeasureService implements R4MeasureEvaluatorSingle, R4Measur
                         repository,
                         parameters,
                         productLine,
-                        reporter)
+                        reporter,
+                        SummaryDefs.TOTALS)
                 .parameters();
     }
 
@@ -217,7 +229,8 @@ public class R4MultiMeasureService implements R4MeasureEvaluatorSingle, R4Measur
             IRepository resolvedRepo,
             Parameters parameters,
             String productLine,
-            String reporter) {
+            String reporter,
+            SummaryDefs summaryDefs) {
 
         return toMeasureDefAndParametersResults(evaluateToListOfList(
                 SingleOrMultiple.MULTIPLE,
@@ -230,7 +243,8 @@ public class R4MultiMeasureService implements R4MeasureEvaluatorSingle, R4Measur
                 parameters,
                 productLine,
                 reporter,
-                null));
+                null,
+                summaryDefs));
     }
 
     private List<List<MeasureDefAndR4MeasureReport>> evaluateToListOfList(
@@ -244,7 +258,8 @@ public class R4MultiMeasureService implements R4MeasureEvaluatorSingle, R4Measur
             Parameters parameters,
             String productLine,
             String reporter,
-            @Nullable String practitioner) {
+            @Nullable String practitioner,
+            SummaryDefs summaryDefs) {
 
         measurePeriodValidator.validatePeriodStartAndEnd(periodStart, periodEnd);
 
@@ -285,6 +300,16 @@ public class R4MultiMeasureService implements R4MeasureEvaluatorSingle, R4Measur
 
         var subjects = getSubjects(
                 subjectProvider, subjectToUse, measures, context, r4ProcessorToUse, preparedContext, resolvedRepo);
+
+        if (evalType == MeasureEvalType.POPULATION && summaryDefs == SummaryDefs.TOTALS) {
+            var reports = r4ProcessorToUse.evaluateSummaries(
+                    subjects, measures, periodStart, periodEnd, context, preparedContext);
+            for (var report : reports) {
+                addReporterAndId(r4MeasureServiceUtilsToUse, report.measureReport(), reporter);
+                r4MeasureServiceUtilsToUse.addSubjectReference(report.measureReport(), null, subject);
+            }
+            return List.of(reports);
+        }
 
         final CompositeEvaluationResultsPerMeasure compositeEvaluationResultsPerMeasure =
                 r4ProcessorToUse.preparedEvaluateMultiMeasuresWithCqlEngine(
@@ -486,18 +511,18 @@ public class R4MultiMeasureService implements R4MeasureEvaluatorSingle, R4Measur
                 context,
                 compositeEvaluationResultsPerMeasure);
 
-        final MeasureReport measureReport = captured.measureReport();
+        // The captured MeasureDefAndR4MeasureReport contains the MeasureReport that this changes
+        addReporterAndId(r4MeasureServiceUtils, captured.measureReport(), reporter);
+        return captured;
+    }
 
-        // add reporter if available
+    private void addReporterAndId(
+            R4MeasureServiceUtils r4MeasureServiceUtils, MeasureReport measureReport, String reporter) {
         if (reporter != null && !reporter.isEmpty()) {
             measureReport.setReporter(
                     r4MeasureServiceUtils.getReporter(reporter).orElse(null));
         }
-        // add id to measureReport
         initializeReport(measureReport);
-
-        // The original MeasureDefAndR4MeasureReport contains the MeasureReport we just mutated
-        return captured;
     }
 
     private MeasureDefAndR4ParametersWithMeasureReports toMeasureDefAndParametersResults(

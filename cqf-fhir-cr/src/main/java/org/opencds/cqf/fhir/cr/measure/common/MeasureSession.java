@@ -9,6 +9,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.BiConsumer;
 import org.apache.commons.lang3.tuple.Pair;
 import org.hl7.elm.r1.VersionedIdentifier;
 import org.opencds.cqf.cql.engine.execution.CqlEngine;
@@ -100,6 +101,34 @@ public final class MeasureSession {
                 subjectIds.size(),
                 System.currentTimeMillis() - start);
         return resultsBuilder.build();
+    }
+
+    /**
+     * Evaluates every measure for each subject in turn, passing on each subject's results before
+     * evaluating the next. Errors that belong to no subject come first, with a null subject.
+     */
+    public void evaluateEach(
+            Iterable<String> subjectIds, BiConsumer<String, CompositeEvaluationResultsPerMeasure> results) {
+        var libraryErrors = CompositeEvaluationResultsPerMeasure.builder();
+        var libraryIds = validateLibraries(libraryErrors);
+        if (libraryIds.size() < details.getLibraryIdentifiers().size()) {
+            results.accept(null, libraryErrors.build());
+        }
+        if (libraryIds.isEmpty()) {
+            return;
+        }
+        int evaluated = 0;
+        for (String subjectId : subjectIds) {
+            if (subjectId == null) {
+                throw new InternalErrorException("SubjectId is required in order to calculate.");
+            }
+            if (++evaluated % SUBJECT_LOG_INTERVAL == 0) {
+                logger.debug("Evaluating libraries for subject {}", evaluated);
+            }
+            var subjectResults = CompositeEvaluationResultsPerMeasure.builder();
+            evaluateSubject(subjectId, libraryIds, subjectResults);
+            results.accept(subjectId, subjectResults.build());
+        }
     }
 
     /**

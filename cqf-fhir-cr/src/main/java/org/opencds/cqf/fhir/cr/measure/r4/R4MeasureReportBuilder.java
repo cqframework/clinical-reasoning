@@ -377,6 +377,7 @@ public class R4MeasureReportBuilder implements MeasureReportBuilder<Measure, Mea
 
         // Add evaluated resources (pre-aggregated by MeasureMultiSubjectEvaluator)
         addEvaluatedResourceReferences(bc, sde.id(), sde.getAllEvaluatedResources());
+        sde.getEvaluatedReferences().forEach(ref -> bc.addCriteriaExtensionToEvaluatedResource(ref, sde.id()));
 
         CodeableConcept concept = conceptDefToConcept(sde.code());
 

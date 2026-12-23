@@ -50,8 +50,8 @@ public interface Selector<T, S> { T select(S from); }
 ### Measure.Given
 
 ```java
-Measure.given()                              // Default: applyScoringSetMembership=true
-Measure.given(false)                         // Override applyScoringSetMembership
+Measure.given()                              // Default: MembershipRules.STANDARD
+Measure.given(false)                         // MembershipRules.NONE
     .repositoryFor("MinimalMeasureEvaluation")  // Load IgRepository from test resources path
     .repository(customRepo)                     // Or supply a custom IRepository
     .evaluationOptions(options)                 // Override MeasureEvaluationOptions

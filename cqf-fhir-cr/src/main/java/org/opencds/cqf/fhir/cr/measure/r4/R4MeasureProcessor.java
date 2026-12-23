@@ -41,6 +41,8 @@ import org.opencds.cqf.fhir.cr.measure.common.MeasureReportType;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureSession;
 import org.opencds.cqf.fhir.cr.measure.common.MultiLibraryIdMeasureEngineDetails;
 import org.opencds.cqf.fhir.cr.measure.common.SupportingEvidenceMode;
+import org.opencds.cqf.fhir.cr.measure.pipeline.EvaluationPlan;
+import org.opencds.cqf.fhir.cr.measure.pipeline.MeasurePipeline;
 import org.opencds.cqf.fhir.cr.measure.r4.utils.R4DateHelper;
 import org.opencds.cqf.fhir.cr.measure.r4.utils.R4MeasureServiceUtils;
 import org.opencds.cqf.fhir.utility.model.FhirModelResolverCache;
@@ -493,6 +495,39 @@ public class R4MeasureProcessor {
 
         // populate results from Library $evaluate
         return preparedContext.sessionFor(context).evaluate(subjects);
+    }
+
+    /**
+     * Summary reports for a cohort, evaluated one subject at a time. Only totals are kept, so memory
+     * does not grow with the CQL results of the whole cohort.
+     *
+     * @return for each measure, its report and a def with the scores and counts but no subjects
+     */
+    List<MeasureDefAndR4MeasureReport> evaluateSummaries(
+            Iterable<String> subjects,
+            List<Measure> measures,
+            @Nullable ZonedDateTime periodStart,
+            @Nullable ZonedDateTime periodEnd,
+            CqlEngine context,
+            MultiMeasuresPreparedContext preparedContext) {
+
+        var defs = measures.stream()
+                .map(measure -> new R4MeasureDefBuilder().build(measure))
+                .toList();
+        var plan = EvaluationPlan.of(defs, measureEvaluationOptions.getMembershipRules());
+        var totals = new MeasurePipeline(
+                        fhirContext, preparedContext.sessionFor(context), plan, new R4PopulationBasisValidator())
+                .summarize(subjects);
+        var measurementPeriod = MeasureProcessorTimeUtils.getMeasurementPeriod(periodStart, periodEnd, context);
+
+        var reports = new ArrayList<MeasureDefAndR4MeasureReport>();
+        for (int i = 0; i < measures.size(); i++) {
+            var scored = MeasurePipeline.score(fhirContext, totals.get(i));
+            var report = new R4MeasureReportBuilder(supportingEvidenceMode())
+                    .build(measures.get(i), scored, MeasureReportType.SUMMARY, measurementPeriod, List.of());
+            reports.add(new MeasureDefAndR4MeasureReport(scored, report, Map.of()));
+        }
+        return reports;
     }
 
     private MultiLibraryIdMeasureEngineDetails getMultiLibraryIdMeasureEngineDetails(List<Measure> measures) {

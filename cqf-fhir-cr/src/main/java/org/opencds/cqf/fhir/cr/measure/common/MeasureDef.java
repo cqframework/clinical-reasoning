@@ -36,6 +36,10 @@ public class MeasureDef {
         this.evaluatedExpressions = new ArrayList<>();
     }
 
+    public IIdType idType() {
+        return this.idType;
+    }
+
     // This is the raw unqualified ID (ex: for "Measure/measure123", we return "measure123"
     public String id() {
         return this.idType.toUnqualifiedVersionless().getIdPart();

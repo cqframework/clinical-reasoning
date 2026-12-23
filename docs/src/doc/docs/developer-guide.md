@@ -349,6 +349,18 @@ The `$evaluate-measure` operation demonstrates how these layers apply concretely
 | Denormalization | `R4MeasureReportBuilder` | `MeasureDef` (evaluated) | R4 `MeasureReport` |
 | Data Access | `IRepository` (via `ProxyRepository`, `FederatedRepository`) | FHIR search/read calls | FHIR resources |
 
+Summary (population) reports are evaluated one member at a time by `MeasurePipeline`, in `org.opencds.cqf.fhir.cr.measure.pipeline`. Only totals are kept, so memory does not grow with the CQL results of the whole cohort. Its parts are serializable and hold no CQL values or FHIR resources, so a cohort can also be divided between processes:
+
+| Type | Role |
+|------|------|
+| `EvaluationPlan`, `MeasureDefinition` | What to evaluate: the measures, without results, and the `MembershipRules` |
+| `SubjectResult`, `MeasureResult` | One member's results as rows: items with the populations whose criteria returned them (`raw`) and those they count in (`applied`), observations, strata, supplemental data and errors |
+| `MeasureAccumulator` | Totals for one measure. `merge` combines the totals of parts of a cohort, in any order |
+
+`MeasurePipeline.score` presents the totals as a scored `MeasureDef`, which `R4MeasureReportBuilder` renders like any other. That def has no subjects or resources. Individual and subject-list reports need them, so they still keep every member's results in a `MeasureDef`, as do all DSTU3 reports.
+
+The `Measure` and `MultiMeasure` test harnesses evaluate every summary both ways and require equal reports. `SplitInvarianceTest` checks that merged parts give the same report as the whole.
+
 #### Error Architecture
 
 Each layer should have layer-appropriate error abstractions:

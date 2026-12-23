@@ -19,7 +19,6 @@ public class MeasureEvaluationResultHandler {
     private static final Logger logger = LoggerFactory.getLogger(MeasureEvaluationResultHandler.class);
 
     private static final String EXCEPTION_FOR_SUBJECT_ID_MESSAGE_TEMPLATE = "Exception for subjectId: %s, Message: %s";
-    private static final int SUBJECT_LOG_INTERVAL = 50;
 
     private final MeasureEvaluationOptions measureEvaluationOptions;
     private final MeasureEvaluator measureEvaluator;

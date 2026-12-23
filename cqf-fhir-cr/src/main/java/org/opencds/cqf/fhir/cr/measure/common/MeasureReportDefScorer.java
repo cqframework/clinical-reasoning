@@ -12,7 +12,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
-import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.hl7.fhir.instance.model.api.IBaseResource;
 import org.opencds.cqf.cql.engine.runtime.ClassInstance;
@@ -152,7 +151,7 @@ public class MeasureReportDefScorer {
                     return null;
                 }
 
-                final QuantityDef quantityDef = scoreContinuousVariable(measureObsPop);
+                final QuantityDef quantityDef = measureObsPop.aggregateObservations();
 
                 // We want to record the aggregate result for later computation for continuous variable reports
                 measureObsPop.setAggregationResult(quantityDef);
@@ -192,10 +191,8 @@ public class MeasureReportDefScorer {
                 findPopulationDef(groupDef, measureObservationPopulationDefs, MeasurePopulationType.DENOMINATOR);
 
         // Calculate aggregate quantities for numerator and denominator
-        final QuantityDef numeratorAggregate = calculateContinuousVariableAggregateQuantity(
-                numeratorPopulation, PopulationDef::getAllSubjectResources);
-        final QuantityDef denominatorAggregate = calculateContinuousVariableAggregateQuantity(
-                denominatorPopulation, PopulationDef::getAllSubjectResources);
+        final QuantityDef numeratorAggregate = aggregateOrNull(numeratorPopulation);
+        final QuantityDef denominatorAggregate = aggregateOrNull(denominatorPopulation);
 
         // If there's no numerator or not denominator result, we still want to capture the
         // other result
@@ -209,13 +206,9 @@ public class MeasureReportDefScorer {
         return MeasureScoreCalculator.calculateRatioScore(numeratorAggregate.value(), denominatorAggregate.value());
     }
 
-    /**
-     * Score continuous variable measure - returns QuantityDef with aggregated value.
-     * Simplified version of R4MeasureReportScorer#scoreContinuousVariable that just
-     * returns the aggregate without setting it on a FHIR report.
-     */
-    private QuantityDef scoreContinuousVariable(PopulationDef populationDef) {
-        return calculateContinuousVariableAggregateQuantity(populationDef, PopulationDef::getAllSubjectResources);
+    @Nullable
+    private static QuantityDef aggregateOrNull(@Nullable PopulationDef populationDef) {
+        return populationDef == null ? null : populationDef.aggregateObservations();
     }
 
     /**
@@ -313,12 +306,7 @@ public class MeasureReportDefScorer {
         StratumPopulationDef stratumPopulationDefNum = cache.numeratorObservation();
         StratumPopulationDef stratumPopulationDefDen = cache.denominatorObservation();
 
-        // Get parent PopulationDefs directly from StratumPopulationDef
-        PopulationDef numPopDef = stratumPopulationDefNum.populationDef();
-        PopulationDef denPopDef = stratumPopulationDefDen.populationDef();
-
-        return scoreRatioContVariableStratum(
-                measureUrl, stratumPopulationDefNum, stratumPopulationDefDen, numPopDef, denPopDef);
+        return scoreRatioContVariableStratum(stratumPopulationDefNum, stratumPopulationDefDen);
     }
 
     /**
@@ -368,8 +356,7 @@ public class MeasureReportDefScorer {
         }
 
         // Calculate aggregate using stratum-filtered resources
-        QuantityDef quantityDef = calculateContinuousVariableAggregateQuantity(
-                measureObsPop, populationDef -> getResultsForStratum(populationDef, stratumPopulationDef));
+        QuantityDef quantityDef = stratumPopulationDef.aggregateObservations();
 
         // Persist per-stratum aggregation result for downstream aggregation
         if (quantityDef != null && quantityDef.value() != null) {
@@ -383,27 +370,18 @@ public class MeasureReportDefScorer {
      * Score ratio continuous variable for a stratum.
      * Copied from R4MeasureReportScorer#scoreRatioContVariableStratum.
      *
-     * @param measureUrl the measure URL for error reporting
      * @param measureObsNumStratum stratum population for numerator measure observation
      * @param measureObsDenStratum stratum population for denominator measure observation
-     * @param numPopDef numerator population definition
-     * @param denPopDef denominator population definition
      * @return the ratio score or null
      */
     private Double scoreRatioContVariableStratum(
-            String measureUrl,
-            StratumPopulationDef measureObsNumStratum,
-            StratumPopulationDef measureObsDenStratum,
-            PopulationDef numPopDef,
-            PopulationDef denPopDef) {
+            StratumPopulationDef measureObsNumStratum, StratumPopulationDef measureObsDenStratum) {
 
         // Calculate aggregate for numerator observations filtered by stratum
-        QuantityDef aggregateNumQuantityDef = calculateContinuousVariableAggregateQuantity(
-                numPopDef, populationDef -> getResultsForStratum(populationDef, measureObsNumStratum));
+        QuantityDef aggregateNumQuantityDef = measureObsNumStratum.aggregateObservations();
 
         // Calculate aggregate for denominator observations filtered by stratum
-        QuantityDef aggregateDenQuantityDef = calculateContinuousVariableAggregateQuantity(
-                denPopDef, populationDef -> getResultsForStratum(populationDef, measureObsDenStratum));
+        QuantityDef aggregateDenQuantityDef = measureObsDenStratum.aggregateObservations();
 
         // Persist per-stratum aggregation results BEFORE the null check so that
         // valid results are saved even when the other population has no observations.
@@ -495,7 +473,7 @@ public class MeasureReportDefScorer {
      * @param stratumPopulationDef the stratum population to filter by
      * @return collection of resources belonging to this stratum
      */
-    private static Collection<CqlExpressionValue> getResultsForStratum(
+    static Collection<CqlExpressionValue> getResultsForStratum(
             PopulationDef populationDef, StratumPopulationDef stratumPopulationDef) {
 
         if (stratumPopulationDef == null || populationDef == null || populationDef.getSubjectResources() == null) {
@@ -587,43 +565,6 @@ public class MeasureReportDefScorer {
         return inputResource instanceof IBaseResource baseResource
                 && stratumResourceIds.contains(
                         baseResource.getIdElement().toVersionless().getValue());
-    }
-
-    /**
-     * Calculate continuous variable aggregate quantity.
-     * Delegates to {@link MeasureScoreCalculator} for the actual aggregation.
-     *
-     * @param populationDef the population definition containing observation data
-     * @param popDefToResources function to extract resources from population def
-     * @return aggregated QuantityDef or null if population is null
-     */
-    @Nullable
-    private static QuantityDef calculateContinuousVariableAggregateQuantity(
-            @Nullable PopulationDef populationDef,
-            Function<PopulationDef, Collection<CqlExpressionValue>> popDefToResources) {
-
-        if (populationDef == null) {
-            return null;
-        }
-
-        return calculateContinuousVariableAggregateQuantity(
-                populationDef.getAggregateMethod(), popDefToResources.apply(populationDef));
-    }
-
-    /**
-     * Calculate continuous variable aggregate quantity.
-     * Delegates to {@link MeasureScoreCalculator} for collection and aggregation.
-     *
-     * @param aggregateMethod the aggregation method (SUM, AVG, MIN, MAX, MEDIAN, COUNT)
-     * @param qualifyingResources the resources containing QuantityDef observations
-     * @return aggregated QuantityDef or null if no resources
-     */
-    @Nullable
-    private static QuantityDef calculateContinuousVariableAggregateQuantity(
-            ContinuousVariableObservationAggregateMethod aggregateMethod,
-            Collection<CqlExpressionValue> qualifyingResources) {
-        var observationQuantity = MeasureScoreCalculator.collectQuantities(qualifyingResources);
-        return MeasureScoreCalculator.aggregateContinuousVariable(observationQuantity, aggregateMethod);
     }
 
     private static void setAggregateResultIfPopNonNull(@Nullable PopulationDef populationDef, QuantityDef quantityDef) {

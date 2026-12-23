@@ -121,6 +121,19 @@ public class StratumPopulationDef {
         return resourceIdsForSubjectList.size();
     }
 
+    /** The value of every observation in the stratum, for a measure-observation population. */
+    public List<QuantityDef> observedQuantities() {
+        return MeasureScoreCalculator.collectQuantities(
+                MeasureReportDefScorer.getResultsForStratum(populationDef, this));
+    }
+
+    /** The observations combined with the population's aggregate method, or null if there are none. */
+    @Nullable
+    public QuantityDef aggregateObservations() {
+        return MeasureScoreCalculator.aggregateContinuousVariable(
+                observedQuantities(), populationDef.getAggregateMethod());
+    }
+
     /**
      * Get the per-stratum aggregation result computed during scoring.
      * This is the intermediate observation aggregate needed for downstream distributed aggregation.

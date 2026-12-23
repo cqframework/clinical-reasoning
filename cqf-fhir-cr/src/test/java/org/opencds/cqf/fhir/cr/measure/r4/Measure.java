@@ -12,6 +12,7 @@ import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.Date;
+import java.util.List;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 import org.hl7.fhir.r4.model.Bundle;
@@ -235,7 +236,13 @@ public class Measure {
         }
 
         public When evaluate() {
-            this.operation = () -> multiMeasureService.evaluateSingleMeasureCaptureDef(
+            this.operation =
+                    () -> SummaryParity.check(this::evaluate, evaluation -> List.of(evaluation.measureReport()));
+            return this;
+        }
+
+        private MeasureDefAndR4MeasureReport evaluate(R4MultiMeasureService.SummaryDefs summaryDefs) {
+            return multiMeasureService.evaluateSingleMeasureCaptureDef(
                     new MeasureReference.ById(new IdType("Measure", measureId)),
                     periodStart,
                     periodEnd,
@@ -246,8 +253,8 @@ public class Measure {
                             .resolve(multiMeasureService.getRepository()),
                     parameters,
                     productLine,
-                    practitioner);
-            return this;
+                    practitioner,
+                    summaryDefs);
         }
 
         public Then then() {

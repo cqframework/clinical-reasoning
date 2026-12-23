@@ -260,7 +260,12 @@ class MultiMeasure {
         }
 
         public MultiMeasure.When evaluate() {
-            this.operation = () -> service.evaluateWithDefs(
+            this.operation = () -> SummaryParity.check(this::evaluate, SummaryParity::reportsIn);
+            return this;
+        }
+
+        private MeasureDefAndR4ParametersWithMeasureReports evaluate(R4MultiMeasureService.SummaryDefs summaryDefs) {
+            return service.evaluateWithDefs(
                     measureRefs,
                     periodStart,
                     periodEnd,
@@ -269,8 +274,8 @@ class MultiMeasure {
                     new MeasureEnvironment(null, null, null, additionalData).resolve(service.getRepository()),
                     parameters,
                     productLine,
-                    reporter);
-            return this;
+                    reporter,
+                    summaryDefs);
         }
 
         public MultiMeasure.Then then() {

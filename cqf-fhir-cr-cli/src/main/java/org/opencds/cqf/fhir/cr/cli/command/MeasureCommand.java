@@ -15,6 +15,7 @@ import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.Collections;
+import java.util.List;
 import java.util.concurrent.Callable;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.Stream;
@@ -112,8 +113,14 @@ public class MeasureCommand implements Callable<Integer> {
         var subjectContexts =
                 args.cql.parameters.context.stream().map(c -> new SubjectContext(c.contextName, c.contextValue));
 
+        // The same for every subject, so prepare once. Subjects are evaluated as the stream is consumed.
+        var measures = List.of(measure);
+        var cqlParameters = new Parameters();
+        var prepared = processor.prepareEvaluateMultiMeasuresWithCqlEngine(measures, start, end, cqlParameters, engine);
+
         var measureResults = subjectContexts
-                .map(sc -> evaluateMeasureForSubject(processor, measure, start, end, engine, sc, txtOutput))
+                .map(sc -> evaluateMeasureForSubject(
+                        processor, measures, cqlParameters, prepared, start, end, engine, sc, txtOutput))
                 .map(sr -> {
                     if (reportOutput != null) {
                         var json = bundle.parser().encodeResourceToString(sr.report());
@@ -152,7 +159,9 @@ public class MeasureCommand implements Callable<Integer> {
 
     private static SubjectAndReport evaluateMeasureForSubject(
             R4MeasureProcessor processor,
-            Measure measure,
+            List<Measure> measures,
+            Parameters cqlParameters,
+            R4MeasureProcessor.MultiMeasuresPreparedContext prepared,
             ZonedDateTime start,
             ZonedDateTime end,
             CqlEngine engine,
@@ -165,10 +174,11 @@ public class MeasureCommand implements Callable<Integer> {
 
         // Let CR compute the CQL AND the stratifier functions (engine path), exactly like the
         // server/R4CollectDataService does.
-        var composite = processor.evaluateMeasureWithCqlEngine(subjects, measure, start, end, new Parameters(), engine);
+        var composite = processor.preparedEvaluateMultiMeasuresWithCqlEngine(
+                subjects, measures, start, end, cqlParameters, engine, prepared);
 
         var report = processor.evaluateMeasure(
-                measure, start, end, "subject", subjects, MeasureEvalType.SUBJECT, engine, composite);
+                measures.get(0), start, end, "subject", subjects, MeasureEvalType.SUBJECT, engine, composite);
 
         if (txtOutput != null) {
             writeCqlResultsToFile(composite, subjectId, subjectContext.value(), txtOutput);

@@ -11,17 +11,11 @@ import static org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType.MEASU
 import static org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType.NUMERATOR;
 import static org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType.NUMERATOREXCLUSION;
 
-import ca.uhn.fhir.rest.server.exceptions.InternalErrorException;
 import ca.uhn.fhir.rest.server.exceptions.InvalidRequestException;
 import jakarta.annotation.Nullable;
-import java.util.Collections;
-import java.util.Iterator;
 import java.util.List;
-import java.util.Map;
-import java.util.Map.Entry;
 import java.util.Objects;
 import java.util.Set;
-import org.opencds.cqf.cql.engine.runtime.Value;
 import org.opencds.cqf.fhir.cr.measure.r4.R4MeasureScoringTypePopulations;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -111,41 +105,6 @@ public class MeasureEvaluator {
     }
 
     @SuppressWarnings("unchecked")
-    protected Iterable<Object> evaluatePopulationCriteria(
-            String subjectType,
-            CqlExpressionValue expressionResult,
-            CqlEvaluationResult evaluationResult,
-            Set<Value> outEvaluatedResources) {
-
-        if (expressionResult != null && !expressionResult.evaluatedResources().isEmpty()) {
-            outEvaluatedResources.addAll(expressionResult.evaluatedResources());
-        }
-
-        if (expressionResult == null || expressionResult.raw() == null) {
-            return Collections.emptyList();
-        }
-
-        if (expressionResult.isBoolean()) {
-            if (expressionResult.asBoolean().get()) {
-                // if Boolean, returns context by SubjectType
-                Object booleanResult = evaluationResult.get(subjectType).raw();
-                // remove evaluated resources
-                return Collections.singletonList(booleanResult);
-            } else {
-                // false result shows nothing
-                return Collections.emptyList();
-            }
-        }
-
-        Object value = expressionResult.raw();
-        if (value instanceof Iterable<?>) {
-            return (Iterable<Object>) value;
-        } else {
-            return Collections.singletonList(value);
-        }
-    }
-
-    @SuppressWarnings("unchecked")
     protected Iterable<Object> evaluateSupportingCriteria(CqlExpressionValue expressionResult) {
 
         // Case 1 — true null
@@ -164,36 +123,38 @@ public class MeasureEvaluator {
         return List.of(value);
     }
 
-    protected PopulationDef evaluatePopulationMembership(
-            String subjectType, String subjectId, PopulationDef inclusionDef, CqlEvaluationResult evaluationResult) {
-        return evaluatePopulationMembership(subjectType, subjectId, inclusionDef, evaluationResult, null);
+    /** Records the subject's classified items, and the resources CQL used to find them, on each population. */
+    private static void applyMembership(
+            SubjectMembership membership,
+            String subjectId,
+            CqlEvaluationResult evaluationResult,
+            PopulationDef... populations) {
+        for (PopulationDef population : populations) {
+            if (population == null) {
+                continue;
+            }
+            var result = evaluationResult.get(population.expression());
+            if (result != null) {
+                population.getEvaluatedResources().addAll(result.evaluatedResources());
+            }
+            var items = membership.itemsIn(population);
+            if (items != null) {
+                population.getSubjectResources().put(subjectId, items);
+            }
+        }
     }
 
-    protected PopulationDef evaluatePopulationMembership(
-            String subjectType,
-            String subjectId,
-            PopulationDef inclusionDef,
-            CqlEvaluationResult evaluationResult,
-            String expression) {
-        // use expressionName passed in instead of criteria expression defined on populationDef
-        // this is mainly for measureObservation functions
-
-        CqlExpressionValue matchingResult;
-        if (expression == null || expression.isEmpty()) {
-            // find matching expression
-            matchingResult = evaluationResult.get(inclusionDef.expression());
-        } else {
-            matchingResult = evaluationResult.get(expression);
+    /** Records the results of an observation function, which are stored under a generated name. */
+    private static void addObservations(
+            String subjectId, PopulationDef observation, CqlEvaluationResult evaluationResult, String expression) {
+        var result = evaluationResult.get(expression);
+        if (result == null) {
+            return;
         }
-
-        // Add Resources from SubjectId
-        for (var resource : evaluatePopulationCriteria(
-                subjectType, matchingResult, evaluationResult, inclusionDef.getEvaluatedResources())) {
-            // hashmap instead of set
-            inclusionDef.addResource(subjectId, matchingResult.expressionName(), resource);
+        observation.getEvaluatedResources().addAll(result.evaluatedResources());
+        for (Object value : result.asIterable()) {
+            observation.addResource(subjectId, result.expressionName(), value);
         }
-
-        return inclusionDef;
     }
 
     /**
@@ -257,81 +218,16 @@ public class MeasureEvaluator {
         PopulationDef observationNum = getPopulationDefByCriteriaRef(groupDef, MEASUREOBSERVATION, numerator);
         PopulationDef observationDen = getPopulationDefByCriteriaRef(groupDef, MEASUREOBSERVATION, denominator);
         validateRatioContinuousVariable(groupDef);
-        // Retrieve intersection of populations and results
-        // add resources
-        // add subject
-
-        // Evaluate Population Expressions
-        initialPopulation = evaluatePopulationMembership(subjectType, subjectId, initialPopulation, evaluationResult);
-        denominator = evaluatePopulationMembership(subjectType, subjectId, denominator, evaluationResult);
-        numerator = evaluatePopulationMembership(subjectType, subjectId, numerator, evaluationResult);
-        if (applyScoring) {
-            // remove denominator values not in IP
-            denominator.retainAllResources(subjectId, initialPopulation);
-            denominator.retainAllSubjects(initialPopulation);
-            // remove numerator values if not in Denominator
-            numerator.retainAllSubjects(denominator);
-            numerator.retainAllResources(subjectId, denominator);
-        }
-        // Evaluate Exclusions and Exception Populations
-        if (denominatorExclusion != null) {
-            denominatorExclusion =
-                    evaluatePopulationMembership(subjectType, subjectId, denominatorExclusion, evaluationResult);
-        }
-        if (denominatorException != null) {
-            denominatorException =
-                    evaluatePopulationMembership(subjectType, subjectId, denominatorException, evaluationResult);
-        }
-        if (numeratorExclusion != null) {
-            numeratorExclusion =
-                    evaluatePopulationMembership(subjectType, subjectId, numeratorExclusion, evaluationResult);
-        }
-        // Apply Exclusions and Exceptions
-        if (groupDef.isBooleanBasis()) {
-            // Remove Subject and Resource Exclusions
-            if (denominatorExclusion != null && applyScoring) {
-                // numerator should not include den-exclusions
-                numerator.removeAllSubjects(denominatorExclusion);
-
-                // verify exclusion results are found in denominator
-                denominatorExclusion.retainAllResources(subjectId, denominator);
-                denominatorExclusion.retainAllSubjects(denominator);
-            }
-            if (numeratorExclusion != null && applyScoring) {
-                // verify results are in Numerator
-                numeratorExclusion.retainAllResources(subjectId, numerator);
-                numeratorExclusion.retainAllSubjects(numerator);
-            }
-            if (denominatorException != null && applyScoring) {
-                // Remove Subjects Exceptions that are present in Numerator
-                denominatorException.removeAllSubjects(numerator);
-                denominatorException.removeAllResources(subjectId, numerator);
-
-                // verify exception results are found in denominator
-                denominatorException.retainAllResources(subjectId, denominator);
-                denominatorException.retainAllSubjects(denominator);
-            }
-        } else {
-            // Remove Only Resource Exclusions
-            // * Multiple resources can be from one subject and represented in multiple populations
-            // * This is why we only remove resources and not subjects too for `Resource Basis`.
-            if (denominatorExclusion != null && applyScoring) {
-                // remove any denominator-exclusion subjects/resources found in Numerator
-                numerator.removeAllResources(subjectId, denominatorExclusion);
-                // verify exclusion results are found in denominator
-                denominatorExclusion.retainAllResources(subjectId, denominator);
-            }
-            if (numeratorExclusion != null && applyScoring) {
-                // verify exclusion results are found in numerator results, otherwise remove
-                numeratorExclusion.retainAllResources(subjectId, numerator);
-            }
-            if (denominatorException != null && applyScoring) {
-                // Remove Resource Exceptions that are present in Numerator
-                denominatorException.removeAllResources(subjectId, numerator);
-                // verify exception results are found in denominator
-                denominatorException.retainAllResources(subjectId, denominator);
-            }
-        }
+        applyMembership(
+                SubjectMembership.classify(groupDef, subjectType, evaluationResult, applyScoring),
+                subjectId,
+                evaluationResult,
+                initialPopulation,
+                denominator,
+                numerator,
+                denominatorExclusion,
+                denominatorException,
+                numeratorExclusion);
         if (reportType.equals(MeasureReportType.INDIVIDUAL) && dateOfCompliance != null) {
             var doc = evaluateDateOfCompliance(dateOfCompliance, evaluationResult);
             dateOfCompliance.addResource(subjectId, null, doc);
@@ -344,30 +240,26 @@ public class MeasureEvaluator {
             // Num alignment
             var expressionNameNum = getCriteriaExpressionName(observationNum);
             // populate Measure observation function results
-            evaluatePopulationMembership(subjectType, subjectId, observationNum, evaluationResult, expressionNameNum);
+            addObservations(subjectId, observationNum, evaluationResult, expressionNameNum);
             // Align to Numerator
             retainObservationResourcesInPopulation(subjectId, numerator, observationNum);
-            retainObservationSubjectResourcesInPopulation(
-                    numerator.subjectResources, observationNum.getSubjectResources());
+            retainObservationSubjectResourcesInPopulation(subjectId, numerator, observationNum);
             // remove Numerator Exclusions
             if (numeratorExclusion != null) {
-                removeObservationSubjectResourcesInPopulation(
-                        numeratorExclusion.subjectResources, observationNum.subjectResources);
+                removeObservationSubjectResourcesInPopulation(subjectId, numeratorExclusion, observationNum);
                 MeasureObservationHandler.removeObservationResourcesInPopulation(
                         subjectId, numeratorExclusion, observationNum);
             }
             // Den alignment
             var expressionNameDen = getCriteriaExpressionName(observationDen);
             // populate Measure observation function results
-            evaluatePopulationMembership(subjectType, subjectId, observationDen, evaluationResult, expressionNameDen);
+            addObservations(subjectId, observationDen, evaluationResult, expressionNameDen);
             // align to Denominator Results
             retainObservationResourcesInPopulation(subjectId, denominator, observationDen);
-            retainObservationSubjectResourcesInPopulation(
-                    denominator.subjectResources, observationDen.getSubjectResources());
+            retainObservationSubjectResourcesInPopulation(subjectId, denominator, observationDen);
             // remove Denominator Exclusions
             if (denominatorExclusion != null) {
-                removeObservationSubjectResourcesInPopulation(
-                        denominatorExclusion.subjectResources, observationDen.subjectResources);
+                removeObservationSubjectResourcesInPopulation(subjectId, denominatorExclusion, observationDen);
                 MeasureObservationHandler.removeObservationResourcesInPopulation(
                         subjectId, denominatorExclusion, observationDen);
             }
@@ -416,44 +308,31 @@ public class MeasureEvaluator {
         R4MeasureScoringTypePopulations.validateScoringTypePopulations(
                 groupDef.populations().stream().map(PopulationDef::type).toList(), MeasureScoring.CONTINUOUSVARIABLE);
 
-        initialPopulation = evaluatePopulationMembership(subjectType, subjectId, initialPopulation, evaluationResult);
-        // Evaluate Population Expressions
-        measurePopulation = evaluatePopulationMembership(subjectType, subjectId, measurePopulation, evaluationResult);
-        if (measurePopulation != null && initialPopulation != null && applyScoring) {
-            // verify initial-population are in measure-population
-            measurePopulation.retainAllResources(subjectId, initialPopulation);
-            measurePopulation.retainAllSubjects(initialPopulation);
-        }
-
-        if (measurePopulationExclusion != null) {
-            evaluatePopulationMembership(
-                    subjectType, subjectId, groupDef.getSingle(MEASUREPOPULATIONEXCLUSION), evaluationResult);
-            if (applyScoring && measurePopulation != null) {
-                // verify exclusions are in measure-population
-                measurePopulationExclusion.retainAllResources(subjectId, measurePopulation);
-                measurePopulationExclusion.retainAllSubjects(measurePopulation);
-            }
-        }
+        applyMembership(
+                SubjectMembership.classify(groupDef, subjectType, evaluationResult, applyScoring),
+                subjectId,
+                evaluationResult,
+                initialPopulation,
+                measurePopulation,
+                measurePopulationExclusion);
         if (measurePopulationObservation != null) {
             // only Measure Population resources need to be removed
             var expressionName = measurePopulationObservation.getCriteriaReference() + "-"
                     + measurePopulationObservation.expression();
             // assumes only one population
-            evaluatePopulationMembership(
-                    subjectType, subjectId, groupDef.getSingle(MEASUREOBSERVATION), evaluationResult, expressionName);
+            addObservations(subjectId, measurePopulationObservation, evaluationResult, expressionName);
             if (applyScoring && measurePopulation != null) {
                 // only measureObservations that intersect with measureObservation should be retained
                 retainObservationResourcesInPopulation(subjectId, measurePopulation, measurePopulationObservation);
                 retainObservationSubjectResourcesInPopulation(
-                        measurePopulation.subjectResources, measurePopulationObservation.getSubjectResources());
+                        subjectId, measurePopulation, measurePopulationObservation);
                 // measure observations also need to make sure they remove measure-population-exclusions
                 if (measurePopulationExclusion != null) {
 
                     MeasureObservationHandler.removeObservationResourcesInPopulation(
                             subjectId, measurePopulationExclusion, measurePopulationObservation);
                     removeObservationSubjectResourcesInPopulation(
-                            measurePopulationExclusion.subjectResources,
-                            measurePopulationObservation.getSubjectResources());
+                            subjectId, measurePopulationExclusion, measurePopulationObservation);
                 }
             }
         }
@@ -461,43 +340,28 @@ public class MeasureEvaluator {
             populateSupportingEvidence(p, reportType, evaluationResult, subjectId);
         }
     }
-    /**
-     * Keeps Measure-Observation values found in measurePopulation
-     * are not found in the corresponding measurePopulation set.
-     */
-    public void retainObservationSubjectResourcesInPopulation(
-            Map<String, Set<CqlExpressionValue>> measurePopulation,
-            Map<String, Set<CqlExpressionValue>> measureObservation) {
 
-        if (measurePopulation == null || measureObservation == null) {
+    /**
+     * Drops the subject's observations when any of their inputs is not in the population, and drops
+     * the subject when that leaves no observations or the subject is not in the population.
+     */
+    private static void retainObservationSubjectResourcesInPopulation(
+            String subjectId, PopulationDef population, PopulationDef observation) {
+
+        final Set<CqlExpressionValue> observations =
+                observation.getSubjectResources().get(subjectId);
+        if (observations == null) {
             return;
         }
 
-        for (var it = measureObservation.entrySet().iterator(); it.hasNext(); ) {
-            var entry = it.next();
-            String subjectId = entry.getKey();
+        final Set<CqlExpressionValue> populationValues = population.getResourcesForSubject(subjectId);
+        if (!populationValues.isEmpty()) {
+            observations.removeIf(obs -> obs != null
+                    && obs.observationInputs().stream().anyMatch(input -> !populationValues.contains(input)));
+        }
 
-            // Subject's observation set: each element wraps an ObservationAccumulator (or raw Map).
-            final Set<CqlExpressionValue> obsSet = entry.getValue();
-
-            // get valid population values for this subject
-            var validPopulation = measurePopulation.get(subjectId);
-
-            if (validPopulation == null || validPopulation.isEmpty()) {
-                // no population for this subject -> drop the whole subject
-                it.remove();
-                continue;
-            }
-
-            // remove observations whose input resource is not in the population values. validPopulation
-            // is a HashSetForCqlExpressionValues, whose contains() unwraps and compares by FHIR identity.
-            obsSet.removeIf(obs -> obs != null
-                    && obs.observationInputs().stream().anyMatch(input -> !validPopulation.contains(input)));
-
-            // if no observations remain for this subject, remove it entirely
-            if (obsSet.isEmpty()) {
-                it.remove();
-            }
+        if (populationValues.isEmpty() || observations.isEmpty()) {
+            observation.getSubjectResources().remove(subjectId);
         }
     }
 
@@ -530,69 +394,24 @@ public class MeasureEvaluator {
     }
 
     /**
-     *
-     * @param measurePopulation population results that you would like to exclude from measureObservation
-     * @param measureObservation population results that will have items excluded from it, if found in measurePopulation
+     * Drops the subject's observations when any of their inputs is in the exclusion, and drops the
+     * subject when that leaves no observations.
      */
-    @SuppressWarnings("unchecked")
-    public void removeObservationSubjectResourcesInPopulation(
-            Map<String, Set<CqlExpressionValue>> measurePopulation,
-            Map<String, Set<CqlExpressionValue>> measureObservation) {
+    private static void removeObservationSubjectResourcesInPopulation(
+            String subjectId, PopulationDef exclusion, PopulationDef observation) {
 
-        if (measurePopulation == null || measureObservation == null) {
+        final Set<CqlExpressionValue> observations =
+                observation.getSubjectResources().get(subjectId);
+        final Set<CqlExpressionValue> excluded = exclusion.getResourcesForSubject(subjectId);
+        if (observations == null || observations.isEmpty() || excluded.isEmpty()) {
             return;
         }
 
-        for (var it = measureObservation.entrySet().iterator(); it.hasNext(); ) {
+        observations.removeIf(
+                obs -> obs != null && obs.observationInputs().stream().anyMatch(excluded::contains));
 
-            var entry = it.next();
-            String subjectId = entry.getKey();
-
-            final Set<?> entryValue = entry.getValue();
-
-            if (entryValue == null || entryValue.isEmpty()) {
-                continue;
-            }
-
-            removeObservatorySubjectResource(measurePopulation, entryValue, subjectId, it);
-        }
-    }
-
-    private void removeObservatorySubjectResource(
-            Map<String, Set<CqlExpressionValue>> measurePopulation,
-            Set<?> entryValue,
-            String subjectId,
-            Iterator<Entry<String, Set<CqlExpressionValue>>> iterator) {
-        if (entryValue.isEmpty()) {
-            // Nothing to do
-            return;
-        }
-        final Object firstEntryValue = entryValue.iterator().next();
-
-        if (!(firstEntryValue instanceof CqlExpressionValue)) {
-            throw new InternalErrorException(
-                    "Expected a CqlExpressionValue but was not: %s".formatted(firstEntryValue));
-        }
-
-        @SuppressWarnings("unchecked")
-        Set<CqlExpressionValue> obsSet = (Set<CqlExpressionValue>) entryValue;
-
-        // population values for this subject
-        var populationValues = measurePopulation.get(subjectId);
-
-        // If there is no population for this subject, there is nothing "to remove because iterator matches",
-        // so leave the observation set as-is.
-        if (populationValues == null || populationValues.isEmpty()) {
-            return;
-        }
-
-        // Remove observations whose input resource *does* match a population value (i.e. an exclusion).
-        // populationValues is a HashSetForCqlExpressionValues, whose contains() unwraps + FHIR-compares.
-        obsSet.removeIf(obs -> obs != null && obs.observationInputs().stream().anyMatch(populationValues::contains));
-
-        // If no observations remain for this subject, remove the subject entry entirely
-        if (obsSet.isEmpty()) {
-            iterator.remove();
+        if (observations.isEmpty()) {
+            observation.getSubjectResources().remove(subjectId);
         }
     }
 
@@ -606,8 +425,11 @@ public class MeasureEvaluator {
         // Validate Required Populations are Present
         R4MeasureScoringTypePopulations.validateScoringTypePopulations(
                 groupDef.populations().stream().map(PopulationDef::type).toList(), MeasureScoring.COHORT);
-        // Evaluate Population
-        evaluatePopulationMembership(subjectType, subjectId, initialPopulation, evaluationResult);
+        applyMembership(
+                SubjectMembership.classify(groupDef, subjectType, evaluationResult, false),
+                subjectId,
+                evaluationResult,
+                initialPopulation);
 
         // supporting evidence
         for (PopulationDef p : groupDef.populations()) {

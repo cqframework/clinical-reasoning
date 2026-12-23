@@ -4,6 +4,8 @@ import ca.uhn.fhir.rest.server.exceptions.InternalErrorException;
 import ca.uhn.fhir.rest.server.exceptions.InvalidRequestException;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -34,25 +36,59 @@ public class FunctionEvaluationHandler {
     private static final Logger logger = LoggerFactory.getLogger(FunctionEvaluationHandler.class);
     public static final String DOES_NOT_HAVE_FUNCTION = "does not have function";
 
-    private FunctionEvaluationHandler() {
-        // static class with private constructor
+    /** Stands in for the argument of a function called without one. */
+    private static final Object NO_ARGUMENT = new Object();
+
+    private final CqlEngine engine;
+    private final VersionedIdentifier libraryIdentifier;
+    private final List<MeasureDef> measureDefs;
+    private final boolean applySetMembership;
+
+    // The same for every subject, so resolved once
+    private final Map<String, ExpressionDef> expressionDefs = new HashMap<>();
+    private boolean stratifiersValidated = false;
+
+    // Function name -> argument -> result, for the current subject only
+    private final Map<String, Map<Object, ExpressionResult>> functionResults = new HashMap<>();
+
+    /**
+     * Bound to one library and the measures that use it, for use with any number of subjects in turn.
+     *
+     * @param applySetMembership whether the scoring set rules will be applied to the results. When
+     *     they will, observation functions are not called for items that the rules discard.
+     */
+    FunctionEvaluationHandler(
+            CqlEngine engine,
+            VersionedIdentifier libraryIdentifier,
+            List<MeasureDef> measureDefs,
+            boolean applySetMembership) {
+        this.engine = engine;
+        this.libraryIdentifier = libraryIdentifier;
+        this.measureDefs = measureDefs;
+        this.applySetMembership = applySetMembership;
     }
 
     // Unfortunately, we need this try/catch ceremony until we figure out a better way to check that
     // a CQL statement refers to an expression and NOT a function.  Calling the CQL evaluate API
     // to catch an Exception as a positive verification is the wrong approach.
     // See the validateNotFunction method of this class.
-    static List<CqlEvaluationResult> cqlFunctionEvaluation(
-            CqlEngine context,
-            List<MeasureDef> measureDefs,
-            VersionedIdentifier libraryIdentifier,
-            EvaluationResult evaluationResult,
-            String subjectTypePart) {
-        // Validate all stratifier expression types before processing
-        for (MeasureDef measureDef : measureDefs) {
-            for (GroupDef groupDef : measureDef.groups()) {
-                validateStratifierExpressionTypes(context, libraryIdentifier, measureDef.url(), groupDef);
+    /**
+     * @return function results for each measure that has any. They are kept apart because measures can
+     *     give their results the same names while keeping different items.
+     */
+    Map<MeasureDef, List<CqlEvaluationResult>> cqlFunctionEvaluation(
+            EvaluationResult evaluationResult, String subjectTypePart) {
+        functionResults.clear();
+
+        // Validate all stratifier expression types before processing. Only success is remembered, so
+        // an invalid measure reports its error for every subject.
+        if (!stratifiersValidated) {
+            for (MeasureDef measureDef : measureDefs) {
+                for (GroupDef groupDef : measureDef.groups()) {
+                    validateStratifierExpressionTypes(measureDef.url(), groupDef);
+                }
             }
+            stratifiersValidated = true;
         }
 
         // MeasureDefs where functions need to evaluate
@@ -63,43 +99,30 @@ public class FunctionEvaluationHandler {
 
         if (measureDefsWithFunctions.isEmpty()) {
             // Don't need to do anything if there are no functions to process
-            return List.of();
+            return Map.of();
         }
 
-        final List<CqlEvaluationResult> finalResults = new ArrayList<>();
+        final Map<MeasureDef, List<CqlEvaluationResult>> resultsByMeasure = new HashMap<>();
 
         // one Library may be linked to multiple Measures
         for (MeasureDef measureDefWithFunctions : measureDefsWithFunctions) {
+            final List<CqlEvaluationResult> finalResults =
+                    resultsByMeasure.computeIfAbsent(measureDefWithFunctions, k -> new ArrayList<>());
 
             // get function for measure-observation from populationDef
             for (GroupDef groupDef : measureDefWithFunctions.groups()) {
                 finalResults.addAll(evaluateMeasureObservations(
-                        context,
-                        libraryIdentifier,
-                        evaluationResult,
-                        subjectTypePart,
-                        groupDef,
-                        measureDefWithFunctions.url()));
+                        evaluationResult, subjectTypePart, groupDef, measureDefWithFunctions));
                 finalResults.addAll(evaluateNonSubjectValueStratifiers(
-                        context,
-                        libraryIdentifier,
-                        evaluationResult,
-                        subjectTypePart,
-                        groupDef,
-                        measureDefWithFunctions.url()));
+                        evaluationResult, subjectTypePart, groupDef, measureDefWithFunctions.url()));
             }
         }
 
-        return finalResults;
+        return resultsByMeasure;
     }
 
-    private static List<CqlEvaluationResult> evaluateMeasureObservations(
-            CqlEngine context,
-            VersionedIdentifier libraryIdentifier,
-            EvaluationResult evaluationResult,
-            String subjectTypePart,
-            GroupDef groupDef,
-            String measureUrl) {
+    private List<CqlEvaluationResult> evaluateMeasureObservations(
+            EvaluationResult evaluationResult, String subjectTypePart, GroupDef groupDef, MeasureDef measureDef) {
 
         // measure observations to evaluate
         final List<PopulationDef> measureObservationPopulations = groupDef.populations().stream()
@@ -114,21 +137,16 @@ public class FunctionEvaluationHandler {
 
         for (PopulationDef populationDef : measureObservationPopulations) {
             // each measureObservation is evaluated
-            var result = processMeasureObservation(
-                    context, libraryIdentifier, evaluationResult, subjectTypePart, groupDef, populationDef, measureUrl);
+            var result =
+                    processMeasureObservation(evaluationResult, subjectTypePart, groupDef, populationDef, measureDef);
             results.add(result);
         }
 
         return results;
     }
 
-    private static List<CqlEvaluationResult> evaluateNonSubjectValueStratifiers(
-            CqlEngine context,
-            VersionedIdentifier libraryIdentifier,
-            EvaluationResult evaluationResult,
-            String subjectTypePart,
-            GroupDef groupDef,
-            String measureUrl) {
+    private List<CqlEvaluationResult> evaluateNonSubjectValueStratifiers(
+            EvaluationResult evaluationResult, String subjectTypePart, GroupDef groupDef, String measureUrl) {
 
         // get function for non-subject value stratifiers and evaluate for each populationDef
         final List<StratifierDef> stratifierDefs = groupDef.stratifiers().stream()
@@ -143,8 +161,8 @@ public class FunctionEvaluationHandler {
 
         for (StratifierDef stratDef : stratifierDefs) {
             // each stratifier (could be multiple defined in component)
-            var result = processNonSubValueStratifiers(
-                    context, libraryIdentifier, evaluationResult, subjectTypePart, groupDef, stratDef, measureUrl);
+            var result =
+                    processNonSubValueStratifiers(evaluationResult, subjectTypePart, groupDef, stratDef, measureUrl);
             results.add(result);
         }
 
@@ -159,35 +177,22 @@ public class FunctionEvaluationHandler {
      *   <li>VALUE stratifier (boolean basis): must NOT be a CQL function</li>
      *   <li>NON_SUBJECT_VALUE stratifier: must BE a CQL function with input matching population-basis</li>
      * </ul>
-     *  @param context the CQL engine context
-     *
      * @param measureUrl the measure URL for error messages
      * @param groupDef   the group definition containing stratifiers
      */
-    private static void validateStratifierExpressionTypes(
-            CqlEngine context, VersionedIdentifier libraryIdentifier, String measureUrl, GroupDef groupDef) {
+    private void validateStratifierExpressionTypes(String measureUrl, GroupDef groupDef) {
 
         for (StratifierDef stratifierDef : groupDef.stratifiers()) {
             if (stratifierDef.isCriteriaStratifier()) {
                 // CRITERIA stratifier: must NOT be a function
-                validateNotFunction(context, libraryIdentifier, measureUrl, stratifierDef.expression(), "CRITERIA");
+                validateNotFunction(measureUrl, stratifierDef.expression(), "CRITERIA");
             } else if (!stratifierDef.isNonSubjectValueStratifier()) {
                 // VALUE stratifier (boolean basis): must NOT be a function
                 if (stratifierDef.isCriteriaStratifier()) {
-                    validateNotFunction(
-                            context,
-                            libraryIdentifier,
-                            measureUrl,
-                            stratifierDef.expression(),
-                            "VALUE (subject-based)");
+                    validateNotFunction(measureUrl, stratifierDef.expression(), "VALUE (subject-based)");
                 } else {
                     for (var component : stratifierDef.components()) {
-                        validateNotFunction(
-                                context,
-                                libraryIdentifier,
-                                measureUrl,
-                                component.expression(),
-                                "VALUE (subject-based)");
+                        validateNotFunction(measureUrl, component.expression(), "VALUE (subject-based)");
                     }
                 }
             }
@@ -198,23 +203,17 @@ public class FunctionEvaluationHandler {
     /**
      * Validates that an expression is NOT a CQL function definition.
      *
-     * @param context        the CQL engine context
      * @param measureUrl     the measure URL for error messages
      * @param expression     the expression name to check
      * @param stratifierType the type of stratifier for error messages
      */
-    private static void validateNotFunction(
-            CqlEngine context,
-            VersionedIdentifier libraryIdentifier,
-            String measureUrl,
-            String expression,
-            String stratifierType) {
+    private void validateNotFunction(String measureUrl, String expression, String stratifierType) {
 
         if (expression == null || expression.isBlank()) {
             return;
         }
 
-        if (isExpressionFunctionRef(context, libraryIdentifier, expression)) {
+        if (isExpressionFunctionRef(expression)) {
             throw new InvalidRequestException(
                     ("%s stratifier expression '%s' must NOT be a CQL function definition for measure: %s. "
                                     + "Only NON_SUBJECT_VALUE stratifiers (non-boolean population basis with component criteria) "
@@ -227,14 +226,14 @@ public class FunctionEvaluationHandler {
      * For a given measure observation population, do an ad-hoc function evaluation and
      * accumulate the results that will be subsequently added to the CQL evaluation result.
      */
-    private static CqlEvaluationResult processMeasureObservation(
-            CqlEngine context,
-            VersionedIdentifier libraryIdentifier,
+    private CqlEvaluationResult processMeasureObservation(
             EvaluationResult evaluationResult,
             String subjectTypePart,
             GroupDef groupDef,
             PopulationDef populationDef,
-            String measureUrl) {
+            MeasureDef measureDef) {
+
+        final String measureUrl = measureDef.url();
 
         if (populationDef.getCriteriaReference() == null) {
             // We screwed up building the PopulationDef, somehow
@@ -248,11 +247,11 @@ public class FunctionEvaluationHandler {
         // function that will be evaluated
         var observationExpression = populationDef.expression();
         // get expression from criteriaPopulation reference
-        var criteriaExpressionInput = groupDef.populations().stream()
+        var criteriaPopulation = groupDef.populations().stream()
                 .filter(populationDefInner -> populationDefInner.id().equals(criteriaPopulationId))
-                .map(PopulationDef::expression)
                 .findFirst()
                 .orElse(null);
+        var criteriaExpressionInput = criteriaPopulation == null ? null : criteriaPopulation.expression();
 
         var optExpressionResult = tryGetExpressionResult(criteriaExpressionInput, evaluationResult);
         if (optExpressionResult.isEmpty()) {
@@ -260,8 +259,16 @@ public class FunctionEvaluationHandler {
         }
 
         final var expressionResult = optExpressionResult.get();
-        final var resultsIter =
+        final var criteriaItems =
                 getResultIterable(criteriaExpressionInput, evaluationResult, expressionResult, subjectTypePart);
+        final var resultsIter = applySetMembership && isNamedOnce(measureDef, populationDef)
+                ? SubjectMembership.classify(groupDef, subjectTypePart, new CqlEvaluationResult(evaluationResult), true)
+                        .itemsToObserve(groupDef, criteriaPopulation, criteriaItems)
+                : criteriaItems;
+        if (resultsIter == null) {
+            return new CqlEvaluationResult();
+        }
+
         // make new expression name for uniquely extracting results
         // this will be used in MeasureEvaluator
         var expressionName = criteriaPopulationId + "-" + observationExpression;
@@ -285,8 +292,6 @@ public class FunctionEvaluationHandler {
 
         for (var result : resultsIter) {
             final ExpressionResult observationResult = evaluateMeasureObservationFunction(
-                    context,
-                    libraryIdentifier,
                     observationExpression,
                     groupDef.isBooleanBasis(),
                     getFunctionArguments(groupDef, result),
@@ -301,6 +306,22 @@ public class FunctionEvaluationHandler {
     }
 
     /**
+     * Whether no other observation in the measure stores its results under the same name. If one does,
+     * both read the first set of results, so those must cover every item and not only the ones that
+     * the first group keeps.
+     */
+    private static boolean isNamedOnce(MeasureDef measureDef, PopulationDef observation) {
+        return measureDef.groups().stream()
+                        .flatMap(group -> group.populations().stream())
+                        .filter(other -> other.type() == MeasurePopulationType.MEASUREOBSERVATION)
+                        .filter(other ->
+                                Objects.equals(other.getCriteriaReference(), observation.getCriteriaReference())
+                                        && Objects.equals(other.expression(), observation.expression()))
+                        .count()
+                == 1;
+    }
+
+    /**
      * For a given non-subject based stratifier(s), do an ad-hoc function evaluation against group populations and
      * accumulate the results that will be subsequently added to the CQL evaluation result.
      *
@@ -312,9 +333,7 @@ public class FunctionEvaluationHandler {
      *       Falls back to subject-level stratification - the scalar value applies to all resources for that subject.</li>
      * </ul>
      */
-    private static CqlEvaluationResult processNonSubValueStratifiers(
-            CqlEngine context,
-            VersionedIdentifier libraryIdentifier,
+    private CqlEvaluationResult processNonSubValueStratifiers(
             EvaluationResult evaluationResult,
             String subjectTypePart,
             GroupDef groupDef,
@@ -325,21 +344,12 @@ public class FunctionEvaluationHandler {
 
         for (StratifierComponentDef componentDef : stratifierDef.components()) {
             processNonSubValueStratifier(
-                    context,
-                    libraryIdentifier,
-                    evaluationResult,
-                    subjectTypePart,
-                    groupDef,
-                    measureUrl,
-                    componentDef,
-                    evalResult);
+                    evaluationResult, subjectTypePart, groupDef, measureUrl, componentDef, evalResult);
         }
         return evalResult;
     }
 
-    private static void processNonSubValueStratifier(
-            CqlEngine context,
-            VersionedIdentifier libraryIdentifier,
+    private void processNonSubValueStratifier(
             EvaluationResult evaluationResult,
             String subjectTypePart,
             GroupDef groupDef,
@@ -362,7 +372,7 @@ public class FunctionEvaluationHandler {
         // MeasureEvaluator.handleNonBooleanBasisComponent() will use the fallback path
         boolean isFunction;
         try {
-            isFunction = isExpressionFunctionRef(context, libraryIdentifier, stratifierExpression);
+            isFunction = isExpressionFunctionRef(stratifierExpression);
         } catch (Exception e) {
             throw new StratifierExpressionNotFoundException(stratifierExpression, measureUrl, e);
         }
@@ -414,11 +424,7 @@ public class FunctionEvaluationHandler {
 
             for (var result : resultsIter) {
                 final ExpressionResult functionResult = evaluateNonSubValueStratifiersFunction(
-                        context,
-                        libraryIdentifier,
-                        stratifierExpression,
-                        getFunctionArguments(groupDef, result),
-                        exceptionMessageIfNotFunction);
+                        stratifierExpression, getFunctionArguments(groupDef, result), exceptionMessageIfNotFunction);
                 // Each entry pairs the input parameter passed to the stratifier function with the
                 // heterogeneous CQL value the function returned. Iteration order is the order
                 // populationDef results were iterated.
@@ -475,16 +481,13 @@ public class FunctionEvaluationHandler {
                 + "Expected Number or String.");
     }
 
-    private static ExpressionResult evaluateMeasureObservationFunction(
-            CqlEngine cqlEngine,
-            VersionedIdentifier libraryIdentifier,
+    private ExpressionResult evaluateMeasureObservationFunction(
             String functionExpression,
             boolean isBooleanBasis,
             List<Value> functionArguments,
             String exceptionMessageIfNotFunction) {
 
-        if (!(resolveExpressionRef(cqlEngine, libraryIdentifier, functionExpression)
-                instanceof FunctionDef functionDef)) {
+        if (!(resolveExpressionRef(functionExpression) instanceof FunctionDef functionDef)) {
             throw new InvalidRequestException(
                     "Measure observation %s does not reference a function definition".formatted(functionExpression));
         }
@@ -500,34 +503,37 @@ public class FunctionEvaluationHandler {
             }
         }
 
-        final ExpressionResult expressionResult = executeCqlFunction(
-                cqlEngine, libraryIdentifier, functionExpression, functionArguments, exceptionMessageIfNotFunction);
+        final ExpressionResult expressionResult =
+                executeCqlFunction(functionExpression, functionArguments, exceptionMessageIfNotFunction);
 
         validateObservationResult(functionArguments, expressionResult.getValue());
 
         return expressionResult;
     }
 
-    private static ExpressionResult evaluateNonSubValueStratifiersFunction(
-            CqlEngine cqlEngine,
-            VersionedIdentifier libraryIdentifier,
-            String functionExpression,
-            List<Value> functionArguments,
-            String exceptionMessageIfNotFunction) {
+    private ExpressionResult evaluateNonSubValueStratifiersFunction(
+            String functionExpression, List<Value> functionArguments, String exceptionMessageIfNotFunction) {
 
-        return executeCqlFunction(
-                cqlEngine, libraryIdentifier, functionExpression, functionArguments, exceptionMessageIfNotFunction);
+        return executeCqlFunction(functionExpression, functionArguments, exceptionMessageIfNotFunction);
     }
 
-    private static ExpressionResult executeCqlFunction(
-            CqlEngine cqlEngine,
-            VersionedIdentifier libraryIdentifier,
-            String functionExpression,
-            List<Value> functionArguments,
-            String exceptionMessageIfNotFunction) {
+    private ExpressionResult executeCqlFunction(
+            String functionExpression, List<Value> functionArguments, String exceptionMessageIfNotFunction) {
+
+        // A subject's item is often in several populations, and measures can share a function. Keyed by
+        // reference because hashing a CQL value walks the whole resource.
+        final Map<Object, ExpressionResult> resultsByArgument =
+                functionResults.computeIfAbsent(functionExpression, k -> new IdentityHashMap<>());
+        final Object argument = functionArguments.isEmpty() ? NO_ARGUMENT : functionArguments.get(0);
+        final ExpressionResult previous = resultsByArgument.get(argument);
+        if (previous != null) {
+            return previous;
+        }
 
         try {
-            return tryExecuteCqlFunction(cqlEngine, libraryIdentifier, functionExpression, functionArguments);
+            final ExpressionResult result = tryExecuteCqlFunction(functionExpression, functionArguments);
+            resultsByArgument.put(argument, result);
+            return result;
 
         } catch (RuntimeException exception) {
             if (exception.getMessage().contains(DOES_NOT_HAVE_FUNCTION)) {
@@ -543,17 +549,11 @@ public class FunctionEvaluationHandler {
      * Execute a CQL function against the new CQL DSL passing in a function expression name and
      * zero or more arguments.
      *
-     * @param engine CQL Engine to run function
-     * @param libraryIdentifier Library to run against
      * @param functionExpression The name of the function expression
      * @param functionArguments Zero or more arguments to the function
      * @return ExpressionResults from CQL execution corresponding the function expression
      */
-    private static ExpressionResult tryExecuteCqlFunction(
-            CqlEngine engine,
-            VersionedIdentifier libraryIdentifier,
-            String functionExpression,
-            List<Value> functionArguments) {
+    private ExpressionResult tryExecuteCqlFunction(String functionExpression, List<Value> functionArguments) {
 
         final EvaluationFunctionRef evaluationFunctionRef =
                 buildEvaluationFunctionRef(functionExpression, functionArguments);
@@ -673,13 +673,12 @@ public class FunctionEvaluationHandler {
         result.addExpressionResult(CqlExpressionValue.ofRaw(expressionName, functionResults, evaluatedResources));
     }
 
-    private static boolean isExpressionFunctionRef(
-            CqlEngine cqlEngine, VersionedIdentifier libraryIdentifier, String expressionName) {
+    private boolean isExpressionFunctionRef(String expressionName) {
         if (expressionName == null || expressionName.isBlank()) {
             throw new InvalidRequestException("Expression name is null or blank");
         }
 
-        return isExpressionFunctionRef(resolveExpressionRef(cqlEngine, libraryIdentifier, expressionName));
+        return isExpressionFunctionRef(resolveExpressionRef(expressionName));
     }
 
     private static boolean isExpressionFunctionRef(ExpressionDef expressionDef) {
@@ -689,15 +688,21 @@ public class FunctionEvaluationHandler {
     /**
      * This method assumes that the CqlEngine has already been initialized for the given librar(y/ies).
      */
-    private static ExpressionDef resolveExpressionRef(
-            CqlEngine cqlEngine, VersionedIdentifier libraryIdentifier, String expressionName) {
+    private ExpressionDef resolveExpressionRef(String expressionName) {
 
-        final Library library = cqlEngine.getEnvironment().resolveLibrary(libraryIdentifier);
+        final ExpressionDef resolved = expressionDefs.get(expressionName);
+        if (resolved != null) {
+            return resolved;
+        }
+
+        final Library library = engine.getEnvironment().resolveLibrary(libraryIdentifier);
 
         if (library == null) {
             throw new InvalidRequestException("Could not resolve CQL library: %s".formatted(libraryIdentifier));
         }
 
-        return Libraries.resolveExpressionRef(expressionName, library);
+        final ExpressionDef expressionDef = Libraries.resolveExpressionRef(expressionName, library);
+        expressionDefs.put(expressionName, expressionDef);
+        return expressionDef;
     }
 }

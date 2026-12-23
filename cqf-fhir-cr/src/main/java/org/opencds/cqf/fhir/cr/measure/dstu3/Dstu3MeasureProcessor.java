@@ -1,6 +1,7 @@
 package org.opencds.cqf.fhir.cr.measure.dstu3;
 
 import ca.uhn.fhir.context.FhirContext;
+import ca.uhn.fhir.context.FhirVersionEnum;
 import ca.uhn.fhir.repository.IRepository;
 import ca.uhn.fhir.rest.server.exceptions.InvalidRequestException;
 import com.google.common.annotations.VisibleForTesting;
@@ -19,17 +20,19 @@ import org.hl7.fhir.dstu3.model.MeasureReport;
 import org.hl7.fhir.dstu3.model.Parameters;
 import org.hl7.fhir.instance.model.api.IBaseBundle;
 import org.hl7.fhir.instance.model.api.IPrimitiveType;
-import org.opencds.cqf.cql.engine.fhir.model.Dstu3FhirModelResolver;
 import org.opencds.cqf.cql.engine.runtime.Interval;
 import org.opencds.cqf.fhir.cql.Engines;
 import org.opencds.cqf.fhir.cql.LibraryEngine;
+import org.opencds.cqf.fhir.cql.engine.retrieve.RetrieveCachingDataProvider;
 import org.opencds.cqf.fhir.cr.measure.MeasureEvaluationOptions;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureEvalType;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureEvaluationResultHandler;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureProcessorTimeUtils;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureReportType;
+import org.opencds.cqf.fhir.cr.measure.common.MeasureSession;
 import org.opencds.cqf.fhir.cr.measure.common.MultiLibraryIdMeasureEngineDetails;
 import org.opencds.cqf.fhir.cr.measure.common.SubjectProvider;
+import org.opencds.cqf.fhir.utility.model.FhirModelResolverCache;
 import org.opencds.cqf.fhir.utility.repository.FederatedRepository;
 import org.opencds.cqf.fhir.utility.repository.InMemoryFhirRepository;
 
@@ -166,7 +169,10 @@ public class Dstu3MeasureProcessor {
         var subjects = subjectProvider.getSubjects(actualRepo, subjectIds).toList();
         var evalType = getMeasureEvalType(reportType, subjects);
         var context = Engines.forRepository(
-                this.repository, this.measureEvaluationOptions.getEvaluationSettings(), additionalData);
+                this.repository,
+                this.measureEvaluationOptions.getEvaluationSettings(),
+                additionalData,
+                List.of(RetrieveCachingDataProvider::new));
 
         var measureLibraryIdEngineDetails = buildLibraryIdEngineDetails(measure);
 
@@ -188,8 +194,13 @@ public class Dstu3MeasureProcessor {
 
         // populate results from Library $evaluate
         if (!subjects.isEmpty()) {
-            var results = MeasureEvaluationResultHandler.getEvaluationResults(
-                    subjectIds, zonedMeasurementPeriod, context, measureLibraryIdEngineDetails, parametersMap);
+            var results = new MeasureSession(
+                            context,
+                            measureLibraryIdEngineDetails,
+                            zonedMeasurementPeriod,
+                            parametersMap,
+                            measureEvaluationOptions.getApplyScoringSetMembership())
+                    .evaluate(subjectIds);
 
             // Process Criteria Expression Results
             measureEvaluationResultHandler.processResults(
@@ -257,7 +268,8 @@ public class Dstu3MeasureProcessor {
 
     private Map<String, Object> resolveParameterMap(Parameters parameters) {
         Map<String, Object> parameterMap = new HashMap<>();
-        Dstu3FhirModelResolver modelResolver = new Dstu3FhirModelResolver();
+        // Cached because creating a resolver reads the whole FHIR model, which takes tens of milliseconds
+        var modelResolver = FhirModelResolverCache.resolverForVersion(FhirVersionEnum.DSTU3);
         parameters.getParameter().forEach(param -> {
             Object value;
             if (param.hasResource()) {

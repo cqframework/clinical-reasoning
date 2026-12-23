@@ -1,6 +1,7 @@
 package org.opencds.cqf.fhir.cr.measure.r4;
 
 import ca.uhn.fhir.context.FhirContext;
+import ca.uhn.fhir.context.FhirVersionEnum;
 import ca.uhn.fhir.repository.IRepository;
 import ca.uhn.fhir.rest.server.exceptions.InvalidRequestException;
 import ca.uhn.fhir.rest.server.exceptions.ResourceNotFoundException;
@@ -26,7 +27,6 @@ import org.hl7.fhir.r4.model.Measure;
 import org.hl7.fhir.r4.model.MeasureReport;
 import org.hl7.fhir.r4.model.Parameters;
 import org.opencds.cqf.cql.engine.execution.CqlEngine;
-import org.opencds.cqf.cql.engine.fhir.model.R4FhirModelResolver;
 import org.opencds.cqf.cql.engine.runtime.Interval;
 import org.opencds.cqf.fhir.cql.LibraryEngine;
 import org.opencds.cqf.fhir.cql.VersionedIdentifiers;
@@ -38,10 +38,12 @@ import org.opencds.cqf.fhir.cr.measure.common.MeasureEvaluationResultHandler;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureProcessorTimeUtils;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureReference;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureReportType;
+import org.opencds.cqf.fhir.cr.measure.common.MeasureSession;
 import org.opencds.cqf.fhir.cr.measure.common.MultiLibraryIdMeasureEngineDetails;
 import org.opencds.cqf.fhir.cr.measure.common.SupportingEvidenceMode;
 import org.opencds.cqf.fhir.cr.measure.r4.utils.R4DateHelper;
 import org.opencds.cqf.fhir.cr.measure.r4.utils.R4MeasureServiceUtils;
+import org.opencds.cqf.fhir.utility.model.FhirModelResolverCache;
 import org.opencds.cqf.fhir.utility.search.Searches;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -368,6 +370,10 @@ public class R4MeasureProcessor {
                 context);
     }
 
+    /**
+     * Does the work that does not depend on the subject. Prepare once and pass the result to
+     * {@link #preparedEvaluateMultiMeasuresWithCqlEngine} for each batch of subjects.
+     */
     public MultiMeasuresPreparedContext prepareEvaluateMultiMeasuresWithCqlEngine(
             List<Measure> measures,
             @Nullable ZonedDateTime periodStart,
@@ -432,6 +438,21 @@ public class R4MeasureProcessor {
             this.multiLibraryIdMeasureEngineDetails = multiLibraryIdMeasureEngineDetails;
             this.parametersMap = parametersMap;
         }
+
+        private MeasureSession session;
+
+        /** The session for this engine, kept so that evaluating subjects one call at a time stays cheap. */
+        private MeasureSession sessionFor(CqlEngine engine) {
+            if (session == null || session.engine() != engine) {
+                session = new MeasureSession(
+                        engine,
+                        multiLibraryIdMeasureEngineDetails,
+                        zonedMeasurementPeriod,
+                        parametersMap,
+                        measureEvaluationOptions.getApplyScoringSetMembership());
+            }
+            return session;
+        }
     }
 
     public CompositeEvaluationResultsPerMeasure evaluateMultiMeasuresWithCqlEngine(
@@ -471,12 +492,7 @@ public class R4MeasureProcessor {
                 periodEnd);
 
         // populate results from Library $evaluate
-        return MeasureEvaluationResultHandler.getEvaluationResults(
-                subjects,
-                preparedContext.zonedMeasurementPeriod,
-                context,
-                preparedContext.multiLibraryIdMeasureEngineDetails,
-                preparedContext.parametersMap);
+        return preparedContext.sessionFor(context).evaluate(subjects);
     }
 
     private MultiLibraryIdMeasureEngineDetails getMultiLibraryIdMeasureEngineDetails(List<Measure> measures) {
@@ -560,7 +576,8 @@ public class R4MeasureProcessor {
         }
 
         Map<String, Object> parameterMap = new HashMap<>();
-        R4FhirModelResolver modelResolver = new R4FhirModelResolver();
+        // Cached because creating a resolver reads the whole FHIR model, which takes tens of milliseconds
+        var modelResolver = FhirModelResolverCache.resolverForVersion(FhirVersionEnum.R4);
         parameters.getParameter().forEach(param -> {
             Object value;
             if (param.hasResource()) {

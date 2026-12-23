@@ -25,6 +25,7 @@ import org.hl7.fhir.r4.model.Parameters;
 import org.hl7.fhir.r4.model.Resource;
 import org.opencds.cqf.cql.engine.execution.CqlEngine;
 import org.opencds.cqf.fhir.cql.Engines;
+import org.opencds.cqf.fhir.cql.engine.retrieve.RetrieveCachingDataProvider;
 import org.opencds.cqf.fhir.cr.measure.MeasureEvaluationOptions;
 import org.opencds.cqf.fhir.cr.measure.common.CompositeEvaluationResultsPerMeasure;
 import org.opencds.cqf.fhir.cr.measure.common.CqlEvaluationResult;
@@ -259,7 +260,12 @@ public class R4MultiMeasureService implements R4MeasureEvaluatorSingle, R4Measur
 
         var evalType = r4MeasureServiceUtilsToUse.getMeasureEvalType(reportType, subjectToUse);
 
-        var context = Engines.forRepository(resolvedRepo, this.measureEvaluationOptions.getEvaluationSettings(), null);
+        // Data does not change during the operation, so the measures can share what they retrieve
+        var context = Engines.forRepository(
+                resolvedRepo,
+                this.measureEvaluationOptions.getEvaluationSettings(),
+                null,
+                List.of(RetrieveCachingDataProvider::new));
 
         var preparedContext = r4ProcessorToUse.prepareEvaluateMultiMeasuresWithCqlEngine(
                 measures, periodStart, periodEnd, parameters, context);

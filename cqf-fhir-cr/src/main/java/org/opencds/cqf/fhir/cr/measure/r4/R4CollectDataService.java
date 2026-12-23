@@ -18,6 +18,7 @@ import org.hl7.fhir.r4.model.Parameters;
 import org.hl7.fhir.r4.model.Resource;
 import org.opencds.cqf.cql.engine.execution.CqlEngine;
 import org.opencds.cqf.fhir.cql.Engines;
+import org.opencds.cqf.fhir.cql.engine.retrieve.RetrieveCachingDataProvider;
 import org.opencds.cqf.fhir.cr.measure.MeasureEvaluationOptions;
 import org.opencds.cqf.fhir.cr.measure.common.CompositeEvaluationResultsPerMeasure;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureEvalType;
@@ -68,17 +69,24 @@ public class R4CollectDataService {
 
         List<String> subjectList = getSubjects(subject, practitioner, subjectProvider);
 
-        var context =
-                Engines.forRepository(this.repository, this.measureEvaluationOptions.getEvaluationSettings(), null);
+        var context = Engines.forRepository(
+                this.repository,
+                this.measureEvaluationOptions.getEvaluationSettings(),
+                null,
+                List.of(RetrieveCachingDataProvider::new));
 
         var foldedMeasure = repository.read(Measure.class, measureId);
+
+        var measures = List.of(foldedMeasure);
+        var preparedContext = processor.prepareEvaluateMultiMeasuresWithCqlEngine(
+                measures, periodStart, periodEnd, parameters, context);
 
         if (!subjectList.isEmpty()) {
             for (String patient : subjectList) {
                 var subjects = Collections.singletonList(patient);
 
-                var compositeEvaluationResultsPerMeasure = processor.evaluateMeasureWithCqlEngine(
-                        subjects, foldedMeasure, periodStart, periodEnd, parameters, context);
+                var compositeEvaluationResultsPerMeasure = processor.preparedEvaluateMultiMeasuresWithCqlEngine(
+                        subjects, measures, periodStart, periodEnd, parameters, context, preparedContext);
 
                 // add resources per subject to Parameters
                 addReports(
@@ -92,8 +100,8 @@ public class R4CollectDataService {
                         compositeEvaluationResultsPerMeasure);
             }
         } else {
-            var compositeEvaluationResultsPerMeasure = processor.evaluateMeasureWithCqlEngine(
-                    subjectList, foldedMeasure, periodStart, periodEnd, parameters, context);
+            var compositeEvaluationResultsPerMeasure = processor.preparedEvaluateMultiMeasuresWithCqlEngine(
+                    subjectList, measures, periodStart, periodEnd, parameters, context, preparedContext);
             addReports(
                     processor,
                     measureId,

@@ -1,6 +1,5 @@
 package org.opencds.cqf.fhir.cql.engine.retrieve
 
-import com.google.common.collect.Iterables
 import org.opencds.cqf.cql.engine.data.CompositeDataProvider
 import org.opencds.cqf.cql.engine.model.ModelResolver
 import org.opencds.cqf.cql.engine.retrieve.RetrieveProvider
@@ -61,6 +60,6 @@ class FederatedDataProvider(
             )
         }
 
-        return Iterables.concat(results.filterNotNull())
+        return results.filterNotNull().asSequence().flatten().asIterable()
     }
 }

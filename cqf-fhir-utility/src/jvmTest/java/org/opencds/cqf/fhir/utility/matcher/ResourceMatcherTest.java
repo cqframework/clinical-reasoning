@@ -23,8 +23,11 @@ import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
 import org.apache.commons.lang3.NotImplementedException;
+import org.hl7.fhir.instance.model.api.IBase;
 import org.hl7.fhir.instance.model.api.IBaseResource;
+import org.hl7.fhir.r4.model.Address;
 import org.hl7.fhir.r4.model.DateTimeType;
+import org.hl7.fhir.r4.model.DateType;
 import org.hl7.fhir.r4.model.Encounter;
 import org.hl7.fhir.r4.model.Endpoint;
 import org.hl7.fhir.r4.model.Enumerations.PublicationStatus;
@@ -32,7 +35,9 @@ import org.hl7.fhir.r4.model.Measure;
 import org.hl7.fhir.r4.model.Observation;
 import org.hl7.fhir.r4.model.Observation.ObservationStatus;
 import org.hl7.fhir.r4.model.Organization;
+import org.hl7.fhir.r4.model.Patient;
 import org.hl7.fhir.r4.model.Period;
+import org.hl7.fhir.r4.model.Quantity;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -493,7 +498,7 @@ class ResourceMatcherTest {
 
             args.add(Arguments.of("identifier", params, measure, true));
         }
-        // 6 Measure with identifier matching on system only
+        // 6 [system]|[value] needs both (FHIR token search): the system alone is not a match
         {
             var measure = new Measure();
             measure.addIdentifier().setSystem("http://system.com");
@@ -501,15 +506,68 @@ class ResourceMatcherTest {
             var params = new ArrayList<IQueryParameterType>();
             params.add(new TokenParam().setSystem("http://system.com").setValue("value1"));
 
-            args.add(Arguments.of("identifier", params, measure, true));
+            args.add(Arguments.of("identifier", params, measure, false));
         }
-        // 7 Measure with identifier matching on value only
+        // 7 [system]|[value] needs both: the value alone is not a match
         {
             var measure = new Measure();
             measure.addIdentifier().setValue("value1");
 
             var params = new ArrayList<IQueryParameterType>();
             params.add(new TokenParam().setSystem("http://system.com").setValue("value1"));
+
+            args.add(Arguments.of("identifier", params, measure, false));
+        }
+        // 7a Same system, another value: not a match (a conditional create must not find another item's token)
+        {
+            var measure = new Measure();
+            measure.addIdentifier().setSystem("http://system.com").setValue("value2");
+
+            var params = new ArrayList<IQueryParameterType>();
+            params.add(new TokenParam().setSystem("http://system.com").setValue("value1"));
+
+            args.add(Arguments.of("identifier", params, measure, false));
+        }
+        // 7b [value] matches whatever the system
+        {
+            var measure = new Measure();
+            measure.addIdentifier().setSystem("http://system.com").setValue("value1");
+
+            var params = new ArrayList<IQueryParameterType>();
+            params.add(new TokenParam().setValue("value1"));
+
+            args.add(Arguments.of("identifier", params, measure, true));
+        }
+        // 7c [system]| matches on the system
+        {
+            var measure = new Measure();
+            measure.addIdentifier().setSystem("http://system.com").setValue("value1");
+
+            var params = new ArrayList<IQueryParameterType>();
+            params.add(new TokenParam().setSystem("http://system.com"));
+            var other = new ArrayList<IQueryParameterType>();
+            other.add(new TokenParam().setSystem("http://other.com"));
+
+            args.add(Arguments.of("identifier", params, measure, true));
+            args.add(Arguments.of("identifier", other, measure, false));
+        }
+        // 7d |[value] needs an identifier with no system
+        {
+            var measure = new Measure();
+            measure.addIdentifier().setSystem("http://system.com").setValue("value1");
+
+            var params = new ArrayList<IQueryParameterType>();
+            params.add(new TokenParam().setSystem("").setValue("value1"));
+
+            args.add(Arguments.of("identifier", params, measure, false));
+        }
+        // 7e |[value] matches an identifier with no system
+        {
+            var measure = new Measure();
+            measure.addIdentifier().setValue("value1");
+
+            var params = new ArrayList<IQueryParameterType>();
+            params.add(new TokenParam().setSystem("").setValue("value1"));
 
             args.add(Arguments.of("identifier", params, measure, true));
         }
@@ -524,8 +582,111 @@ class ResourceMatcherTest {
 
             args.add(Arguments.of("identifier", params, measure, true));
         }
+        // An empty value with no system (identifier=) matches no identifier.
+        {
+            var measure = new Measure();
+            measure.addIdentifier().setSystem("http://system.com").setValue("value1");
+
+            var params = new ArrayList<IQueryParameterType>();
+            params.add(new TokenParam(null, ""));
+
+            args.add(Arguments.of("identifier", params, measure, false));
+        }
 
         return args;
+    }
+
+    /** A Period or dateTime from FHIR strings, so each element keeps its precision. */
+    private static Period period(String start, String end) {
+        var p = new Period();
+        if (start != null) p.setStartElement(new DateTimeType(start));
+        if (end != null) p.setEndElement(new DateTimeType(end));
+        return p;
+    }
+
+    private boolean matches(String search, IBase target) {
+        var param = new DateParam(search);
+        return resourceMatcher.isMatchDate(param, target);
+    }
+
+    @Test
+    void isMatchDate_eachPrefix_onRangesAtTheirPrecision() {
+        // https://hl7.org/fhir/R4/search.html#prefix: eq, the search range contains the target's;
+        // gt/lt, the range above/below the search value overlaps the target's.
+        var p = period("2026-01-01", "2026-02-28");
+        assertTrue(matches("2026", p));
+        assertTrue(matches("eq2026", p));
+        assertFalse(matches("2026-01", p));
+        assertTrue(matches("ne2026-01", p));
+        assertFalse(matches("ne2026", p));
+        assertTrue(matches("lt2026-01-15", p));
+        assertFalse(matches("lt2026-01-01", p));
+        assertTrue(matches("le2026-01-01", p));
+        assertFalse(matches("le2025-12-31", p));
+        assertTrue(matches("le2026-01-01T10:00:00Z", period("2026-01-01T09:00:00Z", null)));
+        assertTrue(matches("gt2026-02-27", p));
+        assertFalse(matches("gt2026-02-28", p));
+        assertTrue(matches("ge2026-02-28", p));
+        assertFalse(matches("ge2026-03-01", p));
+        assertTrue(matches("sa2025-12-31", p));
+        assertFalse(matches("sa2026-01-01", p));
+        assertTrue(matches("eb2026-03-01", p));
+        assertFalse(matches("eb2026-02-28", p));
+        assertThrows(UnsupportedOperationException.class, () -> matches("ap2026-01-15", p));
+        // An open side reaches forever.
+        var open = period("2026-01-01", null);
+        assertTrue(matches("ge2030-01-01", open));
+        assertFalse(matches("eq2026", open));
+        assertFalse(matches("eb2030-01-01", open));
+        // No value to compare: no match.
+        assertFalse(resourceMatcher.isPeriodMatch(new DateParam(), null, null));
+    }
+
+    @Test
+    void isMatchDate_aDateCoversItsWholeDay() {
+        // A Period that ends on the 15th is not after the 15th.
+        assertFalse(matches("gt2026-01-15", period("2026-01-14", "2026-01-15T18:00:00Z")));
+        // A date-only end covers the whole day.
+        assertTrue(matches("ge2026-12-31T10:00:00Z", period("2026-01-01", "2026-12-31")));
+        // A day contains the times in it; no prefix is eq.
+        var at = new DateTimeType("2026-01-15T10:00:00Z");
+        assertTrue(matches("2026-01-15", at));
+        assertFalse(matches("2026-01-16", at));
+        assertTrue(matches("2026-01", new DateType("2026-01-15")));
+        // A Period that only overlaps the day is not contained in it (eq is containment, not overlap).
+        assertFalse(matches("eq2026-01-15", period("2026-01-15T10:00:00Z", "2026-01-20")));
+        assertTrue(matches("eq2026-01", period("2026-01-15T10:00:00Z", "2026-01-20")));
+        // Times are instants.
+        var d = createDate("2026-01-15");
+        assertTrue(resourceMatcher.isDateMatch(new DateParam(ParamPrefixEnum.EQUAL, d), d));
+        assertTrue(resourceMatcher.isPeriodMatch(new DateParam(ParamPrefixEnum.GREATERTHAN, d), null, null));
+    }
+
+    @Test
+    void isMatchDate_withAnotherTypeThanADateOrPeriod_throws() {
+        var param = new DateParam(ParamPrefixEnum.EQUAL, createDate("2026-01-15"));
+        assertThrows(UnsupportedOperationException.class, () -> resourceMatcher.isMatchDate(param, new Quantity()));
+        assertThrows(UnsupportedOperationException.class, () -> resourceMatcher.isMatchDate(param, new Patient()));
+    }
+
+    @Test
+    void matches_referenceParameterWithResolveIsType_checksTheReferencedType() {
+        // Observation's "patient" parameter is `Observation.subject.where(resolve() is Patient)`.
+        // resolve() can't follow a reference in memory, so the type is read from the reference.
+        var forPatient = new Observation();
+        forPatient.getSubject().setReference("Patient/p1");
+        var forGroup = new Observation();
+        forGroup.getSubject().setReference("Group/p1");
+        var absolute = new Observation();
+        absolute.getSubject().setReference("http://example.org/fhir/Patient/p1");
+
+        List<IQueryParameterType> params = List.of(new ReferenceParam("Patient/p1"));
+
+        assertTrue(resourceMatcher.matches("patient", params, forPatient));
+        assertFalse(resourceMatcher.matches("patient", params, forGroup));
+        assertTrue(resourceMatcher.matches("subject", params, forPatient));
+        assertTrue(resourceMatcher.matches(
+                "patient", List.of(new ReferenceParam("http://example.org/fhir/Patient/p1")), absolute));
     }
 
     private static Date createDate(String dateStr) {
@@ -619,6 +780,26 @@ class ResourceMatcherTest {
         var matcher = new ResourceMatcherDSTU3();
         var timing = new org.hl7.fhir.dstu3.model.Timing();
         assertThrows(NotImplementedException.class, () -> matcher.getDateRange(timing));
+    }
+
+    @Test
+    void periodBounds_keepEachElementsPrecision_inEveryVersion() {
+        var dstu3 = new org.hl7.fhir.dstu3.model.Period()
+                .setStartElement(new org.hl7.fhir.dstu3.model.DateTimeType("2026-01-01"))
+                .setEndElement(new org.hl7.fhir.dstu3.model.DateTimeType("2026-12-31"));
+        var r5 = new org.hl7.fhir.r5.model.Period()
+                .setStartElement(new org.hl7.fhir.r5.model.DateTimeType("2026-01-01"))
+                .setEndElement(new org.hl7.fhir.r5.model.DateTimeType("2026-12-31"));
+        var search = new DateParam("ge2026-12-31T10:00:00Z");
+        // The date-only end covers all of Dec 31.
+        assertTrue(new ResourceMatcherDSTU3().isMatchDate(search, dstu3));
+        assertTrue(new ResourceMatcherR5().isMatchDate(search, r5));
+        // Anything but a Period falls back to getDateRange, which refuses it.
+        var timing = new org.hl7.fhir.r5.model.Timing();
+        assertThrows(RuntimeException.class, () -> new ResourceMatcherR5().getPeriodBounds(timing));
+        var address = new org.hl7.fhir.dstu3.model.Address();
+        assertThrows(UnsupportedOperationException.class, () -> new ResourceMatcherDSTU3().getPeriodBounds(address));
+        assertThrows(UnsupportedOperationException.class, () -> resourceMatcher.getPeriodBounds(new Address()));
     }
 
     @Test

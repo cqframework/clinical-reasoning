@@ -2,7 +2,7 @@ package org.opencds.cqf.fhir.utility
 
 import kotlin.math.max
 import kotlin.math.min
-import org.hl7.fhir.instance.model.api.IPrimitiveType
+import org.opencds.cqf.fhir.instance.model.api.IPrimitiveType
 
 object Canonicals {
     /**

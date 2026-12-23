@@ -11,6 +11,8 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  *   server:
  *     base-path: /fhir          # servlet mount path
  *     fhir-version: R4          # R4 or DSTU3
+ *     content-root: ./content   # optional: serve a folder of FHIR JSON instead of an empty
+ *                               # in-memory store (IG or KALM layout, auto-detected)
  * </pre>
  */
 @ConfigurationProperties(prefix = "cqf.server")
@@ -22,6 +24,22 @@ public class ServerProperties {
     private String basePath = "/fhir";
 
     private String fhirVersion = "R4";
+
+    /**
+     * A folder of FHIR resources to serve, laid out as an IG ({@code input/...}) or a KALM project
+     * ({@code src/fhir/<type>/<id>.json} for definitions, {@code
+     * tests/data/fhir/patient/<id>/<type>/<id>.json} for patient data). Reads and writes go to the
+     * files. Unset: an empty in-memory store.
+     */
+    private String contentRoot;
+
+    public String getContentRoot() {
+        return contentRoot;
+    }
+
+    public void setContentRoot(String contentRoot) {
+        this.contentRoot = contentRoot;
+    }
 
     public String getBasePath() {
         return basePath;

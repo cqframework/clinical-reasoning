@@ -15,6 +15,12 @@ import org.opencds.cqf.fhir.utility.Libraries.getVersion
 import org.opencds.cqf.fhir.utility.dstu3.AttachmentUtil
 
 object CqlContent {
+    /**
+     * User data on a Library read from a folder: the [java.nio.file.Path] of the .cql file its
+     * content came from.
+     */
+    const val CQL_SOURCE_PATH_TAG = "cqlSourcePath"
+
     @JvmStatic
     fun loadCqlContent(resource: IBaseResource, resourcePath: Path) {
 
@@ -77,6 +83,8 @@ object CqlContent {
         val cqlContent = getCqlContent(resourcePath, cqlPath)
         // validateContentMatchesLibrary(cqlContent, expectedVersion, expectedName);
         cqlContentAttacher.accept(resource, cqlContent)
+        // Where the text came from, so a cache can drop the Library when the .cql file changes.
+        resource.setUserData(CQL_SOURCE_PATH_TAG, resourcePath.resolve(cqlPath).normalize())
     }
 
     @JvmStatic

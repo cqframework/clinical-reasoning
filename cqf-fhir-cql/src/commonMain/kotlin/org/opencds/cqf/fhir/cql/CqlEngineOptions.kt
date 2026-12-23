@@ -1,6 +1,5 @@
 package org.opencds.cqf.fhir.cql
 
-import java.util.StringJoiner
 import org.opencds.cqf.cql.engine.debug.DebugMap
 import org.opencds.cqf.cql.engine.execution.CqlEngine
 
@@ -84,16 +83,17 @@ class CqlEngineOptions {
     }
 
     override fun toString(): String {
-        return StringJoiner(", ", CqlEngineOptions::class.java.simpleName + "[", "]")
-            .add("options=$options")
-            .add("isDebugLoggingEnabled=$isDebugLoggingEnabled")
-            .add("debugMap=" + (if (debugMap != null) "configured" else "null"))
-            .add("shouldExpandValueSets=$shouldExpandValueSets")
-            .add("pageSize=$pageSize")
-            .add("maxCodesPerQuery=$maxCodesPerQuery")
-            .add("queryBatchThreshold=$queryBatchThreshold")
-            .add("enableHedisCompatibilityMode=" + this.isEnableHedisCompatibilityMode)
-            .toString()
+        return listOf(
+                "options=$options",
+                "isDebugLoggingEnabled=$isDebugLoggingEnabled",
+                "debugMap=" + (if (debugMap != null) "configured" else "null"),
+                "shouldExpandValueSets=$shouldExpandValueSets",
+                "pageSize=$pageSize",
+                "maxCodesPerQuery=$maxCodesPerQuery",
+                "queryBatchThreshold=$queryBatchThreshold",
+                "enableHedisCompatibilityMode=" + this.isEnableHedisCompatibilityMode,
+            )
+            .joinToString(", ", CqlEngineOptions::class.simpleName + "[", "]")
     }
 
     companion object {

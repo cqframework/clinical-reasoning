@@ -1,6 +1,6 @@
 [versions]
 hapi = "9.0.0"
-cql = "5.9.0"
+cql = "5.10.0"
 
 kotlin = "2.3.20"
 
@@ -12,6 +12,7 @@ commons-compress = "1.28.0"
 commons-codec = "1.21.0"
 
 kotlin-logging = "8.0.01"
+kotlinx-datetime = "0.7.1"
 slf4j = "2.0.17"
 slf4j-test = "3.0.3"
 
@@ -90,6 +91,7 @@ spring-boot-autoconfigure = { module = "org.springframework.boot:spring-boot-aut
 
 # Logging
 kotlin-logging = { module = "io.github.oshai:kotlin-logging", version.ref = "kotlin-logging" }
+kotlinx-datetime = { module = "org.jetbrains.kotlinx:kotlinx-datetime", version.ref = "kotlinx-datetime" }
 slf4j-api = { module = "org.slf4j:slf4j-api", version.ref = "slf4j" }
 slf4j-simple = { module = "org.slf4j:slf4j-simple", version.ref = "slf4j" }
 slf4j-test = { module = "com.github.valfirst:slf4j-test", version.ref = "slf4j-test" }

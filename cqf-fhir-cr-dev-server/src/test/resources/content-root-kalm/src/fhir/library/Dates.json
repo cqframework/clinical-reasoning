@@ -1,0 +1,10 @@
+{
+  "resourceType": "Library",
+  "id": "Dates",
+  "url": "http://example.org/fhir/Library/Dates",
+  "version": "0.1.0",
+  "name": "Dates",
+  "status": "draft",
+  "type": { "coding": [{ "system": "http://terminology.hl7.org/CodeSystem/library-type", "code": "logic-library" }] },
+  "content": [{ "contentType": "text/cql", "url": "../../cql/Dates.cql" }]
+}

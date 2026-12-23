@@ -1,19 +1,29 @@
 package org.opencds.cqf.fhir.utility.repository.ig
 
 import ca.uhn.fhir.context.FhirContext
+import ca.uhn.fhir.context.FhirVersionEnum
 import ca.uhn.fhir.model.api.IQueryParameterType
 import ca.uhn.fhir.parser.DataFormatException
 import ca.uhn.fhir.parser.IParser
 import ca.uhn.fhir.repository.IRepository
 import ca.uhn.fhir.rest.api.EncodingEnum
 import ca.uhn.fhir.rest.api.MethodOutcome
+import ca.uhn.fhir.rest.api.RestSearchParameterTypeEnum
+import ca.uhn.fhir.rest.param.DateParam
+import ca.uhn.fhir.rest.param.ReferenceParam
+import ca.uhn.fhir.rest.param.StringParam
+import ca.uhn.fhir.rest.param.TokenParam
+import ca.uhn.fhir.rest.param.UriParam
 import ca.uhn.fhir.rest.server.exceptions.ForbiddenOperationException
+import ca.uhn.fhir.rest.server.exceptions.InvalidRequestException
 import ca.uhn.fhir.rest.server.exceptions.NotImplementedOperationException
+import ca.uhn.fhir.rest.server.exceptions.PreconditionFailedException
 import ca.uhn.fhir.rest.server.exceptions.ResourceNotFoundException
 import ca.uhn.fhir.rest.server.exceptions.UnclassifiedServerFailureException
 import ca.uhn.fhir.util.BundleBuilder
 import com.google.common.cache.Cache
 import com.google.common.cache.CacheBuilder
+import com.google.common.collect.ArrayListMultimap
 import com.google.common.collect.Multimap
 import java.io.FileNotFoundException
 import java.io.FileOutputStream
@@ -22,6 +32,7 @@ import java.net.URLDecoder
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.attribute.FileTime
 import java.util.Optional
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -145,6 +156,36 @@ constructor(
         this.operationProvider = operationProvider
     }
 
+    /**
+     * The files this repository last wrote or deleted itself: when it wrote each one (its modified
+     * time then), or [GONE] for one it deleted. A file watcher uses [wroteLast] to tell the
+     * repository's own changes, which it has already cached, from changes made outside it.
+     */
+    private val ownChanges = ConcurrentHashMap<Path, FileTime>()
+
+    /**
+     * Whether the file is as this repository left it: written by it and not modified since, or
+     * deleted by it and not there. False for a file changed by anything else after the repository's
+     * own change.
+     */
+    fun wroteLast(path: Path): Boolean {
+        val time = ownChanges[path] ?: return false
+        return try {
+            if (time == GONE) !Files.exists(path)
+            else Files.exists(path) && Files.getLastModifiedTime(path) == time
+        } catch (e: IOException) {
+            false
+        }
+    }
+
+    private fun recordOwnChange(path: Path, deleted: Boolean) {
+        try {
+            ownChanges[path] = if (deleted) GONE else Files.getLastModifiedTime(path)
+        } catch (e: IOException) {
+            ownChanges.remove(path)
+        }
+    }
+
     /** Clears all cached resources and path indexes maintained by the repository. */
     fun clearCache() {
         this.resourceCache.invalidateAll()
@@ -152,12 +193,26 @@ constructor(
 
     /**
      * Removes cached entries for the specified file system paths from both the resource cache and
-     * the internal path index.
+     * the internal path index, and the Libraries whose CQL content was read from one of them.
      *
      * @param paths the set of paths to evict from the cache
      */
     fun clearCache(paths: Iterable<Path>) {
         this.resourceCache.invalidateAll(paths)
+        // A Library holds the text of the .cql file it points to, read in with it: a changed .cql
+        // file changes it too.
+        val cql =
+            paths
+                .map { it.toAbsolutePath().normalize() }
+                .filter { it.toString().endsWith(".cql") }
+                .toSet()
+        if (cql.isNotEmpty()) {
+            this.resourceCache.asMap().entries.removeIf { (_, cached) ->
+                val source =
+                    cached.orElse(null)?.getUserData(CqlContent.CQL_SOURCE_PATH_TAG) as? Path
+                source != null && source.toAbsolutePath().normalize() in cql
+            }
+        }
     }
 
     /**
@@ -230,6 +285,7 @@ constructor(
                 resource!!.setUserData(SOURCE_PATH_TAG, path)
                 this.resourceCache.put(path, Optional.of(resource))
             }
+            recordOwnChange(path, deleted = false)
         } catch (e: IOException) {
             throw UnclassifiedServerFailureException(500, "Unable to write resource to path $path")
         } catch (e: SecurityException) {
@@ -365,6 +421,12 @@ constructor(
         resource: T,
         headers: MutableMap<String?, String?>?,
     ): MethodOutcome {
+        // Conditional create: an earlier copy the If-None-Exist query finds is returned, not
+        // duplicated.
+        val existing = findExisting(resource.javaClass, ifNoneExistOf(headers))
+        if (existing != null) {
+            return MethodOutcome(existing.idElement, false).also { it.resource = existing }
+        }
         requireNotNull(resource.idElement.idPart) { "resource id cannot be null" }
 
         val assignment =
@@ -416,6 +478,65 @@ constructor(
         }
 
         return resourceType.cast(resource)
+    }
+
+    /** Bundle.entry.response.status is required (1..1): what happened to the entry. */
+    private fun withStatus(response: IBaseBackboneElement?, status: String): IBaseBackboneElement? {
+        if (response != null)
+            fhirContext.newTerser().setElement<IBaseBackboneElement>(response, "status", status)
+        return response
+    }
+
+    private fun ifNoneExistOf(headers: Map<String?, String?>?): String? =
+        headers?.entries?.firstOrNull { it.key.equals("If-None-Exist", ignoreCase = true) }?.value
+
+    /**
+     * Conditional create (If-None-Exist): the one resource of this type the query finds, or null. A
+     * query that finds more than one is a 412, as the FHIR spec requires.
+     */
+    private fun findExisting(
+        resourceType: Class<out IBaseResource>,
+        query: String?,
+    ): IBaseResource? {
+        if (query.isNullOrBlank()) return null
+        val def = fhirContext.getResourceDefinition(resourceType)
+        val params: Multimap<String?, MutableList<IQueryParameterType?>?> =
+            ArrayListMultimap.create()
+        for (pair in query.substringAfter('?').split('&').filter { it.isNotEmpty() }) {
+            val name = URLDecoder.decode(pair.substringBefore('='), StandardCharsets.UTF_8)
+            val value = URLDecoder.decode(pair.substringAfter('=', ""), StandardCharsets.UTF_8)
+            val sp =
+                def.getSearchParam(name)
+                    ?: throw InvalidRequestException(
+                        "Unknown search parameter in If-None-Exist: $name"
+                    )
+            val param: IQueryParameterType =
+                when (sp.paramType) {
+                    RestSearchParameterTypeEnum.TOKEN -> TokenParam()
+                    RestSearchParameterTypeEnum.REFERENCE -> ReferenceParam()
+                    RestSearchParameterTypeEnum.DATE -> DateParam()
+                    RestSearchParameterTypeEnum.URI -> UriParam()
+                    RestSearchParameterTypeEnum.STRING -> StringParam()
+                    // The resource matcher cannot compare the others (number, quantity, composite).
+                    else ->
+                        throw InvalidRequestException(
+                            "If-None-Exist on a ${sp.paramType.code} parameter is not supported: $name"
+                        )
+                }
+            param.setValueAsQueryToken(fhirContext, name, null, value)
+            params.put(name, mutableListOf(param))
+        }
+        @Suppress("UNCHECKED_CAST")
+        val bundleType =
+            fhirContext.getResourceDefinition("Bundle").implementingClass as Class<IBaseBundle>
+        val found =
+            BundleHelper.getEntryResources(this.search(bundleType, resourceType, params, null)!!)
+        if (found.size > 1) {
+            throw PreconditionFailedException(
+                "If-None-Exist matched ${found.size} ${def.name} resources: $query"
+            )
+        }
+        return found.firstOrNull()
     }
 
     /**
@@ -472,6 +593,7 @@ constructor(
             try {
                 this.resourceCache.invalidate(existingPath)
                 Files.deleteIfExists(existingPath)
+                recordOwnChange(existingPath, deleted = true)
             } catch (e: IOException) {
                 throw UnclassifiedServerFailureException(
                     500,
@@ -516,6 +638,7 @@ constructor(
                 deleted = Files.deleteIfExists(path)
                 if (deleted) {
                     this.resourceCache.invalidate(path)
+                    recordOwnChange(path, deleted = true)
                     break
                 }
             } catch (e: IOException) {
@@ -661,67 +784,99 @@ constructor(
         BundleHelper.getEntry<IBaseBackboneElement>(transaction)
             .forEach(
                 Consumer { e: IBaseBackboneElement? ->
-                    if (BundleHelper.isEntryRequestPut(version, e!!)) {
-                        val resource = BundleHelper.getEntryResource(version, e)
-                        this.update(resource!!, headers)
-                        val location = resource.idElement.value
-                        BundleHelper.addEntry(
-                            returnBundle!!,
-                            newEntryWithResponse(
-                                version,
-                                newResponseWithLocation(version, location),
-                            ),
-                        )
-                    } else if (BundleHelper.isEntryRequestPost(version, e)) {
-                        val resource = BundleHelper.getEntryResource(version, e)
-                        if (!resource!!.idElement.hasIdPart()) {
-                            resource.setId(UUID.randomUUID().toString())
-                        }
-                        this.create(resource, headers)
-                        val location = resource.idElement.value
-                        BundleHelper.addEntry(
-                            returnBundle!!,
-                            newEntryWithResponse(
-                                version,
-                                newResponseWithLocation(version, location),
-                            ),
-                        )
-                    } else if (BundleHelper.isEntryRequestDelete(version, e)) {
-                        val requestId = BundleHelper.getEntryRequestId(version, e)
-                        if (requestId == null) {
-                            throw ResourceNotFoundException("Trying to delete an entry without id")
-                        }
-                        val requestUrl = BundleHelper.getEntryRequestUrl(version, e)
-                        val resourceType = Canonicals.getResourceType(requestUrl!!)
-                        val resourceClass =
-                            fhirContext.getResourceDefinition(resourceType).implementingClass
-                        this.delete(
-                            resourceClass,
-                            requestId.withResourceType(resourceType),
-                            headers,
-                        )
-                        BundleHelper.addEntry(
-                            returnBundle!!,
-                            newEntryWithResponse(
-                                version,
-                                newResponseWithLocation(version, requestUrl),
-                            ),
-                        )
-                    } else if (
-                        BundleHelper.isEntryRequestGet(version, e) &&
-                            BundleHelper.getEntryRequestUrl(version, e)!!.contains("?")
-                    ) {
-                        val searchResult =
-                            executeSearchUrl(BundleHelper.getEntryRequestUrl(version, e)!!, headers)
-                        BundleHelper.addEntry(returnBundle!!, newEntryWithResource(searchResult))
-                    } else {
-                        throw NotImplementedOperationException(
-                            "Transaction only supports PUT, POST, DELETE, or search-style GET"
-                        )
-                    }
+                    BundleHelper.addEntry(returnBundle!!, transactionEntry(version, e!!, headers))
                 }
             )
         return returnBundle
+    }
+
+    /** The response entry for one transaction entry, after carrying it out. */
+    private fun transactionEntry(
+        version: FhirVersionEnum,
+        e: IBaseBackboneElement,
+        headers: MutableMap<String?, String?>?,
+    ): IBaseBackboneElement? =
+        when {
+            BundleHelper.isEntryRequestPut(version, e) -> transactionPut(version, e, headers)
+            BundleHelper.isEntryRequestPost(version, e) -> transactionPost(version, e, headers)
+            BundleHelper.isEntryRequestDelete(version, e) -> transactionDelete(version, e, headers)
+            BundleHelper.isEntryRequestGet(version, e) &&
+                BundleHelper.getEntryRequestUrl(version, e)!!.contains("?") ->
+                newEntryWithResource(
+                    executeSearchUrl(BundleHelper.getEntryRequestUrl(version, e)!!, headers)
+                )
+            else ->
+                throw NotImplementedOperationException(
+                    "Transaction only supports PUT, POST, DELETE, or search-style GET"
+                )
+        }
+
+    private fun responseEntry(
+        version: FhirVersionEnum,
+        location: String?,
+        status: String,
+    ): IBaseBackboneElement? =
+        newEntryWithResponse(
+            version,
+            withStatus(newResponseWithLocation(version, location), status),
+        )
+
+    private fun transactionPut(
+        version: FhirVersionEnum,
+        e: IBaseBackboneElement,
+        headers: MutableMap<String?, String?>?,
+    ): IBaseBackboneElement? {
+        val resource = BundleHelper.getEntryResource(version, e)
+        this.update(resource!!, headers)
+        return responseEntry(version, resource.idElement.value, "200 OK")
+    }
+
+    /**
+     * A POST creates the resource, unless its If-None-Exist finds an earlier copy: then that is the
+     * answer.
+     */
+    private fun transactionPost(
+        version: FhirVersionEnum,
+        e: IBaseBackboneElement,
+        headers: MutableMap<String?, String?>?,
+    ): IBaseBackboneElement? {
+        val resource = BundleHelper.getEntryResource(version, e)
+        val existing =
+            findExisting(
+                resource!!.javaClass,
+                fhirContext.newTerser().getSinglePrimitiveValueOrNull(e, "request.ifNoneExist"),
+            )
+        if (existing != null) {
+            return responseEntry(
+                version,
+                "${existing.fhirType()}/${existing.idElement.idPart}",
+                "200 OK",
+            )
+        }
+        if (!resource.idElement.hasIdPart()) {
+            resource.setId(UUID.randomUUID().toString())
+        }
+        this.create(resource, headers)
+        return responseEntry(
+            version,
+            "${resource.fhirType()}/${resource.idElement.idPart}",
+            "201 Created",
+        )
+    }
+
+    private fun transactionDelete(
+        version: FhirVersionEnum,
+        e: IBaseBackboneElement,
+        headers: MutableMap<String?, String?>?,
+    ): IBaseBackboneElement? {
+        val requestId =
+            BundleHelper.getEntryRequestId(version, e)
+                ?: throw ResourceNotFoundException("Trying to delete an entry without id")
+        val requestUrl = BundleHelper.getEntryRequestUrl(version, e)
+        val resourceType = Canonicals.getResourceType(requestUrl!!)
+        val resourceClass = fhirContext.getResourceDefinition(resourceType).implementingClass
+        this.delete(resourceClass, requestId.withResourceType(resourceType), headers)
+        return responseEntry(version, requestUrl, "204 No Content")
     }
 
     protected fun <R : IBaseResource> invokeOperation(
@@ -759,6 +914,9 @@ constructor(
     }
 
     companion object {
+        /** Marks a file the repository deleted (see [wroteLast]). */
+        private val GONE: FileTime = FileTime.fromMillis(Long.MIN_VALUE)
+
         // Metadata fields attached to resources that are read from the repository
         // This fields are used to determine if a resource is external, and to
         // maintain the original encoding of the resource.

@@ -1,0 +1,15 @@
+{
+  "resourceType": "PlanDefinition",
+  "id": "dated",
+  "url": "http://example.org/fhir/PlanDefinition/dated",
+  "status": "draft",
+  "library": ["http://example.org/fhir/Library/Dates|0.1.0"],
+  "action": [
+    {
+      "title": "Only before 2026",
+      "condition": [
+        { "kind": "applicability", "expression": { "language": "text/cql-identifier", "expression": "Before 2026" } }
+      ]
+    }
+  ]
+}

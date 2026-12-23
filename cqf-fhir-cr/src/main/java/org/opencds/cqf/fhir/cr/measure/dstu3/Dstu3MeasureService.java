@@ -9,6 +9,7 @@ import static org.opencds.cqf.fhir.cr.measure.constant.MeasureReportConstants.US
 import static org.opencds.cqf.fhir.cr.measure.constant.MeasureReportConstants.US_COUNTRY_DISPLAY;
 
 import ca.uhn.fhir.repository.IRepository;
+import ca.uhn.fhir.rest.server.exceptions.PreconditionFailedException;
 import ca.uhn.fhir.util.BundleBuilder;
 import java.util.Collections;
 import java.util.List;
@@ -26,6 +27,7 @@ import org.hl7.fhir.dstu3.model.StringType;
 import org.opencds.cqf.fhir.cr.measure.MeasureEvaluationOptions;
 
 public class Dstu3MeasureService implements Dstu3MeasureEvaluatorSingle {
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(Dstu3MeasureService.class);
     private final IRepository repository;
     private final MeasureEvaluationOptions measureEvaluationOptions;
 
@@ -125,6 +127,12 @@ public class Dstu3MeasureService implements Dstu3MeasureEvaluatorSingle {
 
         // set the request to be condition on code == supplemental data
         builder.addTransactionCreateEntry(SUPPLEMENTAL_DATA_SEARCHPARAMETER).conditional("code=supplemental-data");
-        repository.transaction(builder.getBundle());
+        try {
+            repository.transaction(builder.getBundle());
+        } catch (PreconditionFailedException e) {
+            // More than one SearchParameter with code supplemental-data already exists: it is there, so evaluation
+            // can go on.
+            log.warn("More than one supplemental data search parameter exists; not creating another.", e);
+        }
     }
 }

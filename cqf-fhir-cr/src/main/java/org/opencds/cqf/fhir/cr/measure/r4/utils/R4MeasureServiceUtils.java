@@ -21,6 +21,7 @@ import ca.uhn.fhir.rest.param.TokenParam;
 import ca.uhn.fhir.rest.param.UriParam;
 import ca.uhn.fhir.rest.server.exceptions.InvalidRequestException;
 import ca.uhn.fhir.rest.server.exceptions.NotImplementedOperationException;
+import ca.uhn.fhir.rest.server.exceptions.PreconditionFailedException;
 import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
 import java.util.ArrayList;
@@ -130,6 +131,10 @@ public class R4MeasureServiceUtils {
             log.warn(
                     "Error creating supplemental data search parameter. This may be due to the server not supporting transactions.",
                     e);
+        } catch (PreconditionFailedException e) {
+            // More than one SearchParameter with code supplemental-data already exists: it is there, so evaluation
+            // can go on. Left as is; which copy to keep is the repository owner's call.
+            log.warn("More than one supplemental data search parameter exists; not creating another.", e);
         }
     }
 

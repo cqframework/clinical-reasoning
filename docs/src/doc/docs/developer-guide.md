@@ -424,12 +424,18 @@ Results are printed to the console and written as JSON to `cqf-fhir-benchmark/bu
 |-----------|------------------|
 | `Measures.testEvaluate` | R4 `$evaluate-measure` for a single subject |
 | `MeasuresAdditionalData.testEvaluateAdditionalData` | R4 `$evaluate-measure` with a large additional data bundle (~6,300 resources); slow |
+| `MeasurePopulation.evaluate` | R4 population `$evaluate-measure` over a synthetic cohort, for a proportion and a continuous-variable measure |
+| `MeasureMultiple.evaluate` | 1 and 10 measures over the same synthetic cohort in one request |
+| `MeasureMembership.evaluate` | Set membership, scoring and report building for 1,000 to 16,000 members, without CQL evaluation |
+| `MeasurePerMember.rebuiltPerMeasure` / `sharedKnowledge` | Individual reports for members whose charts arrive separately, rebuilding the engine for each member and measure / sharing one `KnowledgeEnvironment` |
 | `PlanDefinitions.testApply` | R4 PlanDefinition `$apply` |
 | `PlanDefinitionsWithGenerate.testApplyWithGenerate` | R4 PlanDefinition `$apply` that generates a Questionnaire |
 | `Questionnaires.testPopulate` | R4 Questionnaire `$populate` |
 | `TerminologyProviders.testSmall` / `testLarge` | ValueSet membership lookups against a small / large ValueSet |
 
 The benchmarks load their FHIR content from the test resources of `cqf-fhir-cr`, which the module consumes through the `testResourcesElements` configuration, so Gradle builds those resources first.
+
+The synthetic measure benchmarks generate their own data instead (`benchmark/measure/synthetic`): one chart Bundle per member, seeded by the member's index so that it is the same in every run. `MeasurePopulation` and `MeasureMultiple` also report `searchesPerEvaluation`, the number of repository searches for member data. It has no noise, so it shows data reuse more reliably than the timings do. JMH adds this counter up over all measurement iterations, so divide it by `Cnt`.
 
 The defaults in the `@Fork`/`@Measurement` annotations are minimal. For comparisons you intend to act on, use at least two forks and several warmup and measurement iterations, and look at the reported error, not just the score. Scores depend heavily on hardware, so only compare runs made on the same machine, ideally back to back.
 

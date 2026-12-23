@@ -5,6 +5,7 @@ import ca.uhn.fhir.context.RuntimeSearchParam
 import ca.uhn.fhir.fhirpath.IFhirPath
 import ca.uhn.fhir.fhirpath.IFhirPath.IParsedExpression
 import ca.uhn.fhir.model.api.IQueryParameterType
+import ca.uhn.fhir.model.api.TemporalPrecisionEnum
 import ca.uhn.fhir.model.primitive.DateTimeDt
 import ca.uhn.fhir.rest.param.*
 import java.util.*
@@ -76,6 +77,15 @@ actual interface ResourceMatcher {
         if (path.isEmpty() && name!!.startsWith("_")) {
             path = name.substring(1)
         }
+
+        // `resolve()` needs a server to follow the reference; in memory it resolves nothing, so
+        // `Observation?patient=...` (`subject.where(resolve() is Patient)`) never matched. Test the
+        // reference's type from the reference itself instead.
+        path =
+            resolveIsType.replace(path) { m ->
+                val type = m.groupValues[1]
+                ".where(reference.startsWith('$type/') or reference.contains('/$type/'))"
+            }
 
         var pathResult: MutableList<IBase>? = null
         try {
@@ -233,14 +243,15 @@ actual interface ResourceMatcher {
     fun isMatchDate(param: DateParam, pathResult: IBase): Boolean {
         // date, dateTime and instant are PrimitiveType<Date>
         if (pathResult is IPrimitiveType<*>) {
-            val result: Any? = pathResult.value
-            if (result is Date) {
-                return isDateMatch(param, result)
-            } else {
+            if (pathResult.value !is Date) {
                 throw UnsupportedOperationException(
                     "Expected date, found " + pathResult.javaClass.simpleName
                 )
             }
+            return isRangeMatch(param, lowOf(pathResult), highOf(pathResult))
+        } else if (pathResult is ICompositeType && pathResult.fhirType() == "Period") {
+            val (start, end) = getPeriodBounds(pathResult)
+            return isRangeMatch(param, start, end)
         } else {
             throw UnsupportedOperationException(
                 "Expected element of type date, dateTime, instant, Timing or Period, found " +
@@ -249,46 +260,53 @@ actual interface ResourceMatcher {
         }
     }
 
-    fun isDateMatch(param: DateParam, date: Date): Boolean {
-        val compareDate = param.value
-        if (compareDate == null) {
-            return false
-        }
+    /**
+     * A Period's first and last instant, each at the precision of its element (a date-only end
+     * covers the whole day). Null is open on that side.
+     */
+    fun getPeriodBounds(type: ICompositeType): Pair<Date?, Date?> {
+        val range = getDateRange(type)
+        return range.lowerBoundAsInstant to range.upperBoundAsInstant
+    }
 
-        when (param.prefix) {
-            ParamPrefixEnum.EQUAL -> {
-                return date == compareDate
-            }
+    /** A Period from its start and end instants (null is open on that side). */
+    fun isPeriodMatch(param: DateParam, start: Date?, end: Date?): Boolean =
+        isRangeMatch(param, start, end)
 
-            ParamPrefixEnum.LESSTHAN -> {
-                return date.before(compareDate)
-            }
+    /** A single instant (millisecond precision). */
+    fun isDateMatch(param: DateParam, date: Date): Boolean = isRangeMatch(param, date, date)
 
-            ParamPrefixEnum.GREATERTHAN -> {
-                return date.after(compareDate)
-            }
-
-            ParamPrefixEnum.GREATERTHAN_OR_EQUALS -> {
-                return date.after(compareDate) || date == compareDate
-            }
-
-            ParamPrefixEnum.LESSTHAN_OR_EQUALS -> {
-                return date.before(compareDate) || date == compareDate
-            }
-
-            ParamPrefixEnum.NOT_EQUAL -> {
-                return date != compareDate
-            }
-
-            else -> {
-                // ends_before, starts_after, approximate - do not work for single date parameters
-                val msg =
-                    String.format(
-                        "Unsupported DateTime comparison operation %s",
-                        param.prefix.value,
-                    )
-                throw UnsupportedOperationException(msg)
-            }
+    /**
+     * FHIR search on dates: the search value and the target value are each a range (`2026-01-15` is
+     * the whole day; see [endOf]), compared as the prefix says
+     * (https://hl7.org/fhir/R4/search.html#prefix). No prefix is `eq`. `low`/`high` are the
+     * target's first and last instant; null is open on that side.
+     */
+    fun isRangeMatch(param: DateParam, low: Date?, high: Date?): Boolean {
+        val searchLow = param.value ?: return false
+        val searchHigh = endOf(searchLow, param.precision)
+        // eq: the search range contains the target range.
+        val contained =
+            low != null && !low.before(searchLow) && high != null && !high.after(searchHigh)
+        // gt / lt: the range above / below the search value overlaps the target range.
+        val above = high == null || high.after(searchHigh)
+        val below = low == null || low.before(searchLow)
+        return when (param.prefix) {
+            null,
+            ParamPrefixEnum.EQUAL -> contained
+            ParamPrefixEnum.NOT_EQUAL -> !contained
+            ParamPrefixEnum.GREATERTHAN -> above
+            ParamPrefixEnum.LESSTHAN -> below
+            // ge / le: on or after / before the search range, as HAPI's JPA server reads them (a
+            // period that starts on the searched day is le that day).
+            ParamPrefixEnum.GREATERTHAN_OR_EQUALS -> high == null || !high.before(searchLow)
+            ParamPrefixEnum.LESSTHAN_OR_EQUALS -> low == null || !low.after(searchHigh)
+            ParamPrefixEnum.STARTS_AFTER -> low != null && low.after(searchHigh)
+            ParamPrefixEnum.ENDS_BEFORE -> high != null && high.before(searchLow)
+            else ->
+                throw UnsupportedOperationException(
+                    "Unsupported date comparison operation ${param.prefix.value}"
+                )
         }
     }
 
@@ -358,6 +376,29 @@ actual interface ResourceMatcher {
     fun getCodes(codeElement: IBase?): MutableList<TokenParam?>?
 
     companion object {
+        /**
+         * The last instant of the range that starts at [start]: a year, month or day covers all of
+         * it; a time is an instant (comparing times at their precision would make a value built
+         * from a `java.util.Date`, at millisecond precision, never equal a stored dateTime at
+         * second precision).
+         */
+        fun endOf(start: Date, precision: TemporalPrecisionEnum?): Date =
+            when (precision) {
+                TemporalPrecisionEnum.YEAR,
+                TemporalPrecisionEnum.MONTH,
+                TemporalPrecisionEnum.DAY -> Date(precision.add(start, 1).time - 1)
+                else -> start
+            }
+
+        /** The first instant of a date, dateTime or instant (null when it has no value). */
+        fun lowOf(value: IPrimitiveType<*>?): Date? = value?.value as Date?
+
+        /** The last instant of a date, dateTime or instant, at its precision. */
+        fun highOf(value: IPrimitiveType<*>?): Date? {
+            val low = lowOf(value) ?: return null
+            return endOf(low, DateParam(value!!.valueAsString).precision)
+        }
+
         private fun applyModifiers(input: Boolean, token: TokenParam): Boolean {
             if (token.modifier != null && token.modifier != TokenParamModifier.NOT) {
                 throw NotImplementedException(
@@ -383,3 +424,8 @@ actual interface ResourceMatcher {
         }
     }
 }
+
+/**
+ * `.where(resolve() is Patient)` in a search parameter's path: the type the reference must name.
+ */
+private val resolveIsType = Regex("""\.where\(\s*resolve\(\)\s+is\s+([A-Za-z]+)\s*\)""")

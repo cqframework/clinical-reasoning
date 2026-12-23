@@ -8,6 +8,8 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import org.apache.commons.lang3.StringUtils;
+import org.opencds.cqf.cql.engine.runtime.ClassInstance;
+import org.opencds.cqf.fhir.cql.ClassInstanceHelper;
 import org.opencds.cqf.fhir.cr.measure.MeasureStratifierType;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -54,12 +56,17 @@ public interface PopulationBasisValidator {
 
     /**
      * Maps a population basis code to a FHIR-version-specific resource class
-     * (e.g. "Encounter" to {@code org.hl7.fhir.r4.model.Encounter}).
+     * (e.g. "Encounter" to its model class).
      * <p/>
      * Default returns empty. Implementations must override this to enable resource type validation.
      */
     default Optional<String> extractFhirResourceType(String groupPopulationBasisCode) {
         return Optional.empty();
+    }
+
+    /** The FHIR model class that the value has in the version of the measure. */
+    default String classNameOf(ClassInstance value) {
+        return ClassInstanceHelper.getClassName(value);
     }
 
     /**
@@ -72,7 +79,7 @@ public interface PopulationBasisValidator {
      *
      * @param groupPopulationBasisCode the population basis code from the Measure (e.g. "Encounter")
      * @param resourceTypeNames the valid resource type names for the FHIR version (e.g. from ResourceType enum)
-     * @param fhirModelPackage the FHIR model package prefix (e.g. "org.hl7.fhir.r4.model.")
+     * @param fhirModelPackage the FHIR model package prefix
      */
     default Optional<String> resolveResourceType(
             String groupPopulationBasisCode, Collection<String> resourceTypeNames, String fhirModelPackage) {
@@ -111,7 +118,7 @@ public interface PopulationBasisValidator {
             return;
         }
 
-        var resultClasses = StratifierUtils.extractClassesFromSingleOrListResult(wrapper);
+        var resultClasses = StratifierUtils.extractClassesFromSingleOrListResult(wrapper, this::classNameOf);
         var groupPopulationBasisCode = groupDef.getPopulationBasis().code();
         var optResourceClass = extractResourceType(groupPopulationBasisCode);
 
@@ -174,7 +181,7 @@ public interface PopulationBasisValidator {
             return;
         }
 
-        var resultClasses = StratifierUtils.extractClassesFromSingleOrListResult(wrapper);
+        var resultClasses = StratifierUtils.extractClassesFromSingleOrListResult(wrapper, this::classNameOf);
         var groupPopulationBasisCode = groupDef.getPopulationBasis().code();
 
         if (stratifierDef.isCriteriaStratifier()) {

@@ -1483,8 +1483,6 @@ class MeasureStratifierTest {
      * evaluates to a List instead of a single value. Uses "Distinct Encounter Statuses"
      * (patient-level distinct of the patient's Encounter.status), which for patient-9
      * (one finished, one in-progress Encounter) returns {'finished', 'in-progress'}.
-     * Exercises the iterable-value branch in
-     * MeasureMultiSubjectEvaluator.mapToListOfTableEntries via addIterableValueRows.
      * <p/>
      * Issue #909 only specified scalar (single value) behavior for the non-subject + scalar
      * quadrant; a list-returning expression on a non-subject basis is treated as "subject
@@ -1501,9 +1499,6 @@ class MeasureStratifierTest {
                 .subject("Patient/patient-9")
                 .evaluate()
                 .then()
-                .def()
-                .logEvaluationResults()
-                .up()
                 .firstGroup()
                 .firstPopulation()
                 .hasCount(2)

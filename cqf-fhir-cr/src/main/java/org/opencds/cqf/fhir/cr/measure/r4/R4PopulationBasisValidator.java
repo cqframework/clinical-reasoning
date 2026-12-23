@@ -12,7 +12,9 @@ import org.hl7.fhir.r4.model.Quantity;
 import org.hl7.fhir.r4.model.Range;
 import org.hl7.fhir.r4.model.Reference;
 import org.hl7.fhir.r4.model.ResourceType;
+import org.opencds.cqf.cql.engine.runtime.ClassInstance;
 import org.opencds.cqf.cql.engine.runtime.Code;
+import org.opencds.cqf.fhir.cql.ClassInstanceHelper;
 import org.opencds.cqf.fhir.cr.measure.common.PopulationBasisValidator;
 
 /**
@@ -46,6 +48,12 @@ public class R4PopulationBasisValidator implements PopulationBasisValidator {
     @Override
     public Set<String> allowedStratifierValueTypes() {
         return ALLOWED_STRATIFIER_VALUE_TYPES;
+    }
+
+    @Override
+    public String classNameOf(ClassInstance value) {
+        // Converted because codes with a required binding are all enumerations in the model
+        return ClassInstanceHelper.convertToFhirR4(value).getClass().getName();
     }
 
     @Override

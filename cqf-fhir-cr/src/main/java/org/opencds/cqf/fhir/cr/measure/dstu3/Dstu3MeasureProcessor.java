@@ -4,7 +4,6 @@ import ca.uhn.fhir.context.FhirContext;
 import ca.uhn.fhir.context.FhirVersionEnum;
 import ca.uhn.fhir.repository.IRepository;
 import ca.uhn.fhir.rest.server.exceptions.InvalidRequestException;
-import com.google.common.annotations.VisibleForTesting;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -25,13 +24,19 @@ import org.opencds.cqf.fhir.cql.EngineFactoryProvider;
 import org.opencds.cqf.fhir.cql.LibraryEngine;
 import org.opencds.cqf.fhir.cql.RepositoryEngineFactoryProvider;
 import org.opencds.cqf.fhir.cr.measure.MeasureEvaluationOptions;
+import org.opencds.cqf.fhir.cr.measure.common.MeasureDef;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureEvalType;
-import org.opencds.cqf.fhir.cr.measure.common.MeasureEvaluationResultHandler;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureProcessorTimeUtils;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureReportType;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureSession;
 import org.opencds.cqf.fhir.cr.measure.common.MultiLibraryIdMeasureEngineDetails;
 import org.opencds.cqf.fhir.cr.measure.common.SubjectProvider;
+import org.opencds.cqf.fhir.cr.measure.pipeline.EvaluationPlan;
+import org.opencds.cqf.fhir.cr.measure.pipeline.EvidenceEncoder;
+import org.opencds.cqf.fhir.cr.measure.pipeline.MeasurePipeline;
+import org.opencds.cqf.fhir.cr.measure.pipeline.MeasureReports;
+import org.opencds.cqf.fhir.cr.measure.pipeline.MemberResults;
+import org.opencds.cqf.fhir.cr.measure.pipeline.ScoredReport;
 import org.opencds.cqf.fhir.utility.model.FhirModelResolverCache;
 import org.opencds.cqf.fhir.utility.repository.FederatedRepository;
 import org.opencds.cqf.fhir.utility.repository.InMemoryFhirRepository;
@@ -43,7 +48,6 @@ public class Dstu3MeasureProcessor {
     private final MeasureEvaluationOptions measureEvaluationOptions;
     private final SubjectProvider subjectProvider;
     private final FhirContext fhirContext = FhirContext.forDstu3Cached();
-    private final MeasureEvaluationResultHandler measureEvaluationResultHandler;
 
     public Dstu3MeasureProcessor(IRepository repository, MeasureEvaluationOptions measureEvaluationOptions) {
         this(repository, measureEvaluationOptions, new Dstu3RepositorySubjectProvider());
@@ -67,8 +71,6 @@ public class Dstu3MeasureProcessor {
         this.measureEvaluationOptions =
                 measureEvaluationOptions != null ? measureEvaluationOptions : MeasureEvaluationOptions.defaultOptions();
         this.subjectProvider = subjectProvider;
-        this.measureEvaluationResultHandler =
-                new MeasureEvaluationResultHandler(this.measureEvaluationOptions, new Dstu3PopulationBasisValidator());
     }
 
     public MeasureReport evaluateMeasure(
@@ -96,67 +98,12 @@ public class Dstu3MeasureProcessor {
             IBaseBundle additionalData,
             Parameters parameters) {
 
-        return evaluateMeasureCaptureDefs(
-                        measure, periodStart, periodEnd, reportType, subjectIds, additionalData, parameters)
-                .measureReport();
+        return evaluateScored(measure, periodStart, periodEnd, reportType, subjectIds, additionalData, parameters)
+                .report();
     }
 
-    /**
-     * Test-visible evaluation method that captures both MeasureDef and MeasureReport.
-     * <p>
-     * <strong>TEST INFRASTRUCTURE ONLY - DO NOT USE IN PRODUCTION CODE</strong>
-     * </p>
-     * <p>
-     * This overload reads the Measure from the repository by ID and delegates to
-     * evaluateMeasureCaptureDefs(Measure, ...).
-     * </p>
-     *
-     * @param measureId Measure ID
-     * @param periodStart start date string of Measurement Period
-     * @param periodEnd end date string of Measurement Period
-     * @param reportType type of report
-     * @param subjectIds the subjectIds to process
-     * @param additionalData additional data bundle
-     * @param parameters CQL parameters
-     * @return MeasureDefAndDstu3MeasureReport containing both MeasureDef and MeasureReport
-     */
-    @VisibleForTesting
-    MeasureDefAndDstu3MeasureReport evaluateMeasureCaptureDefs(
-            IdType measureId,
-            String periodStart,
-            String periodEnd,
-            String reportType,
-            List<String> subjectIds,
-            IBaseBundle additionalData,
-            Parameters parameters) {
-
-        Measure measure = this.repository.read(Measure.class, measureId);
-        return evaluateMeasureCaptureDefs(
-                measure, periodStart, periodEnd, reportType, subjectIds, additionalData, parameters);
-    }
-
-    /**
-     * Test-visible evaluation method that captures both MeasureDef and MeasureReport.
-     * <p>
-     * <strong>TEST INFRASTRUCTURE ONLY - DO NOT USE IN PRODUCTION CODE</strong>
-     * </p>
-     * <p>
-     * This method is package-private and annotated with @VisibleForTesting to support
-     * test frameworks that need to assert on both pre-scoring state (MeasureDef) and
-     * post-scoring state (MeasureReport).
-     * </p>
-     *
-     * @param measure Measure resource
-     * @param periodStart start date string of Measurement Period
-     * @param periodEnd end date string of Measurement Period
-     * @param reportType type of report
-     * @param subjectIds the subjectIds to process
-     * @param additionalData additional data bundle
-     * @param parameters CQL parameters
-     * @return MeasureDefAndDstu3MeasureReport containing both MeasureDef and MeasureReport
-     */
-    @VisibleForTesting
-    MeasureDefAndDstu3MeasureReport evaluateMeasureCaptureDefs(
+    /** The first report, and what it was made from. */
+    ScoredReport<MeasureReport> evaluateScored(
             Measure measure,
             String periodStart,
             String periodEnd,
@@ -164,13 +111,9 @@ public class Dstu3MeasureProcessor {
             List<String> subjectIds,
             IBaseBundle additionalData,
             Parameters parameters) {
-
         checkMeasureLibrary(measure);
 
         Interval measurementPeriodParams = MeasureProcessorTimeUtils.buildMeasurementPeriod(periodStart, periodEnd);
-
-        // setup MeasureDef
-        var measureDef = new Dstu3MeasureDefBuilder().build(measure);
 
         var actualRepo = this.repository;
         if (additionalData != null) {
@@ -183,7 +126,8 @@ public class Dstu3MeasureProcessor {
                         this.repository, this.measureEvaluationOptions.getEvaluationSettings(), additionalData)
                 .engineFor(null);
 
-        var measureLibraryIdEngineDetails = buildLibraryIdEngineDetails(measure);
+        var measureDef = new Dstu3MeasureDefBuilder().build(measure);
+        var measureLibraryIdEngineDetails = buildLibraryIdEngineDetails(measure, measureDef);
 
         var measureUrls = Optional.ofNullable(measure.getUrl()).map(List::of).orElse(List.of("Unknown Measure URL"));
 
@@ -201,39 +145,27 @@ public class Dstu3MeasureProcessor {
         var zonedMeasurementPeriod = MeasureProcessorTimeUtils.getZonedTimeZoneForEval(
                 MeasureProcessorTimeUtils.getDefaultMeasurementPeriod(measurementPeriodParams, context));
 
-        // populate results from Library $evaluate
-        if (!subjects.isEmpty()) {
-            var results = new MeasureSession(
-                            context,
-                            measureLibraryIdEngineDetails,
-                            zonedMeasurementPeriod,
-                            parametersMap,
-                            measureEvaluationOptions.getMembershipRules())
-                    .evaluate(subjectIds);
+        var session = new MeasureSession(context, measureLibraryIdEngineDetails, zonedMeasurementPeriod, parametersMap);
 
-            // Process Criteria Expression Results
-            measureEvaluationResultHandler.processResults(
-                    fhirContext, results.processMeasureForSuccessOrFailure(measureDef), measureDef, evalType);
-        }
+        var plan =
+                new EvaluationPlan(List.of(measureDef), evalType, measureEvaluationOptions.getSupportingEvidenceMode());
+        var pipeline =
+                new MeasurePipeline(fhirContext, plan, new Dstu3PopulationBasisValidator(), EvidenceEncoder.NONE);
 
-        // extract measurement Period from parameters or CQL to pass to report Builder
-        Interval measurementPeriod =
-                MeasureProcessorTimeUtils.getDefaultMeasurementPeriod(measurementPeriodParams, context);
-
-        // Build Measure Report with Results
-        MeasureReport measureReport = new Dstu3MeasureReportBuilder()
-                .build(measure, measureDef, evalTypeToReportType(evalType), measurementPeriod, subjects);
-
-        return new MeasureDefAndDstu3MeasureReport(measureDef, measureReport);
+        var reports = new MeasureReports<>(
+                List.of(measure),
+                pipeline,
+                new Dstu3MeasureReportBuilder(),
+                evalTypeToReportType(evalType),
+                () -> MeasureProcessorTimeUtils.getDefaultMeasurementPeriod(measurementPeriodParams, context));
+        return reports.first(MemberResults.evaluatedBy(session, subjects));
     }
 
-    private MultiLibraryIdMeasureEngineDetails buildLibraryIdEngineDetails(Measure measure) {
+    private MultiLibraryIdMeasureEngineDetails buildLibraryIdEngineDetails(Measure measure, MeasureDef measureDef) {
 
         var libraryVersionIdentifier = getLibraryVersionIdentifier(measure);
 
         final LibraryEngine libraryEngine = getLibraryEngine();
-
-        var measureDef = new Dstu3MeasureDefBuilder().build(measure);
 
         return MultiLibraryIdMeasureEngineDetails.builder(libraryEngine)
                 .addLibraryIdToMeasureId(new VersionedIdentifier().withId(libraryVersionIdentifier.getId()), measureDef)

@@ -42,7 +42,6 @@ public class FunctionEvaluationHandler {
     private final CqlEngine engine;
     private final VersionedIdentifier libraryIdentifier;
     private final List<MeasureDef> measureDefs;
-    private final MembershipRules rules;
 
     // The same for every subject, so resolved once
     private final Map<String, ExpressionDef> expressionDefs = new HashMap<>();
@@ -54,18 +53,11 @@ public class FunctionEvaluationHandler {
     /**
      * Bound to one library and the measures that use it, for use with any number of subjects in turn.
      *
-     * @param rules what will be applied to the results. Observation functions are not called for
-     *     items that the rules discard.
      */
-    FunctionEvaluationHandler(
-            CqlEngine engine,
-            VersionedIdentifier libraryIdentifier,
-            List<MeasureDef> measureDefs,
-            MembershipRules rules) {
+    FunctionEvaluationHandler(CqlEngine engine, VersionedIdentifier libraryIdentifier, List<MeasureDef> measureDefs) {
         this.engine = engine;
         this.libraryIdentifier = libraryIdentifier;
         this.measureDefs = measureDefs;
-        this.rules = rules;
     }
 
     // Unfortunately, we need this try/catch ceremony until we figure out a better way to check that
@@ -261,9 +253,8 @@ public class FunctionEvaluationHandler {
         final var expressionResult = optExpressionResult.get();
         final var criteriaItems =
                 getResultIterable(criteriaExpressionInput, evaluationResult, expressionResult, subjectTypePart);
-        final var resultsIter = rules.alignsObservations() && isNamedOnce(measureDef, populationDef)
-                ? SubjectMembership.classify(
-                                groupDef, subjectTypePart, new CqlEvaluationResult(evaluationResult), rules)
+        final var resultsIter = isNamedOnce(measureDef, populationDef)
+                ? SubjectMembership.classify(groupDef, subjectTypePart, new CqlEvaluationResult(evaluationResult))
                         .itemsToObserve(groupDef, criteriaPopulation, criteriaItems)
                 : criteriaItems;
         if (resultsIter == null) {
@@ -271,13 +262,11 @@ public class FunctionEvaluationHandler {
         }
 
         // make new expression name for uniquely extracting results
-        // this will be used in MeasureEvaluator
+        // this is how the evaluation of a member finds it
         var expressionName = criteriaPopulationId + "-" + observationExpression;
 
         // Each entry pairs an input from the population with the QuantityDef that the observation
-        // function produced for it. Consumers (PopulationDef, MeasureEvaluator, MeasureScoreCalculator,
-        // MeasureObservationHandler) iterate this list and apply FHIR-identity comparisons via
-        // FhirResourceAndCqlTypeUtils.areObjectsEqual where needed; nothing in the downstream pipeline
+        // function produced for it. Consumers iterate this list; nothing in the downstream pipeline
         // does random-access lookup by input, so a List is sufficient and self-documenting.
         final List<ObservationEntry> functionResults = new ArrayList<>();
         // Identity-keyed: these accumulate engine values whose hashCode walks the whole
@@ -370,7 +359,7 @@ public class FunctionEvaluationHandler {
         // - CQL functions (for resource-level stratification)
         // - Scalar expressions (for subject-level stratification)
         // If it's a scalar expression, skip function processing here;
-        // MeasureEvaluator.handleNonBooleanBasisComponent() will use the fallback path
+        // the evaluation of a member then uses the result of the expression itself
         boolean isFunction;
         try {
             isFunction = isExpressionFunctionRef(stratifierExpression);
@@ -416,7 +405,7 @@ public class FunctionEvaluationHandler {
             final var resultsIter =
                     getResultIterable(populationExpressionName, evaluationResult, expressionResult, subjectTypePart);
             // make new expression name for uniquely extracting results
-            // this will be used in MeasureEvaluator (Criteria population Id and Stratifier Expression)
+            // this is how the evaluation of a member finds it (Criteria population Id and Stratifier Expression)
             var expressionName = popDef.id() + "-" + stratifierExpression;
             final List<FunctionResultEntry> functionResults = new ArrayList<>();
             // Identity-keyed: these accumulate engine values whose hashCode walks the whole

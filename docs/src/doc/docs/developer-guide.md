@@ -326,7 +326,7 @@ Each layer has one job at one level of abstraction. If you need "and" to describ
 
 **5. FHIR Translation - Outbound (Denormalization)**
 
-- Converts evaluated domain representations back to version-specific FHIR resources (e.g., `R4MeasureReportBuilder` converts `MeasureDef` to an R4 `MeasureReport`)
+- Converts evaluated domain representations back to version-specific FHIR resources (e.g., `R4MeasureReportBuilder` converts a `ScoredMeasure` to an R4 `MeasureReport`)
 - Applies response decorations (reporter, extensions, bundling) that are FHIR-version-specific
 - This layer contains version-specific code (one implementation per FHIR version)
 
@@ -345,21 +345,40 @@ The `$evaluate-measure` operation demonstrates how these layers apply concretely
 | Transport Adapter | `MeasureOperationsProvider` | HTTP `@OperationParam` strings | `MeasureReport` (FHIR) |
 | Environment Resolution | `Repositories.proxy()` | Endpoint params (`dataEndpoint`, `terminologyEndpoint`, ...) | Configured `ProxyRepository` |
 | Normalization | `R4MeasureDefBuilder` | R4 `Measure` resource | `MeasureDef` (domain) |
-| Domain Core | `MeasureEvaluator`, `MeasureMultiSubjectEvaluator`, `MeasureReportDefScorer` | `MeasureDef` + configured `IRepository` | `MeasureDef` (evaluated) |
-| Denormalization | `R4MeasureReportBuilder` | `MeasureDef` (evaluated) | R4 `MeasureReport` |
+| Domain Core | `MeasureSession`, `MeasurePipeline`, `MeasureScorer` | `MeasureDef` + configured `IRepository` | `ScoredMeasure` |
+| Denormalization | `R4MeasureReportBuilder` | `ScoredMeasure` | R4 `MeasureReport` |
 | Data Access | `IRepository` (via `ProxyRepository`, `FederatedRepository`) | FHIR search/read calls | FHIR resources |
 
-Summary (population) reports are evaluated one member at a time by `MeasurePipeline`, in `org.opencds.cqf.fhir.cr.measure.pipeline`. Only totals are kept, so memory does not grow with the CQL results of the whole cohort. Its parts are serializable and hold no CQL values or FHIR resources, so a cohort can also be divided between processes:
+#### Measure Evaluation Pipeline
+
+Measure evaluation is a flow of data in one direction, in `org.opencds.cqf.fhir.cr.measure.pipeline`:
+
+```
+Measure ─ def builder ─> MeasureDef                                       (FHIR version → neutral)
+
+members ─ CQL ─> results ─> rows ─┬─ individuals ─────────┬─ score ─> ScoredMeasure
+                                  └─ aggregate (─ merge) ─┘
+
+ScoredMeasure ─ report builder ─> MeasureReport                           (neutral → FHIR version)
+```
+
+- **A batch is the primitive.** Every kind of report, for R4 and DSTU3, takes the same way for a batch of members. One member or one measure is a batch of one, and a single report is the first of a batch.
+- **An individual report is an early exit.** Its rows are scored without those of other members. All other reports need totals over the rows. Nothing else is kept of a member, so memory does not grow with the CQL results of the whole cohort.
+- **Definitions do not change.** `MeasureDef` and its parts describe the measure and never hold results.
+- **Only the ends know a FHIR version.** Membership, strata, totals and scores are the same for all versions. Report builders write down a `ScoredMeasure` and calculate nothing.
+- **No CQL value or FHIR resource crosses a stage.** Rows and totals are serializable, so a cohort can be divided between processes and the totals merged in any order.
 
 | Type | Role |
 |------|------|
-| `EvaluationPlan`, `MeasureDefinition` | What to evaluate: the measures, without results, and the `MembershipRules` |
-| `SubjectResult`, `MeasureResult` | One member's results as rows: items with the populations whose criteria returned them (`raw`) and those they count in (`applied`), observations, strata, supplemental data and errors |
-| `MeasureAccumulator` | Totals for one measure. `merge` combines the totals of parts of a cohort, in any order |
+| `EvaluationPlan` | What to evaluate: the measures and the kind of report |
+| `SubjectResult`, `MeasureResult` | One member's rows: items with the populations they count in, observations, strata, supplemental data and errors |
+| `IndividualDetails` | Evidence and evaluated resources of one member, apart from the rows, for individual reports |
+| `MeasureAccumulator` | Totals for one measure. `merge` combines the totals of parts of a cohort |
+| `ScoredMeasure` | Counts, scores, strata and supplemental data, for a report builder to write |
 
-`MeasurePipeline.score` presents the totals as a scored `MeasureDef`, which `R4MeasureReportBuilder` renders like any other. That def has no subjects or resources. Individual and subject-list reports need them, so they still keep every member's results in a `MeasureDef`, as do all DSTU3 reports.
+CQL evaluates each population's criteria on its own. How populations relate, such as that only items in the denominator count in the numerator, is decided after that by `SubjectMembership`, and always as the measure's scoring requires. There is no option to turn this off. To see intermediate results, take the CQL results, which are the stage before it, or have expressions reported with the supporting evidence extension.
 
-The `Measure` and `MultiMeasure` test harnesses evaluate every summary both ways and require equal reports. `SplitInvarianceTest` checks that merged parts give the same report as the whole.
+`ArchitectureTest` fails the build when a definition gets mutable state, the core depends on a FHIR version, or a report builder depends on evaluation. `SplitInvarianceTest` checks that merged parts give the same report as the whole.
 
 #### Error Architecture
 

@@ -1,13 +1,14 @@
 package org.opencds.cqf.fhir.cr.measure.common;
 
 import jakarta.annotation.Nullable;
-import java.util.Collections;
+import java.io.Serializable;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 
 @SuppressWarnings("squid:S107")
-public class GroupDef {
+/** How a measure defines one group: its scoring, populations and stratifiers. */
+public final class GroupDef implements Serializable {
 
     private final String id;
     private final ConceptDef code;
@@ -18,10 +19,6 @@ public class GroupDef {
     private final CodeDef populationBasis;
     private final CodeDef improvementNotation;
     private final Map<MeasurePopulationType, List<PopulationDef>> populationIndex;
-
-    // Added by Claude Sonnet 4.5 on 2025-12-03
-    // Mutable score field for version-agnostic scoring
-    private Double score;
 
     public GroupDef(
             String id,
@@ -35,8 +32,8 @@ public class GroupDef {
         //
         this.id = id;
         this.code = code;
-        this.stratifiers = stratifiers;
-        this.populations = populations;
+        this.stratifiers = List.copyOf(stratifiers);
+        this.populations = List.copyOf(populations);
         this.populationIndex = index(populations);
         this.measureScoring = measureScoring;
         this.isGroupImpNotation = isGroupImprovementNotation;
@@ -83,7 +80,7 @@ public class GroupDef {
     }
 
     public List<PopulationDef> getPopulationDefs(MeasurePopulationType type) {
-        return this.populationIndex.computeIfAbsent(type, x -> Collections.emptyList());
+        return this.populationIndex.getOrDefault(type, List.of());
     }
 
     /**
@@ -99,22 +96,6 @@ public class GroupDef {
         return this.getPopulationDefs(type).stream()
                 .findFirst()
                 .filter(pop -> pop.id() != null)
-                .orElse(null);
-    }
-
-    // Extracted from R4MeasureReportBuilder.getReportPopulation() by Claude Sonnet 4.5
-    public PopulationDef findPopulationByType(MeasurePopulationType type) {
-        return this.populations.stream()
-                .filter(e -> e.code().first().code().equals(type.toCode()))
-                .findAny()
-                .orElse(null);
-    }
-
-    // Extracted from R4MeasureReportBuilder.buildGroup() loop by Claude Sonnet 4.5
-    public PopulationDef findPopulationById(String id) {
-        return this.populations.stream()
-                .filter(p -> p.id().equals(id))
-                .findFirst()
                 .orElse(null);
     }
 
@@ -176,41 +157,5 @@ public class GroupDef {
 
     public CodeDef getImprovementNotation() {
         return this.improvementNotation;
-    }
-
-    /**
-     * Added by Claude Sonnet 4.5 on 2025-12-02
-     * Get the count for a specific population type in this group.
-     * Moved from R4MeasureReportScorer to make it reusable across FHIR versions.
-     *
-     * @param populationType the MeasurePopulationType to find
-     * @return the count for the population, or 0 if not found
-     */
-    public int getPopulationCount(MeasurePopulationType populationType) {
-        return this.populations.stream()
-                .filter(pop -> pop.type() == populationType)
-                .findFirst()
-                .map(PopulationDef::getCount)
-                .orElse(0);
-    }
-
-    /**
-     * Get the computed score for this group.
-     * Used by version-agnostic MeasureDefScorer.
-     *
-     * @return the score, or null if not yet computed
-     */
-    public Double getScore() {
-        return this.score;
-    }
-
-    public void setScoreAndAdaptToImprovementNotation(Double originalScore) {
-        if ((MeasureScoring.RATIO == measureScoring && hasPopulationType(MeasurePopulationType.MEASUREOBSERVATION))
-                || MeasureScoring.PROPORTION == measureScoring) {
-            this.score = MeasureScoreCalculator.scoreGroupAccordingToIncreaseImprovementNotation(
-                    originalScore, isIncreaseImprovementNotation());
-        } else {
-            this.score = originalScore;
-        }
     }
 }

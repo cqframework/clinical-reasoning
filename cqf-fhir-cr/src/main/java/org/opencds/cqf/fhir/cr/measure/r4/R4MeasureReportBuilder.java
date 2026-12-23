@@ -1,33 +1,26 @@
 package org.opencds.cqf.fhir.cr.measure.r4;
 
-import static org.opencds.cqf.fhir.cql.ClassInstanceHelper.convertToFhirR4;
-import static org.opencds.cqf.fhir.cql.ClassInstanceHelper.getId;
-import static org.opencds.cqf.fhir.cql.ClassInstanceHelper.isFhirResource;
 import static org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType.DATEOFCOMPLIANCE;
 import static org.opencds.cqf.fhir.cr.measure.constant.MeasureConstants.CQFM_CARE_GAP_DATE_OF_COMPLIANCE_EXT_URL;
 import static org.opencds.cqf.fhir.cr.measure.constant.MeasureConstants.EXT_SDE_REFERENCE_URL;
 
-import ca.uhn.fhir.context.FhirVersionEnum;
+import ca.uhn.fhir.context.FhirContext;
 import ca.uhn.fhir.rest.server.exceptions.InternalErrorException;
 import ca.uhn.fhir.rest.server.exceptions.InvalidRequestException;
+import jakarta.annotation.Nullable;
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.Collections;
+import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
 import java.util.UUID;
-import java.util.stream.Collectors;
 import org.apache.commons.lang3.StringUtils;
-import org.hl7.fhir.instance.model.api.IBaseResource;
 import org.hl7.fhir.r4.model.CanonicalType;
 import org.hl7.fhir.r4.model.CodeableConcept;
 import org.hl7.fhir.r4.model.Coding;
 import org.hl7.fhir.r4.model.DomainResource;
 import org.hl7.fhir.r4.model.Extension;
 import org.hl7.fhir.r4.model.IntegerType;
-import org.hl7.fhir.r4.model.ListResource;
 import org.hl7.fhir.r4.model.Measure;
 import org.hl7.fhir.r4.model.Measure.MeasureGroupComponent;
 import org.hl7.fhir.r4.model.Measure.MeasureGroupPopulationComponent;
@@ -35,87 +28,57 @@ import org.hl7.fhir.r4.model.MeasureReport;
 import org.hl7.fhir.r4.model.MeasureReport.MeasureReportGroupComponent;
 import org.hl7.fhir.r4.model.MeasureReport.MeasureReportGroupPopulationComponent;
 import org.hl7.fhir.r4.model.MeasureReport.MeasureReportStatus;
-import org.hl7.fhir.r4.model.MeasureReport.StratifierGroupComponent;
-import org.hl7.fhir.r4.model.MeasureReport.StratifierGroupPopulationComponent;
 import org.hl7.fhir.r4.model.Observation;
+import org.hl7.fhir.r4.model.Period;
 import org.hl7.fhir.r4.model.Reference;
 import org.hl7.fhir.r4.model.Resource;
 import org.hl7.fhir.r4.model.ResourceType;
 import org.hl7.fhir.r4.model.StringType;
-import org.opencds.cqf.cql.engine.runtime.ClassInstance;
 import org.opencds.cqf.cql.engine.runtime.Interval;
-import org.opencds.cqf.cql.engine.runtime.Value;
 import org.opencds.cqf.fhir.cr.measure.common.CodeDef;
 import org.opencds.cqf.fhir.cr.measure.common.ConceptDef;
-import org.opencds.cqf.fhir.cr.measure.common.CqlExpressionValue;
-import org.opencds.cqf.fhir.cr.measure.common.FhirResourceUtils;
-import org.opencds.cqf.fhir.cr.measure.common.GroupDef;
-import org.opencds.cqf.fhir.cr.measure.common.MeasureDef;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureInfo;
-import org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureReportBuilder;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureReportType;
-import org.opencds.cqf.fhir.cr.measure.common.MeasureScoring;
-import org.opencds.cqf.fhir.cr.measure.common.PopulationDef;
-import org.opencds.cqf.fhir.cr.measure.common.SdeDef;
-import org.opencds.cqf.fhir.cr.measure.common.StratifierDef;
-import org.opencds.cqf.fhir.cr.measure.common.StratumDef;
-import org.opencds.cqf.fhir.cr.measure.common.StratumPopulationDef;
-import org.opencds.cqf.fhir.cr.measure.common.StratumValueWrapper;
-import org.opencds.cqf.fhir.cr.measure.common.SupportingEvidenceMode;
 import org.opencds.cqf.fhir.cr.measure.constant.MeasureConstants;
+import org.opencds.cqf.fhir.cr.measure.pipeline.ScoredMeasure;
+import org.opencds.cqf.fhir.cr.measure.pipeline.ScoredMeasure.Group;
+import org.opencds.cqf.fhir.cr.measure.pipeline.ScoredMeasure.Population;
+import org.opencds.cqf.fhir.cr.measure.pipeline.ScoredMeasure.Sde;
 import org.opencds.cqf.fhir.cr.measure.r4.utils.R4DateHelper;
 import org.opencds.cqf.fhir.cr.measure.r4.utils.R4MeasureReportUtils;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
-public class R4MeasureReportBuilder implements MeasureReportBuilder<Measure, MeasureReport, DomainResource> {
-
-    private static final Logger logger = LoggerFactory.getLogger(R4MeasureReportBuilder.class);
-    protected static final String POPULATION_SUBJECT_SET = "POPULATION_SUBJECT_SET";
-
-    private final SupportingEvidenceMode supportingEvidenceMode;
-
-    public R4MeasureReportBuilder() {
-        this(SupportingEvidenceMode.DECLARED);
-    }
-
-    public R4MeasureReportBuilder(SupportingEvidenceMode supportingEvidenceMode) {
-        this.supportingEvidenceMode = Objects.requireNonNull(supportingEvidenceMode);
-    }
+public class R4MeasureReportBuilder implements MeasureReportBuilder<Measure, MeasureReport> {
 
     @Override
     public MeasureReport build(
             Measure measure,
-            MeasureDef measureDef,
+            ScoredMeasure scored,
             MeasureReportType measureReportType,
-            Interval measurementPeriod,
-            List<String> subjectIds) {
+            @Nullable Interval measurementPeriod,
+            @Nullable String subjectId) {
 
-        var report = this.createMeasureReport(measure, measureDef, measureReportType, subjectIds, measurementPeriod);
+        var report = this.createMeasureReport(measure, scored, measureReportType, subjectId, measurementPeriod);
+        var bc = new R4MeasureReportBuilderContext(measure, scored, report);
 
-        var bc = new R4MeasureReportBuilderContext(measure, measureDef, report);
-
-        // buildGroups must be run first to set up the builder context to be able to use
-        // the evaluatedResource references for SDE processing
         buildGroups(bc);
+        scored.sdes().forEach(sde -> buildSDE(bc, sde));
 
-        buildSDEs(bc);
-
-        addEvaluatedResource(bc);
-        addSupplementalData(bc);
-        addEvaluatedExpressions(bc);
-        bc.addOperationOutcomes();
-
-        for (var r : bc.contained().values()) {
-            bc.report().addContained(r);
+        // Only individual reports have these
+        if (bc.isIndividual()) {
+            bc.evaluatedResourceReferences().values().forEach(report::addEvaluatedResource);
         }
+        for (Reference reference : bc.supplementalDataReferences().values()) {
+            report.addExtension(EXT_SDE_REFERENCE_URL, reference);
+        }
+        scored.undeclaredEvidence().values().stream()
+                .map(R4SupportingEvidenceExtension::decode)
+                .forEach(report::addExtension);
 
-        // Copy scores from Def objects (populated by MeasureReportDefScorer in MeasureEvaluationResultHandler)
-        copyScoresFromDef(bc);
-
+        bc.addOperationOutcomes();
+        bc.contained().values().forEach(report::addContained);
         setReportStatus(bc);
-        return bc.report();
+        return report;
     }
 
     private void setReportStatus(R4MeasureReportBuilderContext bc) {
@@ -127,49 +90,16 @@ public class R4MeasureReportBuilder implements MeasureReportBuilder<Measure, Mea
         }
     }
 
-    private void addEvaluatedExpressions(R4MeasureReportBuilderContext bc) {
-        if (bc.report().getType().equals(MeasureReport.MeasureReportType.INDIVIDUAL)) {
-            R4SupportingEvidenceExtension.addSupportingEvidenceExtensions(
-                    bc.report(), bc.measureDef().evaluatedExpressions());
-        }
-    }
-
-    private void addSupplementalData(R4MeasureReportBuilderContext bc) {
-        var report = bc.report();
-
-        for (Reference r : bc.supplementalDataReferences().values()) {
-            report.addExtension(EXT_SDE_REFERENCE_URL, r);
-        }
-    }
-
-    private void addEvaluatedResource(R4MeasureReportBuilderContext bc) {
-        var report = bc.report();
-        // Only add evaluated resources to individual reports
-        if (report.getType() == org.hl7.fhir.r4.model.MeasureReport.MeasureReportType.INDIVIDUAL) {
-            for (Reference r : bc.evaluatedResourceReferences().values()) {
-                report.addEvaluatedResource(r);
-            }
-        }
-    }
-
     private void buildGroups(R4MeasureReportBuilderContext bc) {
         var measure = bc.measure();
-        var measureDef = bc.measureDef();
-        var report = bc.report();
-
-        if (measure.getGroup().size() != measureDef.groups().size()) {
+        var groups = bc.scored().groups();
+        if (measure.getGroup().size() != groups.size()) {
             throw new InternalErrorException(
                     "The Measure has a different number of groups defined than the MeasureDef for Measure: "
                             + measure.getUrl());
         }
-
-        // ASSUMPTION: The groups are in the same order in both the Measure and the
-        // MeasureDef
-        for (int i = 0; i < measure.getGroup().size(); i++) {
-            var measureGroup = measure.getGroup().get(i);
-            var defGroup = measureDef.groups().get(i);
-            var reportGroup = report.addGroup();
-            buildGroup(bc, measureGroup, reportGroup, defGroup);
+        for (int i = 0; i < groups.size(); i++) {
+            buildGroup(bc, measure.getGroup().get(i), bc.report().addGroup(), groups.get(i));
         }
     }
 
@@ -177,21 +107,16 @@ public class R4MeasureReportBuilder implements MeasureReportBuilder<Measure, Mea
             R4MeasureReportBuilderContext bc,
             MeasureGroupComponent measureGroup,
             MeasureReportGroupComponent reportGroup,
-            GroupDef groupDef) {
+            Group group) {
 
-        var groupDefSizeDiff = 0;
-        if (groupDef.hasPopulationType(MeasurePopulationType.DATEOFCOMPLIANCE)) {
-            // dateOfNonCompliance is another population not calculated
-            groupDefSizeDiff = 1;
-        }
-
-        if ((measureGroup.getPopulation().size()) != (groupDef.populations().size() - groupDefSizeDiff)) {
+        // The measure has the date of compliance as an extension rather than a population
+        var dateOfCompliance = group.population(DATEOFCOMPLIANCE);
+        if (measureGroup.getPopulation().size() != group.populations().size() - (dateOfCompliance == null ? 0 : 1)) {
             throw new InvalidRequestException(
                     "The MeasureGroup has a different number of populations defined than the GroupDef for Measure: "
                             + bc.measure().getUrl());
         }
-
-        if (measureGroup.getStratifier().size() != (groupDef.stratifiers().size())) {
+        if (measureGroup.getStratifier().size() != group.stratifiers().size()) {
             throw new InvalidRequestException(
                     "The MeasureGroup has a different number of stratifiers defined than the GroupDef for Measure: "
                             + bc.measure().getUrl());
@@ -199,52 +124,35 @@ public class R4MeasureReportBuilder implements MeasureReportBuilder<Measure, Mea
 
         reportGroup.setCode(measureGroup.getCode());
         reportGroup.setId(measureGroup.getId());
-        // Measure Level Extension
         addMeasureDescription(reportGroup, measureGroup);
-        R4MeasureReportUtils.addExtensionImprovementNotation(reportGroup, groupDef);
-
-        for (int i = 0; i < measureGroup.getPopulation().size(); i++) {
-            // Report Population Component
-            var measurePop = measureGroup.getPopulation().get(i);
-            // Groups can have more than one of the same PopulationType, we need a Unique value to bind on
-            PopulationDef defPop = groupDef.findPopulationById(measurePop.getId());
-            var reportPop = reportGroup.addPopulation();
-            buildPopulation(bc, measurePop, reportPop, defPop, groupDef);
+        R4MeasureReportUtils.addExtensionImprovementNotation(reportGroup, group.def());
+        if (group.score() != null) {
+            reportGroup.getMeasureScore().setValue(group.score());
         }
 
-        // add extension to group for totalDenominator and totalNumerator
-        if (groupDef.measureScoring().equals(MeasureScoring.PROPORTION)
-                || groupDef.measureScoring().equals(MeasureScoring.RATIO)
-                || groupDef.measureScoring().equals(MeasureScoring.CONTINUOUSVARIABLE)) {
-
-            // add extension to group for
-            if (bc.report().getType().equals(MeasureReport.MeasureReportType.INDIVIDUAL)) {
-                var docPopDef = groupDef.findPopulationByType(DATEOFCOMPLIANCE);
-                if (docPopDef != null
-                        && docPopDef.getAllSubjectResources() != null
-                        && !docPopDef.getAllSubjectResources().isEmpty()) {
-                    var firstWrapper =
-                            docPopDef.getAllSubjectResources().iterator().next();
-                    var docValue = firstWrapper == null ? null : firstWrapper.raw();
-                    if (docValue != null) {
-                        assert docValue instanceof Interval;
-                        Interval docInterval = (Interval) docValue;
-
-                        var helper = new R4DateHelper();
-                        reportGroup
-                                .addExtension()
-                                .setUrl(CQFM_CARE_GAP_DATE_OF_COMPLIANCE_EXT_URL)
-                                .setValue(helper.buildMeasurementPeriod((docInterval)));
-                    }
-                }
-            }
+        for (var measurePopulation : measureGroup.getPopulation()) {
+            // A group can have several populations of a type, so they are matched by id
+            buildPopulation(
+                    bc,
+                    measurePopulation,
+                    reportGroup.addPopulation(),
+                    bc.find(group.populations(), measurePopulation));
         }
-        for (int i = 0; i < measureGroup.getStratifier().size(); i++) {
-            var groupStrat = measureGroup.getStratifier().get(i);
-            var reportStrat = reportGroup.addStratifier();
-            var defStrat = groupDef.stratifiers().get(i);
+
+        if (dateOfCompliance != null && dateOfCompliance.complianceDates() != null) {
+            var dates = dateOfCompliance.complianceDates();
+            reportGroup.addExtension(
+                    CQFM_CARE_GAP_DATE_OF_COMPLIANCE_EXT_URL,
+                    new Period().setStart(dates.start()).setEnd(dates.end()));
+        }
+
+        for (int i = 0; i < group.stratifiers().size(); i++) {
             R4StratifierBuilder.buildStratifier(
-                    bc, groupStrat, reportStrat, defStrat, measureGroup.getPopulation(), groupDef);
+                    bc,
+                    measureGroup,
+                    measureGroup.getStratifier().get(i),
+                    reportGroup.addStratifier(),
+                    group.stratifiers().get(i));
         }
     }
 
@@ -255,103 +163,37 @@ public class R4MeasureReportBuilder implements MeasureReportBuilder<Measure, Mea
         }
     }
 
-    // TODO: Consider pulling into a utility class
-    private String getPopulationResourceIds(CqlExpressionValue wrapper) {
-        if (wrapper != null) {
-            if (wrapper.raw() instanceof IBaseResource resource) {
-                return resource.getIdElement().toVersionless().getValueAsString();
-            }
-            if (wrapper.raw() instanceof ClassInstance classInstance
-                    && isFhirResource(FhirVersionEnum.R4, classInstance)) {
-                return getId(classInstance);
-            }
-        }
-        return null;
-    }
-
     private void buildPopulation(
             R4MeasureReportBuilderContext bc,
             MeasureGroupPopulationComponent measurePopulation,
             MeasureReportGroupPopulationComponent reportPopulation,
-            PopulationDef populationDef,
-            GroupDef groupDef) {
+            Population population) {
 
         reportPopulation.setCode(measurePopulation.getCode());
         reportPopulation.setId(measurePopulation.getId());
-        reportPopulation.setCount(populationDef.getCount());
+        reportPopulation.setCount(population.count());
 
-        // Supporting Evidence
-        if (supportingEvidenceMode != SupportingEvidenceMode.OFF
-                && bc.report().getType().equals(MeasureReport.MeasureReportType.INDIVIDUAL)
-                && populationDef.getSupportingEvidenceDefs() != null
-                && !populationDef.getSupportingEvidenceDefs().isEmpty()) {
-            var extDefs = populationDef.getSupportingEvidenceDefs();
-            R4SupportingEvidenceExtension.addSupportingEvidenceExtensions(reportPopulation, extDefs);
-        }
+        population.evidence().stream()
+                .filter(Objects::nonNull)
+                .map(R4SupportingEvidenceExtension::decode)
+                .forEach(reportPopulation::addExtension);
 
         if (measurePopulation.hasDescription()) {
             reportPopulation.addExtension(
                     MeasureConstants.EXT_POPULATION_DESCRIPTION_URL,
                     new StringType(measurePopulation.getDescription()));
         }
+        R4MeasureReportUtils.addAggregationResultMethodAndCriteriaRef(reportPopulation, population);
 
-        addEvaluatedResourceReferences(bc, populationDef.id(), populationDef.getEvaluatedResources());
+        population
+                .evaluatedReferences()
+                .forEach(reference -> bc.addCriteriaExtensionToEvaluatedResource(
+                        reference, population.def().id()));
 
-        // This is a temporary list carried forward to stratifiers
-        // subjectResult set defined by basis of Measure
-        Set<String> populationSet;
-        if (groupDef.isBooleanBasis()) {
-            populationSet = populationDef.getSubjects().stream()
-                    .map(FhirResourceUtils::addPatientQualifier)
-                    .collect(Collectors.toSet());
-        } else {
-            populationSet = populationDef.getAllSubjectResources().stream()
-                    .filter(wrapper -> wrapper != null
-                            && (wrapper.raw() instanceof Resource
-                                    || (wrapper.raw() instanceof ClassInstance classInstance
-                                            && isFhirResource(FhirVersionEnum.R4, classInstance))))
-                    .map(this::getPopulationResourceIds)
-                    .collect(Collectors.toSet());
-        }
-
-        measurePopulation.setUserData(POPULATION_SUBJECT_SET, populationSet);
-
-        // Report Type behavior
-        if (Objects.requireNonNull(bc.report().getType()) == MeasureReport.MeasureReportType.SUBJECTLIST
-                && !populationSet.isEmpty()) {
-            ListResource subjectList = createIdList(UUID.randomUUID().toString(), populationSet);
-            bc.addContained(subjectList);
-            reportPopulation.setSubjectResults(new Reference("#" + subjectList.getId()));
-        }
-    }
-
-    static ListResource createList(String id) {
-        return (ListResource) new ListResource().setId(id);
-    }
-
-    private ListResource createIdList(String id, Collection<String> ids) {
-        return this.createReferenceList(id, ids.stream().map(Reference::new).collect(Collectors.toList()));
-    }
-
-    private ListResource createReferenceList(String id, Collection<Reference> references) {
-        ListResource referenceList = createList(id);
-        for (Reference reference : references) {
-            referenceList.addEntry().setItem(reference);
-        }
-
-        return referenceList;
-    }
-
-    private void addEvaluatedResourceReferences(
-            R4MeasureReportBuilderContext bc, String criteriaId, Set<Value> evaluatedResources) {
-        if (evaluatedResources == null || evaluatedResources.isEmpty()) {
-            return;
-        }
-
-        for (var resource : evaluatedResources) {
-            if (resource instanceof ClassInstance classInstance) {
-                bc.addCriteriaExtensionToEvaluatedResource(getId(classInstance), criteriaId);
-            }
+        var members =
+                population.def().isBooleanBasis() ? population.subjects() : new LinkedHashSet<>(population.resources());
+        if (bc.isSubjectList() && !members.isEmpty()) {
+            reportPopulation.setSubjectResults(bc.addContainedList(members));
         }
     }
 
@@ -372,49 +214,30 @@ public class R4MeasureReportBuilder implements MeasureReportBuilder<Measure, Mea
     // Case 5: population - resource types
     // add sde reference with criteria reference extension for each resource
     // if not an evaluated resource, add to contained
-    private void buildSDE(R4MeasureReportBuilderContext bc, SdeDef sde) {
-        var report = bc.report();
+    private void buildSDE(R4MeasureReportBuilderContext bc, Sde sde) {
+        var def = sde.def();
+        sde.evaluatedReferences().forEach(ref -> bc.addCriteriaExtensionToEvaluatedResource(ref, def.id()));
 
-        // Add evaluated resources (pre-aggregated by MeasureMultiSubjectEvaluator)
-        addEvaluatedResourceReferences(bc, sde.id(), sde.getAllEvaluatedResources());
-        sde.getEvaluatedReferences().forEach(ref -> bc.addCriteriaExtensionToEvaluatedResource(ref, sde.id()));
-
-        CodeableConcept concept = conceptDefToConcept(sde.code());
-
-        // Read pre-accumulated values (computed by MeasureMultiSubjectEvaluator)
-        for (Map.Entry<StratumValueWrapper, Long> accumulator :
-                sde.getAccumulatedValues().entrySet()) {
-
-            Resource obs;
-            var key = accumulator.getKey();
-            if (key.getValue() instanceof Resource resource) {
-                bc.addCriteriaExtensionToSupplementalData(resource, sde.id(), sde.description());
-            } else if (key.getValue() instanceof ClassInstance classInstance
-                    && isFhirResource(FhirVersionEnum.R4, classInstance)) {
-                var resource = (Resource) convertToFhirR4(classInstance);
-                bc.addCriteriaExtensionToSupplementalData(resource, sde.id(), sde.description());
+        CodeableConcept concept = conceptDefToConcept(def.code());
+        for (var value : sde.values()) {
+            var resource = value.resource();
+            if (resource == null) {
+                var id = UUID.randomUUID().toString();
+                var coding = new Coding().setCode(value.display());
+                bc.addContainedSupplementalData(
+                        bc.isIndividual()
+                                ? createPatientObservation(bc, id, def.id(), coding, concept)
+                                : createPopulationObservation(bc, id, def.id(), coding, value.count(), concept),
+                        def);
+            } else if (resource.json() == null) {
+                bc.addSupplementalData(resource.reference(), def);
             } else {
-                String valueCode = key.getValueAsString();
-                Long valueCount = accumulator.getValue();
-
-                Coding valueCoding = new Coding().setCode(valueCode);
-
-                if (Objects.requireNonNull(report.getType()) == MeasureReport.MeasureReportType.INDIVIDUAL) {
-                    obs = createPatientObservation(bc, UUID.randomUUID().toString(), sde.id(), valueCoding, concept);
-                } else {
-                    obs = createPopulationObservation(
-                            bc, UUID.randomUUID().toString(), sde.id(), valueCoding, valueCount, concept);
-                }
-
-                bc.addCriteriaExtensionToSupplementalData(obs, sde.id(), sde.description());
+                var contained =
+                        (Resource) FhirContext.forR4Cached().newJsonParser().parseResource(resource.json());
+                // The parser adds the type, which contained resources do not have in their id
+                contained.setId(contained.getIdElement().getIdPart());
+                bc.addContainedSupplementalData(contained, def);
             }
-        }
-    }
-
-    private void buildSDEs(R4MeasureReportBuilderContext bc) {
-        var measureDef = bc.measureDef();
-        for (SdeDef sde : measureDef.sdes()) {
-            buildSDE(bc, sde);
         }
     }
 
@@ -439,16 +262,16 @@ public class R4MeasureReportBuilder implements MeasureReportBuilder<Measure, Mea
 
     private MeasureReport createMeasureReport(
             Measure measure,
-            MeasureDef measureDef,
+            ScoredMeasure scored,
             MeasureReportType type,
-            List<String> subjectIds,
+            @Nullable String subjectId,
             Interval measurementPeriod) {
         MeasureReport report = new MeasureReport();
         report.setStatus(MeasureReport.MeasureReportStatus.COMPLETE);
         report.setType(org.hl7.fhir.r4.model.MeasureReport.MeasureReportType.fromCode(type.toCode()));
 
-        if (type == MeasureReportType.INDIVIDUAL && !subjectIds.isEmpty()) {
-            report.setSubject(new Reference(subjectIds.get(0)));
+        if (type == MeasureReportType.INDIVIDUAL && subjectId != null) {
+            report.setSubject(new Reference(subjectId));
         }
         var helper = new R4DateHelper();
         if (measurementPeriod != null) {
@@ -458,7 +281,7 @@ public class R4MeasureReportBuilder implements MeasureReportBuilder<Measure, Mea
         report.setMeasure(getMeasure(measure));
         report.setDate(new java.util.Date());
         report.setImplicitRules(measure.getImplicitRules());
-        if (measureDef.groups().isEmpty() || !measureDef.groups().get(0).isGroupImprovementNotation()) {
+        if (scored.groups().isEmpty() || !scored.groups().get(0).def().isGroupImprovementNotation()) {
             // if true, all group components have the same improvement Notation
             report.setImprovementNotation(measure.getImprovementNotation());
         }
@@ -577,160 +400,5 @@ public class R4MeasureReportBuilder implements MeasureReportBuilder<Measure, Mea
         obs.addExtension(createMeasureInfoExtension(measureInfo));
 
         return obs;
-    }
-
-    private Observation createMeasureObservation(R4MeasureReportBuilderContext bc, String id, String observationName) {
-        Observation obs = this.createObservation(bc, id, observationName);
-        CodeableConcept cc = new CodeableConcept();
-        cc.setText(observationName);
-        obs.setCode(cc);
-        return obs;
-    }
-
-    /**
-     * Copy scores from MeasureDef to MeasureReport.
-     *
-     * <p>Logic is driven by Def objects, matching report structures by ID.
-     * Logs warnings when matching report structures are not found.
-     *
-     * @param bc the builder context
-     */
-    private void copyScoresFromDef(R4MeasureReportBuilderContext bc) {
-        var report = bc.report();
-        var measureDef = bc.measureDef();
-
-        // Iterate through GroupDefs (drive from Def side)
-        for (var groupDef : measureDef.groups()) {
-            MeasureReportGroupComponent reportGroup;
-
-            // For single-group measures, use positional matching (no ID required)
-            // For multi-group measures, match by ID
-            if (report.getGroup().size() == 1) {
-                reportGroup = report.getGroupFirstRep();
-            } else {
-                // Multi-group: match by ID
-                reportGroup = report.getGroup().stream()
-                        .filter(rg -> groupDef.id() != null && groupDef.id().equals(rg.getId()))
-                        .findFirst()
-                        .orElse(null);
-            }
-
-            if (reportGroup == null) {
-                logger.warn("No matching MeasureReport group found for GroupDef with id: {}", groupDef.id());
-                continue;
-            }
-
-            // Copy group-level score
-            Double groupScore = groupDef.getScore();
-            if (groupScore != null) {
-                reportGroup.getMeasureScore().setValue(groupScore);
-            }
-
-            copyPopulationAggregationResults(reportGroup, groupDef);
-
-            // Copy stratifier scores
-            copyStratifierScores(reportGroup, groupDef);
-        }
-    }
-
-    private void copyPopulationAggregationResults(MeasureReportGroupComponent reportGroup, GroupDef groupDef) {
-        for (MeasureReportGroupPopulationComponent reportPopulation : reportGroup.getPopulation()) {
-            var populationDef = groupDef.findPopulationById(reportPopulation.getId());
-            R4MeasureReportUtils.addAggregationResultMethodAndCriteriaRef(reportPopulation, populationDef);
-        }
-    }
-
-    /**
-     * Copy stratifier scores from StratifierDef objects to MeasureReport stratifiers.
-     * Logic is driven by StratifierDef objects, matching report stratifiers by ID.
-     *
-     * @param reportGroup the MeasureReport group component
-     * @param groupDef the GroupDef containing stratifier scores
-     */
-    private void copyStratifierScores(MeasureReportGroupComponent reportGroup, GroupDef groupDef) {
-        // Iterate through StratifierDefs (drive from Def side)
-        for (var stratifierDef : groupDef.stratifiers()) {
-            // Find matching report stratifier by ID
-            var reportStratifier = reportGroup.getStratifier().stream()
-                    .filter(rs -> stratifierDef.id().equals(rs.getId()))
-                    .findFirst()
-                    .orElse(null);
-
-            if (reportStratifier == null) {
-                logger.warn(
-                        "No matching MeasureReport stratifier found for StratifierDef with id: {}", stratifierDef.id());
-                continue;
-            }
-
-            // Iterate through StratumDefs (drive from Def side)
-            for (var stratumDef : stratifierDef.getStratum()) {
-                // Find matching report stratum by comparing value strings
-                var reportStratum = reportStratifier.getStratum().stream()
-                        .filter(rs -> matchesStratumValue(rs, stratumDef, stratifierDef))
-                        .findFirst()
-                        .orElse(null);
-
-                if (reportStratum == null) {
-                    logger.debug(
-                            "No matching MeasureReport stratum found for StratumDef in stratifier: {}",
-                            stratifierDef.id());
-                    continue;
-                }
-
-                // Copy stratum score
-                Double stratumScore = stratumDef.getScore();
-                if (stratumScore != null) {
-                    reportStratum.getMeasureScore().setValue(stratumScore);
-                }
-
-                // Copy per-stratum population aggregation results
-                copyStratumPopulationAggregationResults(reportStratum, stratumDef);
-            }
-        }
-    }
-
-    /**
-     * Copy per-stratum aggregation results to stratum population extensions.
-     * This persists the intermediate observation aggregates (numerator/denominator)
-     * that are needed for downstream distributed aggregation.
-     */
-    private void copyStratumPopulationAggregationResults(
-            StratifierGroupComponent reportStratum, StratumDef stratumDef) {
-
-        for (StratifierGroupPopulationComponent reportStratumPopulation : reportStratum.getPopulation()) {
-            copySingleStratumPopulationAggregationResult(
-                    reportStratumPopulation, stratumDef.findPopulationById(reportStratumPopulation.getId()));
-        }
-    }
-
-    private void copySingleStratumPopulationAggregationResult(
-            StratifierGroupPopulationComponent reportStratumPopulation, StratumPopulationDef stratumPopulationDef) {
-
-        Double aggregationResult = stratumPopulationDef.getAggregationResult();
-
-        PopulationDef populationDef = stratumPopulationDef.populationDef();
-        if (populationDef == null) {
-            return;
-        }
-
-        R4MeasureReportUtils.addAggregationResultMethodAndCriteriaRef(
-                reportStratumPopulation,
-                populationDef.getAggregateMethod(),
-                aggregationResult,
-                populationDef.getCriteriaReference());
-    }
-
-    /**
-     * Check if a MeasureReport stratum matches a StratumDef by comparing text representations.
-     * Delegates to R4MeasureReportUtils for text-based comparison logic.
-     *
-     * @param reportStratum the MeasureReport stratum
-     * @param stratumDef the StratumDef
-     * @param stratifierDef the parent StratifierDef (for context)
-     * @return true if values match
-     */
-    private boolean matchesStratumValue(
-            StratifierGroupComponent reportStratum, StratumDef stratumDef, StratifierDef stratifierDef) {
-        return R4MeasureReportUtils.matchesStratumValue(reportStratum, stratumDef, stratifierDef);
     }
 }

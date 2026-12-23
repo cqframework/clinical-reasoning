@@ -17,12 +17,16 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.opencds.cqf.fhir.cql.Engines;
 import org.opencds.cqf.fhir.cr.measure.MeasureEvaluationOptions;
+import org.opencds.cqf.fhir.cr.measure.common.MeasureEvalType;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureReportType;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureSession;
-import org.opencds.cqf.fhir.cr.measure.common.MembershipRules;
+import org.opencds.cqf.fhir.cr.measure.common.SupportingEvidenceMode;
 import org.opencds.cqf.fhir.cr.measure.pipeline.EvaluationPlan;
+import org.opencds.cqf.fhir.cr.measure.pipeline.EvidenceEncoder;
 import org.opencds.cqf.fhir.cr.measure.pipeline.MeasureAccumulator;
 import org.opencds.cqf.fhir.cr.measure.pipeline.MeasurePipeline;
+import org.opencds.cqf.fhir.cr.measure.pipeline.MeasureScorer;
+import org.opencds.cqf.fhir.cr.measure.pipeline.MemberResults;
 import org.opencds.cqf.fhir.cr.measure.pipeline.SubjectResult;
 
 /**
@@ -61,25 +65,28 @@ class SplitInvarianceTest {
         var engine = Engines.forRepository(repository, options.getEvaluationSettings());
         var prepared = new R4MeasureProcessor(repository, options)
                 .prepareEvaluateMultiMeasuresWithCqlEngine(List.of(measure), null, null, new Parameters(), engine);
-        var plan = SerializationUtils.roundtrip(
-                EvaluationPlan.of(List.of(new R4MeasureDefBuilder().build(measure)), MembershipRules.STANDARD));
+        var plan = SerializationUtils.roundtrip(new EvaluationPlan(
+                List.of(new R4MeasureDefBuilder().build(measure)),
+                MeasureEvalType.SUBJECTLIST,
+                SupportingEvidenceMode.OFF));
         var session = new MeasureSession(
                 engine,
                 prepared.getMultiLibraryIdMeasureEngineDetails(),
                 prepared.getZonedMeasurementPeriod(),
-                prepared.getParametersMap(),
-                plan.rules());
+                prepared.getParametersMap());
 
         var subjects = new R4RepositorySubjectProvider(options.getSubjectProviderOptions())
                 .getSubjects(repository, (String) null)
                 .toList();
         assertTrue(subjects.size() >= 5, "needs a cohort worth splitting");
         var results = new ArrayList<SubjectResult>();
-        new MeasurePipeline(FHIR_CONTEXT, session, plan, new R4PopulationBasisValidator())
-                .evaluate(subjects, result -> results.add(SerializationUtils.roundtrip(result)));
+        pipeline(plan)
+                .evaluate(
+                        MemberResults.evaluatedBy(session, subjects),
+                        result -> results.add(SerializationUtils.roundtrip(result)));
         assertEquals(subjects.size(), results.size());
 
-        var whole = report(measure, total(plan, results));
+        var whole = report(plan, measure, total(plan, results));
         assertTrue(whole.getGroupFirstRep().getPopulationFirstRep().getCount() > 0, "nothing was counted");
 
         var random = new Random(42);
@@ -92,8 +99,8 @@ class SplitInvarianceTest {
                 merged.merge(SerializationUtils.roundtrip(total(plan, results.subList(from, to))));
             }
             assertEquals(
-                    SummaryParity.canonical(List.of(whole)),
-                    SummaryParity.canonical(List.of(report(measure, merged))),
+                    CanonicalReports.canonical(List.of(whole)),
+                    CanonicalReports.canonical(List.of(report(plan, measure, merged))),
                     parts + " parts");
         }
     }
@@ -102,13 +109,12 @@ class SplitInvarianceTest {
         return results.stream().collect(MeasurePipeline.toAccumulators(plan)).get(0);
     }
 
-    private static MeasureReport report(Measure measure, MeasureAccumulator totals) {
+    private static MeasurePipeline pipeline(EvaluationPlan plan) {
+        return new MeasurePipeline(FHIR_CONTEXT, plan, new R4PopulationBasisValidator(), EvidenceEncoder.NONE);
+    }
+
+    private static MeasureReport report(EvaluationPlan plan, Measure measure, MeasureAccumulator totals) {
         return new R4MeasureReportBuilder()
-                .build(
-                        measure,
-                        MeasurePipeline.score(FHIR_CONTEXT, totals),
-                        MeasureReportType.SUMMARY,
-                        null,
-                        List.of());
+                .build(measure, MeasureScorer.score(totals), MeasureReportType.SUBJECTLIST, null, null);
     }
 }

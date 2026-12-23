@@ -23,9 +23,10 @@ import org.opencds.cqf.fhir.cql.engine.retrieve.RetrieveSettings.SEARCH_FILTER_M
 import org.opencds.cqf.fhir.cql.engine.retrieve.RetrieveSettings.TERMINOLOGY_FILTER_MODE;
 import org.opencds.cqf.fhir.cql.engine.terminology.TerminologySettings.VALUESET_EXPANSION_MODE;
 import org.opencds.cqf.fhir.cr.measure.MeasureEvaluationOptions;
+import org.opencds.cqf.fhir.cr.measure.SelectedScoredMeasure;
 import org.opencds.cqf.fhir.cr.measure.constant.MeasureConstants;
 import org.opencds.cqf.fhir.cr.measure.dstu3.Measure.SelectedGroup.SelectedReference;
-import org.opencds.cqf.fhir.cr.measure.dstu3.selected.def.SelectedMeasureDef;
+import org.opencds.cqf.fhir.cr.measure.pipeline.ScoredReport;
 import org.opencds.cqf.fhir.utility.repository.ig.IgRepository;
 
 public class Measure {
@@ -121,7 +122,7 @@ public class Measure {
         private Bundle additionalData;
         private Parameters parameters;
 
-        private Supplier<MeasureDefAndDstu3MeasureReport> operation;
+        private Supplier<ScoredReport<MeasureReport>> operation;
 
         public When measureId(String measureId) {
             this.measureId = measureId;
@@ -159,8 +160,8 @@ public class Measure {
         }
 
         public When evaluate() {
-            this.operation = () -> processor.evaluateMeasureCaptureDefs(
-                    new IdType("Measure", measureId),
+            this.operation = () -> processor.evaluateScored(
+                    repository.read(org.hl7.fhir.dstu3.model.Measure.class, new IdType("Measure", measureId)),
                     periodStart,
                     periodEnd,
                     reportType,
@@ -181,9 +182,9 @@ public class Measure {
     }
 
     public static class Then {
-        private final MeasureDefAndDstu3MeasureReport evaluation;
+        private final ScoredReport<MeasureReport> evaluation;
 
-        Then(MeasureDefAndDstu3MeasureReport evaluation) {
+        Then(ScoredReport<MeasureReport> evaluation) {
             this.evaluation = evaluation;
         }
 
@@ -193,7 +194,7 @@ public class Measure {
          * @return SelectedReport for fluent MeasureReport assertions
          */
         public SelectedReport report() {
-            return new SelectedReport(evaluation.measureReport());
+            return new SelectedReport(evaluation.report());
         }
 
         /**
@@ -202,16 +203,12 @@ public class Measure {
          * @return raw MeasureReport
          */
         public MeasureReport measureReport() {
-            return evaluation.measureReport();
+            return evaluation.report();
         }
 
-        /**
-         * Access the MeasureDef hierarchy for pre-scoring assertions.
-         *
-         * @return SelectedMeasureDef for fluent MeasureDef assertions
-         */
-        public SelectedMeasureDef<Then> def() {
-            return new SelectedMeasureDef<>(evaluation.measureDef(), this);
+        /** What the pipeline calculated, before it was written as a report. */
+        public SelectedScoredMeasure<Then> scored() {
+            return new SelectedScoredMeasure<>(evaluation.measure(), this);
         }
 
         // Backward compatibility - delegate to report()

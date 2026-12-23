@@ -1,10 +1,9 @@
 package org.opencds.cqf.fhir.cr.measure.common;
 
-import static org.opencds.cqf.fhir.cql.ClassInstanceHelper.convertToFhirR4IfNeeded;
-
 import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
+import java.util.function.Function;
 import java.util.stream.Stream;
 import java.util.stream.StreamSupport;
 import org.opencds.cqf.cql.engine.runtime.ClassInstance;
@@ -19,7 +18,9 @@ public class StratifierUtils {
         // Static utility class
     }
 
-    public static List<String> extractClassesFromSingleOrListResult(CqlExpressionValue value) {
+    /** @param elementType names the class of a FHIR value in a list */
+    static List<String> extractClassesFromSingleOrListResult(
+            CqlExpressionValue value, Function<ClassInstance, String> elementType) {
         if (value.isNull()) {
             return Collections.emptyList();
         }
@@ -40,19 +41,10 @@ public class StratifierUtils {
 
         return getStream(value.asIterable())
                 .filter(Objects::nonNull)
-                .map(StratifierUtils::toClassName)
+                .map(element -> element instanceof ClassInstance classInstance
+                        ? elementType.apply(classInstance)
+                        : element.getClass().getName())
                 .toList();
-    }
-
-    private static String toClassName(Object object) {
-        return object instanceof ClassInstance classInstance
-                ? toSimpleClassName(classInstance)
-                : object.getClass().getName();
-    }
-
-    private static String toSimpleClassName(ClassInstance classInstance) {
-        final Object fhirFromClassInstance = convertToFhirR4IfNeeded(classInstance);
-        return fhirFromClassInstance.getClass().getName();
     }
 
     private static Stream<?> getStream(Iterable<?> iterable) {

@@ -39,8 +39,8 @@ public class ContinuousVariableResourceMeasureObservationTest {
                     .measureId("ContinuousVariableObservationEncounterBasisNonFuncStrat")
                     .evaluate()
                     .then()
-                    // MeasureDef assertions (pre-scoring) - verify internal state after processing
-                    .def()
+                    // what the pipeline calculated
+                    .scored()
                     .hasNoErrors()
                     .firstGroup()
                     .population(MeasurePopulationType.INITIALPOPULATION)
@@ -63,7 +63,7 @@ public class ContinuousVariableResourceMeasureObservationTest {
                     .hasScore(268.44444444444446)
                     .up()
                     .up()
-                    // MeasureReport assertions (post-scoring) - verify FHIR resource output
+                    // how the report shows it
                     .firstGroup()
                     .population(MeasurePopulationType.INITIALPOPULATION)
                     .hasCount(12)
@@ -104,8 +104,8 @@ public class ContinuousVariableResourceMeasureObservationTest {
                     .measureId("ContinuousVariableResourceMeasureObservationBooleanBasisAvg")
                     .evaluate()
                     .then()
-                    // MeasureDef assertions (pre-scoring) - verify internal state after processing
-                    .def()
+                    // what the pipeline calculated
+                    .scored()
                     .hasNoErrors()
                     .firstGroup()
                     .population(MeasurePopulationType.INITIALPOPULATION)
@@ -131,7 +131,7 @@ public class ContinuousVariableResourceMeasureObservationTest {
                     .up()
                     .up()
                     .up()
-                    // MeasureReport assertions (post-scoring) - verify FHIR resource output
+                    // how the report shows it
                     .report()
                     .firstGroup()
                     .population(MeasurePopulationType.INITIALPOPULATION)
@@ -259,8 +259,8 @@ public class ContinuousVariableResourceMeasureObservationTest {
                     .measureId("ContinuousVariableResourceMeasureObservationEncounterBasisAvg")
                     .evaluate()
                     .then()
-                    // MeasureDef assertions (pre-scoring) - verify internal state after processing
-                    .def()
+                    // what the pipeline calculated
+                    .scored()
                     .hasNoErrors()
                     .firstGroup()
                     .population(MeasurePopulationType.INITIALPOPULATION)
@@ -283,7 +283,7 @@ public class ContinuousVariableResourceMeasureObservationTest {
                     .hasScore(268.44444444444446)
                     .up()
                     .up()
-                    // MeasureReport assertions (post-scoring) - verify FHIR resource output
+                    // how the report shows it
                     .report()
                     .firstGroup()
                     .population(MeasurePopulationType.INITIALPOPULATION)
@@ -330,8 +330,8 @@ public class ContinuousVariableResourceMeasureObservationTest {
                     .measureId("ContinuousVariableResourceMeasureObservationBooleanBasisCount")
                     .evaluate()
                     .then()
-                    // MeasureDef assertions (pre-scoring) - verify internal state after processing
-                    .def()
+                    // what the pipeline calculated
+                    .scored()
                     .hasNoErrors()
                     .firstGroup()
                     .population(MeasurePopulationType.INITIALPOPULATION)
@@ -352,7 +352,7 @@ public class ContinuousVariableResourceMeasureObservationTest {
                     .up()
                     .up()
                     .up()
-                    // MeasureReport assertions (post-scoring) - verify FHIR resource output
+                    // how the report shows it
                     .report()
                     .firstGroup()
                     .population(MeasurePopulationType.INITIALPOPULATION)
@@ -451,17 +451,17 @@ public class ContinuousVariableResourceMeasureObservationTest {
                     .measureId("ContinuousVariableResourceMeasureObservationEncounterBasisCount")
                     .evaluate()
                     .then()
-                    // MeasureDef assertions (pre-scoring) - verify internal state after processing
-                    .def()
+                    // what the pipeline calculated
+                    .scored()
                     .hasNoErrors()
                     .firstGroup()
                     .population(MeasurePopulationType.MEASUREPOPULATION)
-                    .hasSubjectCount(10)
+                    .hasCount(12)
                     .up()
                     .hasScore(9.0) // 11 total - 2 exclusions = 9
                     .up()
                     .up()
-                    // MeasureReport assertions (post-scoring) - verify FHIR resource output
+                    // how the report shows it
                     .report()
                     .firstGroup()
                     .population(MeasurePopulationType.INITIALPOPULATION)
@@ -547,8 +547,8 @@ public class ContinuousVariableResourceMeasureObservationTest {
                     .measureId("ContinuousVariableResourceMeasureObservationBooleanBasisMedian")
                     .evaluate()
                     .then()
-                    // MeasureDef assertions (pre-scoring) - verify internal state after processing
-                    .def()
+                    // what the pipeline calculated
+                    .scored()
                     .hasNoErrors()
                     .firstGroup()
                     .population(MeasurePopulationType.INITIALPOPULATION)
@@ -569,7 +569,7 @@ public class ContinuousVariableResourceMeasureObservationTest {
                     .up()
                     .up()
                     .up()
-                    // MeasureReport assertions (post-scoring) - verify FHIR resource output
+                    // how the report shows it
                     .report()
                     .firstGroup()
                     .population(MeasurePopulationType.INITIALPOPULATION)
@@ -668,17 +668,17 @@ public class ContinuousVariableResourceMeasureObservationTest {
                     .measureId("ContinuousVariableResourceMeasureObservationEncounterBasisMedian")
                     .evaluate()
                     .then()
-                    // MeasureDef assertions (pre-scoring) - verify internal state after processing
-                    .def()
+                    // what the pipeline calculated
+                    .scored()
                     .hasNoErrors()
                     .firstGroup()
                     .population(MeasurePopulationType.MEASUREPOPULATION)
-                    .hasSubjectCount(10)
+                    .hasCount(12)
                     .up()
                     .hasScore(120.0)
                     .up()
                     .up()
-                    // MeasureReport assertions (post-scoring) - verify FHIR resource output
+                    // how the report shows it
                     .report()
                     .firstGroup()
                     .population(MeasurePopulationType.INITIALPOPULATION)
@@ -764,17 +764,17 @@ public class ContinuousVariableResourceMeasureObservationTest {
                     .measureId("ContinuousVariableResourceMeasureObservationBooleanBasisMin")
                     .evaluate()
                     .then()
-                    // MeasureDef assertions (pre-scoring) - verify internal state after processing
-                    .def()
+                    // what the pipeline calculated
+                    .scored()
                     .hasNoErrors()
                     .firstGroup()
                     .population(MeasurePopulationType.MEASUREPOPULATION)
-                    .hasSubjectCount(11)
+                    .hasCount(11)
                     .up()
                     .hasScore(54.0)
                     .up()
                     .up()
-                    // MeasureReport assertions (post-scoring) - verify FHIR resource output
+                    // how the report shows it
                     .report()
                     .logReportJson()
                     .firstGroup()
@@ -874,17 +874,17 @@ public class ContinuousVariableResourceMeasureObservationTest {
                     .measureId("ContinuousVariableResourceMeasureObservationEncounterBasisMin")
                     .evaluate()
                     .then()
-                    // MeasureDef assertions (pre-scoring) - verify internal state after processing
-                    .def()
+                    // what the pipeline calculated
+                    .scored()
                     .hasNoErrors()
                     .firstGroup()
                     .population(MeasurePopulationType.MEASUREPOPULATION)
-                    .hasSubjectCount(10)
+                    .hasCount(12)
                     .up()
                     .hasScore(15.0)
                     .up()
                     .up()
-                    // MeasureReport assertions (post-scoring) - verify FHIR resource output
+                    // how the report shows it
                     .report()
                     .firstGroup()
                     .population(MeasurePopulationType.INITIALPOPULATION)
@@ -970,17 +970,17 @@ public class ContinuousVariableResourceMeasureObservationTest {
                     .measureId("ContinuousVariableResourceMeasureObservationBooleanBasisMax")
                     .evaluate()
                     .then()
-                    // MeasureDef assertions (pre-scoring) - verify internal state after processing
-                    .def()
+                    // what the pipeline calculated
+                    .scored()
                     .hasNoErrors()
                     .firstGroup()
                     .population(MeasurePopulationType.MEASUREPOPULATION)
-                    .hasSubjectCount(11)
+                    .hasCount(11)
                     .up()
                     .hasScore(84.0)
                     .up()
                     .up()
-                    // MeasureReport assertions (post-scoring) - verify FHIR resource output
+                    // how the report shows it
                     .report()
                     .firstGroup()
                     .population(MeasurePopulationType.INITIALPOPULATION)
@@ -1079,17 +1079,17 @@ public class ContinuousVariableResourceMeasureObservationTest {
                     .measureId("ContinuousVariableResourceMeasureObservationEncounterBasisMax")
                     .evaluate()
                     .then()
-                    // MeasureDef assertions (pre-scoring) - verify internal state after processing
-                    .def()
+                    // what the pipeline calculated
+                    .scored()
                     .hasNoErrors()
                     .firstGroup()
                     .population(MeasurePopulationType.MEASUREPOPULATION)
-                    .hasSubjectCount(10)
+                    .hasCount(12)
                     .up()
                     .hasScore(840.0)
                     .up()
                     .up()
-                    // MeasureReport assertions (post-scoring) - verify FHIR resource output
+                    // how the report shows it
                     .report()
                     .firstGroup()
                     .population(MeasurePopulationType.INITIALPOPULATION)
@@ -1175,17 +1175,17 @@ public class ContinuousVariableResourceMeasureObservationTest {
                     .measureId("ContinuousVariableResourceMeasureObservationBooleanBasisSum")
                     .evaluate()
                     .then()
-                    // MeasureDef assertions (pre-scoring) - verify internal state after processing
-                    .def()
+                    // what the pipeline calculated
+                    .scored()
                     .hasNoErrors()
                     .firstGroup()
                     .population(MeasurePopulationType.MEASUREPOPULATION)
-                    .hasSubjectCount(11)
+                    .hasCount(11)
                     .up()
                     .hasScore(814.0)
                     .up()
                     .up()
-                    // MeasureReport assertions (post-scoring) - verify FHIR resource output
+                    // how the report shows it
                     .report()
                     .firstGroup()
                     .population(MeasurePopulationType.INITIALPOPULATION)
@@ -1284,17 +1284,17 @@ public class ContinuousVariableResourceMeasureObservationTest {
                     .measureId("ContinuousVariableResourceMeasureObservationEncounterBasisSum")
                     .evaluate()
                     .then()
-                    // MeasureDef assertions (pre-scoring) - verify internal state after processing
-                    .def()
+                    // what the pipeline calculated
+                    .scored()
                     .hasNoErrors()
                     .firstGroup()
                     .population(MeasurePopulationType.MEASUREPOPULATION)
-                    .hasSubjectCount(10)
+                    .hasCount(12)
                     .up()
                     .hasScore(2416.0) // 2536 - 120 (2 exclusions with total age 120)
                     .up()
                     .up()
-                    // MeasureReport assertions (post-scoring) - verify FHIR resource output
+                    // how the report shows it
                     .report()
                     .firstGroup()
                     .population(MeasurePopulationType.INITIALPOPULATION)
@@ -1377,15 +1377,15 @@ public class ContinuousVariableResourceMeasureObservationTest {
                     .subject("patient-3")
                     .evaluate()
                     .then()
-                    // MeasureDef assertions (pre-scoring) - verify internal state after processing
-                    .def()
+                    // what the pipeline calculated
+                    .scored()
                     .hasNoErrors()
                     .firstGroup()
                     .population(MeasurePopulationType.INITIALPOPULATION)
                     .hasNoAggregationResult()
                     .up()
                     .population(MeasurePopulationType.MEASUREPOPULATION)
-                    .hasSubjectCount(1)
+                    .hasCount(2)
                     .hasNoAggregationResult()
                     .up()
                     .population(MeasurePopulationType.MEASUREPOPULATIONEXCLUSION)
@@ -1398,7 +1398,7 @@ public class ContinuousVariableResourceMeasureObservationTest {
                     .hasScore(420.0)
                     .up()
                     .up()
-                    // MeasureReport assertions (post-scoring) - verify FHIR resource output
+                    // how the report shows it
                     .report()
                     .logReportJson()
                     .firstGroup()
@@ -1451,15 +1451,15 @@ public class ContinuousVariableResourceMeasureObservationTest {
                     .subject("patient-0")
                     .evaluate()
                     .then()
-                    // MeasureDef assertions (pre-scoring) - verify internal state after processing
-                    .def()
+                    // what the pipeline calculated
+                    .scored()
                     .hasNoErrors()
                     .firstGroup()
                     .population(MeasurePopulationType.INITIALPOPULATION)
                     .hasNoAggregationResult()
                     .up()
                     .population(MeasurePopulationType.MEASUREPOPULATION)
-                    .hasSubjectCount(1)
+                    .hasCount(1)
                     .hasNoAggregationResult()
                     .up()
                     .population(MeasurePopulationType.MEASUREPOPULATIONEXCLUSION)
@@ -1472,7 +1472,7 @@ public class ContinuousVariableResourceMeasureObservationTest {
                     .hasScore(120.0)
                     .up()
                     .up()
-                    // MeasureReport assertions (post-scoring) - verify FHIR resource output
+                    // how the report shows it
                     .report()
                     .logReportJson()
                     .firstGroup()
@@ -1525,15 +1525,15 @@ public class ContinuousVariableResourceMeasureObservationTest {
                     .subject("patient-3")
                     .evaluate()
                     .then()
-                    // MeasureDef assertions (pre-scoring) - verify internal state after processing
-                    .def()
+                    // what the pipeline calculated
+                    .scored()
                     .hasNoErrors()
                     .firstGroup()
                     .population(MeasurePopulationType.INITIALPOPULATION)
                     .hasNoAggregationResult()
                     .up()
                     .population(MeasurePopulationType.MEASUREPOPULATION)
-                    .hasSubjectCount(1)
+                    .hasCount(2)
                     .hasNoAggregationResult()
                     .up()
                     .population(MeasurePopulationType.MEASUREPOPULATIONEXCLUSION)
@@ -1546,7 +1546,7 @@ public class ContinuousVariableResourceMeasureObservationTest {
                     .hasScore(420.0)
                     .up()
                     .up()
-                    // MeasureReport assertions (post-scoring) - verify FHIR resource output
+                    // how the report shows it
                     .report()
                     .logReportJson()
                     .firstGroup()
@@ -1603,11 +1603,11 @@ public class ContinuousVariableResourceMeasureObservationTest {
                     .measureId("ContinuousVariableResourceMeasureObservationEncounterBasisSumArbitraryIds")
                     .evaluate()
                     .then()
-                    .def()
+                    .scored()
                     .hasNoErrors()
                     .firstGroup()
                     .populationById("measure-population-1")
-                    .hasSubjectCount(10)
+                    .hasCount(12)
                     .up()
                     .hasScore(2416.0)
                     .up()

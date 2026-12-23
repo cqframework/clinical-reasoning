@@ -40,7 +40,6 @@ public final class MeasureSession {
     private final ZonedDateTime evaluationDateTime;
 
     private final Map<String, Object> parameters;
-    private final MembershipRules rules;
     private final MeasureLibraryPreValidator preValidator;
     private final CqlFhirParametersConverter parametersConverter;
 
@@ -48,20 +47,16 @@ public final class MeasureSession {
     private final Map<VersionedIdentifier, FunctionEvaluationHandler> functionHandlers = new HashMap<>();
 
     /**
-     * @param rules what will be applied to the results. Observation functions are not called for
-     *     items that the rules discard.
      */
     public MeasureSession(
             CqlEngine engine,
             MultiLibraryIdMeasureEngineDetails details,
             @Nullable ZonedDateTime evaluationDateTime,
-            Map<String, Object> parameters,
-            MembershipRules rules) {
+            Map<String, Object> parameters) {
         this.engine = engine;
         this.details = details;
         this.evaluationDateTime = evaluationDateTime;
         this.parameters = parameters;
-        this.rules = rules;
         this.preValidator = new MeasureLibraryPreValidator(engine);
         this.parametersConverter = Engines.getCqlFhirParametersConverter(
                 details.getLibraryEngine().getRepository().fhirContext());
@@ -114,9 +109,6 @@ public final class MeasureSession {
         if (libraryIds.size() < details.getLibraryIdentifiers().size()) {
             results.accept(null, libraryErrors.build());
         }
-        if (libraryIds.isEmpty()) {
-            return;
-        }
         int evaluated = 0;
         for (String subjectId : subjectIds) {
             if (subjectId == null) {
@@ -126,7 +118,9 @@ public final class MeasureSession {
                 logger.debug("Evaluating libraries for subject {}", evaluated);
             }
             var subjectResults = CompositeEvaluationResultsPerMeasure.builder();
-            evaluateSubject(subjectId, libraryIds, subjectResults);
+            if (!libraryIds.isEmpty()) {
+                evaluateSubject(subjectId, libraryIds, subjectResults);
+            }
             results.accept(subjectId, subjectResults.build());
         }
     }
@@ -204,7 +198,7 @@ public final class MeasureSession {
         // records the error against measures of other libraries.
         final Map<MeasureDef, List<CqlEvaluationResult>> functionResults = exception == null
                 ? functionHandlers
-                        .computeIfAbsent(libraryId, id -> new FunctionEvaluationHandler(engine, id, measureDefs, rules))
+                        .computeIfAbsent(libraryId, id -> new FunctionEvaluationHandler(engine, id, measureDefs))
                         .cqlFunctionEvaluation(result, subjectType)
                 : Map.of();
 

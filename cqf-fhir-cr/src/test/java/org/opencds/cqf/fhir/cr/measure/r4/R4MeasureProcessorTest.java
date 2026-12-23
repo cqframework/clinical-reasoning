@@ -88,7 +88,7 @@ class R4MeasureProcessorTest {
                 cqlEngine);
 
         assertNotNull(results);
-        var evaluationResults = results.processMeasureForSuccessOrFailure(MINIMAL_COHORT_BOOLEAN_BASIS_SINGLE_GROUP);
+        var evaluationResults = results.resultsFor(MINIMAL_COHORT_BOOLEAN_BASIS_SINGLE_GROUP);
 
         assertNotNull(evaluationResults);
 
@@ -116,7 +116,7 @@ class R4MeasureProcessorTest {
                 List.of(SUBJECT_ID), new IdType("Measure", MEASURE_ID), null, null, new Parameters(), cqlEngine);
 
         assertNotNull(results);
-        var evaluationResults = results.processMeasureForSuccessOrFailure(MINIMAL_COHORT_BOOLEAN_BASIS_SINGLE_GROUP);
+        var evaluationResults = results.resultsFor(MINIMAL_COHORT_BOOLEAN_BASIS_SINGLE_GROUP);
         assertNotNull(evaluationResults);
 
         var evaluationResult = evaluationResults.get(SUBJECT_ID);
@@ -140,7 +140,7 @@ class R4MeasureProcessorTest {
                 List.of(SUBJECT_ID), measureRef, null, null, new Parameters(), cqlEngine);
 
         assertNotNull(results);
-        var evaluationResults = results.processMeasureForSuccessOrFailure(MINIMAL_COHORT_BOOLEAN_BASIS_SINGLE_GROUP);
+        var evaluationResults = results.resultsFor(MINIMAL_COHORT_BOOLEAN_BASIS_SINGLE_GROUP);
         assertNotNull(evaluationResults);
 
         var evaluationResult = evaluationResults.get(SUBJECT_ID);
@@ -154,7 +154,7 @@ class R4MeasureProcessorTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("captureDefParams")
-    void evaluateMeasureCaptureDef_withMeasureReference(CaptureDefParams params) {
+    void evaluateMeasure_withMeasureReference(CaptureDefParams params) {
         var repository = GIVEN_REPO.getRepository();
         var r4MeasureProcessor = new R4MeasureProcessor(repository, MeasureEvaluationOptions.defaultOptions());
         var cqlEngine = Engines.forRepository(repository);
@@ -163,8 +163,8 @@ class R4MeasureProcessorTest {
         var compositeResults = r4MeasureProcessor.evaluateMeasureIdWithCqlEngine(
                 params.subjectIds(), new IdType("Measure", MEASURE_ID), null, null, new Parameters(), cqlEngine);
 
-        // Phase 2: capture def and report
-        var result = r4MeasureProcessor.evaluateMeasureCaptureDef(
+        // Phase 2: report
+        var report = r4MeasureProcessor.evaluateMeasure(
                 params.measureFactory().apply(repository),
                 null,
                 null,
@@ -174,8 +174,7 @@ class R4MeasureProcessorTest {
                 cqlEngine,
                 compositeResults);
 
-        assertNotNull(result.measureDef());
-        assertNotNull(result.measureReport());
-        assertEquals(MEASURE_URL, result.measureReport().getMeasure());
+        assertNotNull(report);
+        assertEquals(MEASURE_URL, report.getMeasure());
     }
 }

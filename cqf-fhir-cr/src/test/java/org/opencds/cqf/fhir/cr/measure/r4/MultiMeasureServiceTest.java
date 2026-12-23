@@ -200,11 +200,9 @@ class MultiMeasureServiceTest {
                 .evaluate();
 
         when.then()
-                // MeasureDef assertions (pre-scoring) - verify internal state after processing
-                .defs()
-                .hasCount(7)
-                .byMeasureUrl("http://example.com/Measure/MinimalProportionNoBasisSingleGroup")
-                .first()
+                // what the pipeline calculated
+                .hasScoredCount(7)
+                .scored("http://example.com/Measure/MinimalProportionNoBasisSingleGroup")
                 .hasNoErrors()
                 .firstGroup()
                 .population(MeasurePopulationType.INITIALPOPULATION)
@@ -228,11 +226,9 @@ class MultiMeasureServiceTest {
                 // TODO: Add score assertion in subsequent measure scoring refactoring PR
                 .up()
                 .up()
-                .up()
-                .up()
                 .reportBundles()
                 .logReportBundlesJson()
-                // MeasureReport assertions (post-scoring) - verify FHIR resource output
+                // how the report shows it
                 // This is a population/summary report so we should have a single bundle containing
                 // all MeasureReports
                 .hasBundleCount(1)
@@ -376,26 +372,24 @@ class MultiMeasureServiceTest {
                 .evaluate();
 
         when.then()
-                // MeasureDef assertions (pre-scoring) - verify internal state after processing
-                .defs()
-                .hasCount(70)
-                .first()
+                // what the pipeline calculated
+                .hasScoredCount(70)
+                .firstScored()
                 .hasNoErrors()
                 .firstGroup()
                 .population(MeasurePopulationType.INITIALPOPULATION)
-                .hasCount(10)
+                .hasCount(1)
                 .up()
                 .population(MeasurePopulationType.DENOMINATOR)
-                .hasCount(10)
+                .hasCount(1)
                 .up()
                 .population(MeasurePopulationType.NUMERATOR)
-                .hasCount(7)
+                .hasCount(1)
                 .up()
                 // TODO: Add score assertion in subsequent measure scoring refactoring PR
                 .up()
                 .up()
-                .up()
-                // MeasureReport assertions (post-scoring) - verify FHIR resource output
+                // how the report shows it
                 // This is a subject/individual report so we should have one bundle per subject
                 // so 10 bundles
                 .hasBundleCount(10)

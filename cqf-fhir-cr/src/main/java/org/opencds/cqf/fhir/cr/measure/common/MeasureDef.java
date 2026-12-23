@@ -1,13 +1,18 @@
 package org.opencds.cqf.fhir.cr.measure.common;
 
 import jakarta.annotation.Nullable;
-import java.util.ArrayList;
+import java.io.Serializable;
 import java.util.List;
 import java.util.Objects;
 import java.util.StringJoiner;
 import org.hl7.fhir.instance.model.api.IIdType;
 
-public class MeasureDef {
+/**
+ * What a measure defines, in terms that are the same for every FHIR version. It is immutable and has
+ * no results: evaluation reads it, and what evaluation produces is kept in rows and totals. It is
+ * serializable so that it can be sent to the processes that evaluate members.
+ */
+public final class MeasureDef implements Serializable {
 
     private final IIdType idType;
 
@@ -17,9 +22,6 @@ public class MeasureDef {
     private final String version;
     private final List<GroupDef> groups;
     private final List<SdeDef> sdes;
-    private final List<String> errors;
-
-    private final List<SupportingEvidenceDef> evaluatedExpressions;
 
     public static MeasureDef fromIdAndUrl(IIdType idType, @Nullable String url) {
         return new MeasureDef(idType, url, null, List.of(), List.of());
@@ -29,11 +31,8 @@ public class MeasureDef {
         this.idType = idType;
         this.url = url;
         this.version = version;
-        this.groups = groups;
-        this.sdes = sdes;
-
-        this.errors = new ArrayList<>();
-        this.evaluatedExpressions = new ArrayList<>();
+        this.groups = List.copyOf(groups);
+        this.sdes = List.copyOf(sdes);
     }
 
     public IIdType idType() {
@@ -68,22 +67,6 @@ public class MeasureDef {
         return this.groups;
     }
 
-    public List<String> errors() {
-        return this.errors;
-    }
-
-    public void addError(String error) {
-        this.errors.add(error);
-    }
-
-    public List<SupportingEvidenceDef> evaluatedExpressions() {
-        return this.evaluatedExpressions;
-    }
-
-    public void addEvaluatedExpression(SupportingEvidenceDef evaluatedExpression) {
-        this.evaluatedExpressions.add(evaluatedExpression);
-    }
-
     // We need to limit the contract of equality to id, url, and version only
     @Override
     public boolean equals(Object other) {
@@ -110,8 +93,6 @@ public class MeasureDef {
                 .add("version='" + version + "'")
                 .add("groups=" + groups.size())
                 .add("sdes=" + sdes.size())
-                .add("evaluatedExpressions=" + evaluatedExpressions.size())
-                .add("errors=" + errors)
                 .toString();
     }
 }

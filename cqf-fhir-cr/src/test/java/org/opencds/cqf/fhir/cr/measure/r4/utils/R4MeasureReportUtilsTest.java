@@ -1,7 +1,6 @@
 package org.opencds.cqf.fhir.cr.measure.r4.utils;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -9,22 +8,18 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.opencds.cqf.fhir.cr.measure.constant.MeasureConstants.EXT_CQFM_AGGREGATE_METHOD_URL;
 
 import java.math.BigDecimal;
-import java.util.Collections;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import org.hl7.fhir.r4.model.CodeableConcept;
 import org.hl7.fhir.r4.model.Coding;
 import org.hl7.fhir.r4.model.DecimalType;
+import org.hl7.fhir.r4.model.Element;
 import org.hl7.fhir.r4.model.Extension;
-import org.hl7.fhir.r4.model.IntegerType;
 import org.hl7.fhir.r4.model.MeasureReport;
 import org.hl7.fhir.r4.model.MeasureReport.MeasureReportGroupComponent;
 import org.hl7.fhir.r4.model.MeasureReport.MeasureReportGroupPopulationComponent;
-import org.hl7.fhir.r4.model.MeasureReport.StratifierGroupComponent;
 import org.hl7.fhir.r4.model.StringType;
 import org.junit.jupiter.api.Test;
-import org.opencds.cqf.fhir.cr.measure.MeasureStratifierType;
 import org.opencds.cqf.fhir.cr.measure.common.CodeDef;
 import org.opencds.cqf.fhir.cr.measure.common.ConceptDef;
 import org.opencds.cqf.fhir.cr.measure.common.ContinuousVariableObservationAggregateMethod;
@@ -32,13 +27,9 @@ import org.opencds.cqf.fhir.cr.measure.common.GroupDef;
 import org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureScoring;
 import org.opencds.cqf.fhir.cr.measure.common.PopulationDef;
-import org.opencds.cqf.fhir.cr.measure.common.StratifierComponentDef;
-import org.opencds.cqf.fhir.cr.measure.common.StratifierDef;
-import org.opencds.cqf.fhir.cr.measure.common.StratumDef;
-import org.opencds.cqf.fhir.cr.measure.common.StratumValueDef;
-import org.opencds.cqf.fhir.cr.measure.common.StratumValueWrapper;
 import org.opencds.cqf.fhir.cr.measure.constant.MeasureConstants;
 import org.opencds.cqf.fhir.cr.measure.constant.MeasureReportConstants;
+import org.opencds.cqf.fhir.cr.measure.pipeline.ScoredMeasure.Population;
 
 class R4MeasureReportUtilsTest {
 
@@ -50,7 +41,7 @@ class R4MeasureReportUtilsTest {
     void testAddAggregationResultAndMethod_AndCriteriaReference_FromDouble_WithValue() {
         MeasureReportGroupPopulationComponent population = new MeasureReportGroupPopulationComponent();
 
-        R4MeasureReportUtils.addAggregationResultMethodAndCriteriaRef(
+        addAggregationResultMethodAndCriteriaRef(
                 population, ContinuousVariableObservationAggregateMethod.AVG, 99.99, "");
 
         // Assert both extensions are set
@@ -69,7 +60,7 @@ class R4MeasureReportUtilsTest {
     void testAddAggregationResultAndMethod_AndCriteriaReference_FromDouble_WithNullValue() {
         MeasureReportGroupPopulationComponent population = new MeasureReportGroupPopulationComponent();
 
-        R4MeasureReportUtils.addAggregationResultMethodAndCriteriaRef(
+        addAggregationResultMethodAndCriteriaRef(
                 population, ContinuousVariableObservationAggregateMethod.SUM, null, "");
 
         // Assert neither extension is set when value is null
@@ -83,7 +74,7 @@ class R4MeasureReportUtilsTest {
     void testAddAggregationResultAndMethod_AndCriteriaReference_FromDouble_WithZeroValue() {
         MeasureReportGroupPopulationComponent population = new MeasureReportGroupPopulationComponent();
 
-        R4MeasureReportUtils.addAggregationResultMethodAndCriteriaRef(
+        addAggregationResultMethodAndCriteriaRef(
                 population, ContinuousVariableObservationAggregateMethod.COUNT, 0.0, "");
 
         // Assert both extensions are set
@@ -105,7 +96,7 @@ class R4MeasureReportUtilsTest {
     void testAddAggregationResultAndMethod_AndCriteriaReference_FromBigDecimal_WithValue() {
         MeasureReportGroupPopulationComponent population = new MeasureReportGroupPopulationComponent();
 
-        R4MeasureReportUtils.addAggregationResultMethodAndCriteriaRef(
+        addAggregationResultMethodAndCriteriaRef(
                 population, ContinuousVariableObservationAggregateMethod.AVG, 123.456, "");
 
         // Assert both extensions are set
@@ -124,7 +115,7 @@ class R4MeasureReportUtilsTest {
     void testAddAggregationResultAndMethod_AndCriteriaReference_FromBigDecimal_WithNullValue() {
         MeasureReportGroupPopulationComponent population = new MeasureReportGroupPopulationComponent();
 
-        R4MeasureReportUtils.addAggregationResultMethodAndCriteriaRef(
+        addAggregationResultMethodAndCriteriaRef(
                 population, ContinuousVariableObservationAggregateMethod.SUM, null, "");
 
         // Assert neither extension is set when value is null
@@ -138,7 +129,7 @@ class R4MeasureReportUtilsTest {
     void testAddAggregationResultAndMethod_AndCriteriaReference_FromBigDecimal_WithZeroValue() {
         MeasureReportGroupPopulationComponent population = new MeasureReportGroupPopulationComponent();
 
-        R4MeasureReportUtils.addAggregationResultMethodAndCriteriaRef(
+        addAggregationResultMethodAndCriteriaRef(
                 population, ContinuousVariableObservationAggregateMethod.COUNT, 0.0, "");
 
         // Assert both extensions are set
@@ -156,7 +147,7 @@ class R4MeasureReportUtilsTest {
     void testAddAggregationResultAndMethod_FromBigDecimal_WithNullMethodAndCriteriaReference() {
         MeasureReportGroupPopulationComponent population = new MeasureReportGroupPopulationComponent();
 
-        R4MeasureReportUtils.addAggregationResultMethodAndCriteriaRef(population, null, 50.5, "");
+        addAggregationResultMethodAndCriteriaRef(population, null, 50.5, "");
 
         // Assert method and result extensions are not set when method is null, but criteriaReference is added
         Extension methodExt = population.getExtensionByUrl(EXT_CQFM_AGGREGATE_METHOD_URL);
@@ -174,7 +165,7 @@ class R4MeasureReportUtilsTest {
     void testAddAggregationResultAndMethod_AndCriteriaReference_FromBigDecimal_WithN_A() {
         MeasureReportGroupPopulationComponent population = new MeasureReportGroupPopulationComponent();
 
-        R4MeasureReportUtils.addAggregationResultMethodAndCriteriaRef(
+        addAggregationResultMethodAndCriteriaRef(
                 population, ContinuousVariableObservationAggregateMethod.N_A, 75.25, "");
 
         // Assert method and result extensions are not set when method is N_A, but criteriaReference is added
@@ -193,7 +184,7 @@ class R4MeasureReportUtilsTest {
     void testAddAggregationResultAndMethod_AndCriteriaReference_FromBigDecimal_WithNegativeValue() {
         MeasureReportGroupPopulationComponent population = new MeasureReportGroupPopulationComponent();
 
-        R4MeasureReportUtils.addAggregationResultMethodAndCriteriaRef(
+        addAggregationResultMethodAndCriteriaRef(
                 population, ContinuousVariableObservationAggregateMethod.MIN, -42.75, "");
 
         // Assert both extensions are set
@@ -210,7 +201,7 @@ class R4MeasureReportUtilsTest {
     void testAddAggregationResultAndMethod_AndCriteriaReference_FromBigDecimal_WithHighPrecisionValue() {
         MeasureReportGroupPopulationComponent population = new MeasureReportGroupPopulationComponent();
 
-        R4MeasureReportUtils.addAggregationResultMethodAndCriteriaRef(
+        addAggregationResultMethodAndCriteriaRef(
                 population, ContinuousVariableObservationAggregateMethod.MEDIAN, 3.141592653589793, "");
 
         // Assert both extensions are set
@@ -233,7 +224,7 @@ class R4MeasureReportUtilsTest {
         population.addExtension(MeasureConstants.EXT_AGGREGATION_METHOD_RESULT, new DecimalType(10.0));
 
         // Update with new values (pass null for criteriaReference to test only method and result)
-        R4MeasureReportUtils.addAggregationResultMethodAndCriteriaRef(
+        addAggregationResultMethodAndCriteriaRef(
                 population, ContinuousVariableObservationAggregateMethod.MAX, 999.99, null);
 
         // Assert extensions are updated, not duplicated
@@ -256,7 +247,7 @@ class R4MeasureReportUtilsTest {
     void testAddAggregationResultMethodAndCriteriaRef_StratumPopulation_WithAllValues() {
         var stratumPopulation = new MeasureReport.StratifierGroupPopulationComponent();
 
-        R4MeasureReportUtils.addAggregationResultMethodAndCriteriaRef(
+        addAggregationResultMethodAndCriteriaRef(
                 stratumPopulation, ContinuousVariableObservationAggregateMethod.SUM, 42.5, "numerator");
 
         // Assert aggregation result
@@ -281,7 +272,7 @@ class R4MeasureReportUtilsTest {
     void testAddAggregationResultMethodAndCriteriaRef_StratumPopulation_WithNullAggregationResult() {
         var stratumPopulation = new MeasureReport.StratifierGroupPopulationComponent();
 
-        R4MeasureReportUtils.addAggregationResultMethodAndCriteriaRef(
+        addAggregationResultMethodAndCriteriaRef(
                 stratumPopulation, ContinuousVariableObservationAggregateMethod.AVG, null, "denominator");
 
         // No result or method extensions when aggregation result is null
@@ -298,7 +289,7 @@ class R4MeasureReportUtilsTest {
     void testAddAggregationResultMethodAndCriteriaRef_StratumPopulation_WithN_AMethod() {
         var stratumPopulation = new MeasureReport.StratifierGroupPopulationComponent();
 
-        R4MeasureReportUtils.addAggregationResultMethodAndCriteriaRef(
+        addAggregationResultMethodAndCriteriaRef(
                 stratumPopulation, ContinuousVariableObservationAggregateMethod.N_A, 99.0, "numerator");
 
         // No result or method extensions when method is N_A
@@ -316,11 +307,11 @@ class R4MeasureReportUtilsTest {
         var stratumPopulation = new MeasureReport.StratifierGroupPopulationComponent();
 
         // Add initial values
-        R4MeasureReportUtils.addAggregationResultMethodAndCriteriaRef(
+        addAggregationResultMethodAndCriteriaRef(
                 stratumPopulation, ContinuousVariableObservationAggregateMethod.SUM, 10.0, "numerator");
 
         // Update with new values
-        R4MeasureReportUtils.addAggregationResultMethodAndCriteriaRef(
+        addAggregationResultMethodAndCriteriaRef(
                 stratumPopulation, ContinuousVariableObservationAggregateMethod.AVG, 25.0, "denominator");
 
         // Assert extensions are updated, not duplicated
@@ -343,7 +334,7 @@ class R4MeasureReportUtilsTest {
     void testAddAggregationResultMethodAndCriteriaRef_StratumPopulation_NullCriteriaReference() {
         var stratumPopulation = new MeasureReport.StratifierGroupPopulationComponent();
 
-        R4MeasureReportUtils.addAggregationResultMethodAndCriteriaRef(
+        addAggregationResultMethodAndCriteriaRef(
                 stratumPopulation, ContinuousVariableObservationAggregateMethod.SUM, 50.0, null);
 
         // Result and method should be set
@@ -362,13 +353,13 @@ class R4MeasureReportUtilsTest {
     void
             testaddAggregationResultAndMethodAndCriteriaReference_FromPopulationDef_WithAggregationResultAndCriteriaReference() {
         MeasureReportGroupPopulationComponent population = new MeasureReportGroupPopulationComponent();
-        PopulationDef populationDef = createPopulationDef(
+        Population scored = createPopulation(
                 MeasurePopulationType.NUMERATOR,
                 null,
                 ContinuousVariableObservationAggregateMethod.SUM,
                 BigDecimal.valueOf(42.5));
 
-        R4MeasureReportUtils.addAggregationResultMethodAndCriteriaRef(population, populationDef);
+        R4MeasureReportUtils.addAggregationResultMethodAndCriteriaRef(population, scored);
 
         // Assert both extensions are set
         Extension methodExt = population.getExtensionByUrl(EXT_CQFM_AGGREGATE_METHOD_URL);
@@ -386,10 +377,9 @@ class R4MeasureReportUtilsTest {
     @Test
     void testAddAggregationResultAndMethod_FromPopulationDef_WithNullMethodAndCriteriaReference() {
         MeasureReportGroupPopulationComponent population = new MeasureReportGroupPopulationComponent();
-        PopulationDef populationDef =
-                createPopulationDef(MeasurePopulationType.NUMERATOR, null, null, BigDecimal.valueOf(10.0));
+        Population scored = createPopulation(MeasurePopulationType.NUMERATOR, null, null, BigDecimal.valueOf(10.0));
 
-        R4MeasureReportUtils.addAggregationResultMethodAndCriteriaRef(population, populationDef);
+        R4MeasureReportUtils.addAggregationResultMethodAndCriteriaRef(population, scored);
 
         // Assert neither extension is set when method is null
         Extension methodExt = population.getExtensionByUrl(EXT_CQFM_AGGREGATE_METHOD_URL);
@@ -401,13 +391,13 @@ class R4MeasureReportUtilsTest {
     @Test
     void testAddAggregationResultAndMethod_AndCriteriaReference_FromPopulationDef_WithN_A() {
         MeasureReportGroupPopulationComponent population = new MeasureReportGroupPopulationComponent();
-        PopulationDef populationDef = createPopulationDef(
+        Population scored = createPopulation(
                 MeasurePopulationType.NUMERATOR,
                 null,
                 ContinuousVariableObservationAggregateMethod.N_A,
                 BigDecimal.valueOf(10.0));
 
-        R4MeasureReportUtils.addAggregationResultMethodAndCriteriaRef(population, populationDef);
+        R4MeasureReportUtils.addAggregationResultMethodAndCriteriaRef(population, scored);
 
         // Assert neither extension is set when method is N_A
         Extension methodExt = population.getExtensionByUrl(EXT_CQFM_AGGREGATE_METHOD_URL);
@@ -419,10 +409,10 @@ class R4MeasureReportUtilsTest {
     @Test
     void testAddAggregationResultAndMethod_FromPopulationDef_WithNullResultAndCriteriaReference() {
         MeasureReportGroupPopulationComponent population = new MeasureReportGroupPopulationComponent();
-        PopulationDef populationDef = createPopulationDef(
+        Population scored = createPopulation(
                 MeasurePopulationType.NUMERATOR, null, ContinuousVariableObservationAggregateMethod.AVG, null);
 
-        R4MeasureReportUtils.addAggregationResultMethodAndCriteriaRef(population, populationDef);
+        R4MeasureReportUtils.addAggregationResultMethodAndCriteriaRef(population, scored);
 
         // Assert neither extension is set when result is null
         Extension methodExt = population.getExtensionByUrl(EXT_CQFM_AGGREGATE_METHOD_URL);
@@ -448,7 +438,7 @@ class R4MeasureReportUtilsTest {
     void testAddAggregationResultAndMethod_FromEnum_WithNullMethodAndCriteriaReference() {
         MeasureReportGroupPopulationComponent population = new MeasureReportGroupPopulationComponent();
 
-        R4MeasureReportUtils.addAggregationResultMethodAndCriteriaRef(population, null, 1.6, "");
+        addAggregationResultMethodAndCriteriaRef(population, null, 1.6, "");
 
         // Assert method and result extensions are not set when method is null, but criteriaReference is added
         Extension methodExt = population.getExtensionByUrl(EXT_CQFM_AGGREGATE_METHOD_URL);
@@ -466,8 +456,7 @@ class R4MeasureReportUtilsTest {
     void testAddAggregationResultAndMethod_AndCriteriaReference_FromEnum_WithN_A() {
         MeasureReportGroupPopulationComponent population = new MeasureReportGroupPopulationComponent();
 
-        R4MeasureReportUtils.addAggregationResultMethodAndCriteriaRef(
-                population, ContinuousVariableObservationAggregateMethod.N_A, 1.7, "");
+        addAggregationResultMethodAndCriteriaRef(population, ContinuousVariableObservationAggregateMethod.N_A, 1.7, "");
 
         // Assert method and result extensions are not set when method is N_A, but criteriaReference is added
         Extension methodExt = population.getExtensionByUrl(EXT_CQFM_AGGREGATE_METHOD_URL);
@@ -485,7 +474,7 @@ class R4MeasureReportUtilsTest {
     void testAddAggregationResultAndMethod_FromEnum_WithNullResultAndCriteriaReference() {
         MeasureReportGroupPopulationComponent population = new MeasureReportGroupPopulationComponent();
 
-        R4MeasureReportUtils.addAggregationResultMethodAndCriteriaRef(
+        addAggregationResultMethodAndCriteriaRef(
                 population, ContinuousVariableObservationAggregateMethod.AVG, null, "");
 
         // Assert method and result extensions are not set when result is null, but criteriaReference is added
@@ -508,7 +497,7 @@ class R4MeasureReportUtilsTest {
     void testAddAggregationResultMethodAndCriteriaRef_WithValidCriteriaReference() {
         MeasureReportGroupPopulationComponent population = new MeasureReportGroupPopulationComponent();
 
-        R4MeasureReportUtils.addAggregationResultMethodAndCriteriaRef(
+        addAggregationResultMethodAndCriteriaRef(
                 population, ContinuousVariableObservationAggregateMethod.SUM, 100.5, "Numerator");
 
         // Assert all three extensions are set
@@ -530,7 +519,7 @@ class R4MeasureReportUtilsTest {
     void testAddAggregationResultMethodAndCriteriaRef_WithNullCriteriaReference() {
         MeasureReportGroupPopulationComponent population = new MeasureReportGroupPopulationComponent();
 
-        R4MeasureReportUtils.addAggregationResultMethodAndCriteriaRef(
+        addAggregationResultMethodAndCriteriaRef(
                 population, ContinuousVariableObservationAggregateMethod.AVG, 50.25, null);
 
         // Assert method and result extensions are set, but not criteriaReference
@@ -548,7 +537,7 @@ class R4MeasureReportUtilsTest {
     void testAddAggregationResultMethodAndCriteriaRef_WithEmptyStringCriteriaReference() {
         MeasureReportGroupPopulationComponent population = new MeasureReportGroupPopulationComponent();
 
-        R4MeasureReportUtils.addAggregationResultMethodAndCriteriaRef(
+        addAggregationResultMethodAndCriteriaRef(
                 population, ContinuousVariableObservationAggregateMethod.MAX, 75.0, "");
 
         // Assert method and result extensions are set, and criteriaReference is set to empty string
@@ -573,7 +562,7 @@ class R4MeasureReportUtilsTest {
         population.addExtension(MeasureConstants.EXT_CQFM_CRITERIA_REFERENCE, new StringType("OldReference"));
 
         // Update with new values including criteriaReference
-        R4MeasureReportUtils.addAggregationResultMethodAndCriteriaRef(
+        addAggregationResultMethodAndCriteriaRef(
                 population, ContinuousVariableObservationAggregateMethod.AVG, 999.99, "NewReference");
 
         // Assert extensions are updated, not duplicated
@@ -597,7 +586,7 @@ class R4MeasureReportUtilsTest {
     void testAddAggregationResultMethodAndCriteriaRef_WithDenominatorReference() {
         MeasureReportGroupPopulationComponent population = new MeasureReportGroupPopulationComponent();
 
-        R4MeasureReportUtils.addAggregationResultMethodAndCriteriaRef(
+        addAggregationResultMethodAndCriteriaRef(
                 population, ContinuousVariableObservationAggregateMethod.MEDIAN, 42.0, "Denominator");
 
         Extension criteriaRefExt = population.getExtensionByUrl(MeasureConstants.EXT_CQFM_CRITERIA_REFERENCE);
@@ -609,7 +598,7 @@ class R4MeasureReportUtilsTest {
     void testAddAggregationResultMethodAndCriteriaRef_FromBigDecimal_WithCriteriaReference() {
         MeasureReportGroupPopulationComponent population = new MeasureReportGroupPopulationComponent();
 
-        R4MeasureReportUtils.addAggregationResultMethodAndCriteriaRef(
+        addAggregationResultMethodAndCriteriaRef(
                 population, ContinuousVariableObservationAggregateMethod.COUNT, 123.456, "Numerator");
 
         // Assert all three extensions are set
@@ -628,13 +617,13 @@ class R4MeasureReportUtilsTest {
     @Test
     void testAddAggregationResultMethodAndCriteriaRef_FromPopulationDef_WithCriteriaReference() {
         MeasureReportGroupPopulationComponent population = new MeasureReportGroupPopulationComponent();
-        PopulationDef populationDef = createPopulationDef(
+        Population scored = createPopulation(
                 MeasurePopulationType.MEASUREOBSERVATION,
                 "Numerator",
                 ContinuousVariableObservationAggregateMethod.MIN,
                 BigDecimal.valueOf(15.5));
 
-        R4MeasureReportUtils.addAggregationResultMethodAndCriteriaRef(population, populationDef);
+        R4MeasureReportUtils.addAggregationResultMethodAndCriteriaRef(population, scored);
 
         // Assert all three extensions are set
         Extension methodExt = population.getExtensionByUrl(EXT_CQFM_AGGREGATE_METHOD_URL);
@@ -653,13 +642,13 @@ class R4MeasureReportUtilsTest {
     @Test
     void testAddAggregationResultMethodAndCriteriaRef_FromPopulationDef_WithNullCriteriaReference() {
         MeasureReportGroupPopulationComponent population = new MeasureReportGroupPopulationComponent();
-        PopulationDef populationDef = createPopulationDef(
+        Population scored = createPopulation(
                 MeasurePopulationType.MEASUREOBSERVATION,
                 null,
                 ContinuousVariableObservationAggregateMethod.MAX,
                 BigDecimal.valueOf(88.8));
 
-        R4MeasureReportUtils.addAggregationResultMethodAndCriteriaRef(population, populationDef);
+        R4MeasureReportUtils.addAggregationResultMethodAndCriteriaRef(population, scored);
 
         // Assert method and result extensions are set, but not criteriaReference
         Extension methodExt = population.getExtensionByUrl(EXT_CQFM_AGGREGATE_METHOD_URL);
@@ -681,7 +670,7 @@ class R4MeasureReportUtilsTest {
             ContinuousVariableObservationAggregateMethod method, Double result, String expectedMethodText) {
         MeasureReportGroupPopulationComponent population = new MeasureReportGroupPopulationComponent();
 
-        R4MeasureReportUtils.addAggregationResultMethodAndCriteriaRef(population, method, result, "");
+        addAggregationResultMethodAndCriteriaRef(population, method, result, "");
 
         // Assert both extensions are set
         Extension methodExt = population.getExtensionByUrl(EXT_CQFM_AGGREGATE_METHOD_URL);
@@ -701,9 +690,9 @@ class R4MeasureReportUtilsTest {
     // ========================================
 
     /**
-     * Helper to create a PopulationDef for testing with an aggregationResult.
+     * Helper to create a population for testing with an aggregationResult.
      */
-    private PopulationDef createPopulationDef(
+    private Population createPopulation(
             MeasurePopulationType type,
             String criteriaReference,
             ContinuousVariableObservationAggregateMethod aggregateMethod,
@@ -713,12 +702,30 @@ class R4MeasureReportUtilsTest {
         PopulationDef populationDef = new PopulationDef(
                 "pop1", code, type, "TestExpression", populationBasis, criteriaReference, aggregateMethod, List.of());
 
-        // Set aggregation result if provided (convert BigDecimal to Double)
-        if (aggregationResult != null) {
-            populationDef.setAggregationResult(aggregationResult.doubleValue());
-        }
+        return new Population(
+                populationDef,
+                0,
+                0,
+                aggregationResult == null ? null : aggregationResult.doubleValue(),
+                Set.of(),
+                List.of(),
+                Set.of(),
+                List.of(),
+                null);
+    }
 
-        return populationDef;
+    private void addAggregationResultMethodAndCriteriaRef(
+            Element reportPopulation,
+            ContinuousVariableObservationAggregateMethod aggregateMethod,
+            Number aggregationResult,
+            String criteriaReference) {
+        R4MeasureReportUtils.addAggregationResultMethodAndCriteriaRef(
+                reportPopulation,
+                createPopulation(
+                        MeasurePopulationType.MEASUREOBSERVATION,
+                        criteriaReference,
+                        aggregateMethod,
+                        aggregationResult == null ? null : new BigDecimal(aggregationResult.toString())));
     }
 
     // ========================================
@@ -881,519 +888,5 @@ class R4MeasureReportUtilsTest {
                 isGroupImprovementNotation,
                 improvementNotation,
                 populationBasis);
-    }
-
-    // ========================================
-    // Tests for getStratumDefText()
-    // ========================================
-
-    @Test
-    void testGetStratumDefText_EmptyValueDefs_ReturnsNull() {
-        // Arrange
-        StratifierDef stratifierDef = new StratifierDef(
-                "stratifier-1", new ConceptDef(List.of(), "Age"), "AgeExpression", MeasureStratifierType.VALUE);
-
-        StratumDef stratumDef =
-                new StratumDef(Collections.emptyList(), Collections.emptySet(), Collections.emptyList(), null);
-
-        // Act
-        String result = R4MeasureReportUtils.getStratumDefText(stratifierDef, stratumDef);
-
-        // Assert
-        assertNull(result, "Should return null when valueDefs is empty");
-    }
-
-    @Test
-    void testGetStratumDefText_NonComponent_CodeableConcept_ReturnsText() {
-        // Arrange
-        StratifierDef stratifierDef = new StratifierDef(
-                "stratifier-1", new ConceptDef(List.of(), "Age"), "AgeExpression", MeasureStratifierType.VALUE);
-
-        CodeableConcept codeableConcept = new CodeableConcept();
-        codeableConcept.setText("Age Group 18-64");
-        codeableConcept.addCoding(new Coding("http://example.com", "age-group-1", "18-64"));
-
-        StratumValueWrapper valueWrapper = new StratumValueWrapper(codeableConcept);
-        StratumValueDef valueDef = new StratumValueDef(valueWrapper, null);
-
-        StratumDef stratumDef =
-                new StratumDef(Collections.emptyList(), Set.of(valueDef), Collections.emptyList(), null);
-
-        // Act
-        String result = R4MeasureReportUtils.getStratumDefText(stratifierDef, stratumDef);
-
-        // Assert
-        assertEquals("Age Group 18-64", result, "Should return CodeableConcept text for non-component stratifier");
-    }
-
-    @Test
-    void testGetStratumDefText_NonComponent_CodeableConcept_NoText_ReturnsNull() {
-        // Arrange
-        StratifierDef stratifierDef = new StratifierDef(
-                "stratifier-1", new ConceptDef(List.of(), "Age"), "AgeExpression", MeasureStratifierType.VALUE);
-
-        CodeableConcept codeableConcept = new CodeableConcept();
-        codeableConcept.addCoding(new Coding("http://example.com", "age-group-1", "18-64"));
-        // No text set
-
-        StratumValueWrapper valueWrapper = new StratumValueWrapper(codeableConcept);
-        StratumValueDef valueDef = new StratumValueDef(valueWrapper, null);
-
-        StratumDef stratumDef =
-                new StratumDef(Collections.emptyList(), Set.of(valueDef), Collections.emptyList(), null);
-
-        // Act
-        String result = R4MeasureReportUtils.getStratumDefText(stratifierDef, stratumDef);
-
-        // Assert
-        assertNull(result, "Should return null when CodeableConcept has no text");
-    }
-
-    @Test
-    void testGetStratumDefText_NonComponent_ValueType_IntegerType_ReturnsString() {
-        // Arrange
-        StratifierDef stratifierDef = new StratifierDef(
-                "stratifier-1", new ConceptDef(List.of(), "Age"), "AgeExpression", MeasureStratifierType.VALUE);
-
-        IntegerType intValue = new IntegerType(42);
-        StratumValueWrapper valueWrapper = new StratumValueWrapper(intValue);
-        StratumValueDef valueDef = new StratumValueDef(valueWrapper, null);
-
-        StratumDef stratumDef =
-                new StratumDef(Collections.emptyList(), Set.of(valueDef), Collections.emptyList(), null);
-
-        // Act
-        String result = R4MeasureReportUtils.getStratumDefText(stratifierDef, stratumDef);
-
-        // Assert
-        assertEquals("42", result, "Should return value as string for VALUE type with IntegerType");
-    }
-
-    @Test
-    void testGetStratumDefText_NonComponent_ValueType_StringType_ReturnsString() {
-        // Arrange
-        StratifierDef stratifierDef = new StratifierDef(
-                "stratifier-1", new ConceptDef(List.of(), "Gender"), "GenderExpression", MeasureStratifierType.VALUE);
-
-        StringType stringValue = new StringType("Male");
-        StratumValueWrapper valueWrapper = new StratumValueWrapper(stringValue);
-        StratumValueDef valueDef = new StratumValueDef(valueWrapper, null);
-
-        StratumDef stratumDef =
-                new StratumDef(Collections.emptyList(), Set.of(valueDef), Collections.emptyList(), null);
-
-        // Act
-        String result = R4MeasureReportUtils.getStratumDefText(stratifierDef, stratumDef);
-
-        // Assert
-        assertEquals("Male", result, "Should return value as string for VALUE type with StringType");
-    }
-
-    @Test
-    void testGetStratumDefText_NonComponent_CriteriaType_ReturnsString() {
-        // Arrange
-        StratifierDef stratifierDef = new StratifierDef(
-                "stratifier-1",
-                new ConceptDef(List.of(), "High Risk"),
-                "HighRiskExpression",
-                MeasureStratifierType.CRITERIA);
-
-        StringType boolValue = new StringType("true");
-        StratumValueWrapper valueWrapper = new StratumValueWrapper(boolValue);
-        StratumValueDef valueDef = new StratumValueDef(valueWrapper, null);
-
-        StratumDef stratumDef =
-                new StratumDef(Collections.emptyList(), Set.of(valueDef), Collections.emptyList(), null);
-
-        // Act
-        String result = R4MeasureReportUtils.getStratumDefText(stratifierDef, stratumDef);
-
-        // Assert
-        assertEquals("true", result, "Should return value as string for CRITERIA type");
-    }
-
-    @Test
-    void testGetStratumDefText_Component_CodeableConcept_ReturnsComponentText() {
-        // Arrange
-        ConceptDef componentCodeDef =
-                new ConceptDef(List.of(new CodeDef("http://example.com", "age-component")), "Age Component");
-        StratifierComponentDef componentDef =
-                new StratifierComponentDef("component-1", componentCodeDef, "AgeComponentExpression");
-
-        StratifierDef stratifierDef = new StratifierDef(
-                "stratifier-1",
-                new ConceptDef(List.of(), "Age and Gender"),
-                "AgeGenderExpression",
-                MeasureStratifierType.VALUE,
-                List.of(componentDef));
-
-        CodeableConcept codeableConcept1 = new CodeableConcept();
-        codeableConcept1.setText("18-64");
-
-        CodeableConcept codeableConcept2 = new CodeableConcept();
-        codeableConcept2.setText("Male");
-
-        StratumValueWrapper valueWrapper1 = new StratumValueWrapper(codeableConcept1);
-        StratumValueDef valueDef1 = new StratumValueDef(valueWrapper1, componentDef);
-
-        StratumValueWrapper valueWrapper2 = new StratumValueWrapper(codeableConcept2);
-        StratumValueDef valueDef2 = new StratumValueDef(valueWrapper2, null);
-
-        StratumDef stratumDef =
-                new StratumDef(Collections.emptyList(), Set.of(valueDef1, valueDef2), Collections.emptyList(), null);
-
-        // Act
-        String result = R4MeasureReportUtils.getStratumDefText(stratifierDef, stratumDef);
-
-        // Assert
-        assertEquals(
-                "Age Component",
-                result,
-                "Should return component code text for component stratifier with CodeableConcept");
-    }
-
-    @Test
-    void testGetStratumDefText_Component_NonCodeableConcept_ReturnsValueAsString() {
-        // Arrange
-        StratifierComponentDef componentDef1 =
-                new StratifierComponentDef("component-1", new ConceptDef(List.of(), "Age"), "AgeExpression");
-        StratifierComponentDef componentDef2 =
-                new StratifierComponentDef("component-2", new ConceptDef(List.of(), "Gender"), "GenderExpression");
-
-        StratifierDef stratifierDef = new StratifierDef(
-                "stratifier-1",
-                new ConceptDef(List.of(), "Age and Gender"),
-                "AgeGenderExpression",
-                MeasureStratifierType.VALUE,
-                List.of(componentDef1, componentDef2));
-
-        IntegerType intValue = new IntegerType(42);
-        StratumValueWrapper valueWrapper1 = new StratumValueWrapper(intValue);
-        StratumValueDef valueDef1 = new StratumValueDef(valueWrapper1, componentDef1);
-
-        StringType stringValue = new StringType("Male");
-        StratumValueWrapper valueWrapper2 = new StratumValueWrapper(stringValue);
-        StratumValueDef valueDef2 = new StratumValueDef(valueWrapper2, componentDef2);
-
-        StratumDef stratumDef =
-                new StratumDef(Collections.emptyList(), Set.of(valueDef1, valueDef2), Collections.emptyList(), null);
-
-        // Act
-        String result = R4MeasureReportUtils.getStratumDefText(stratifierDef, stratumDef);
-
-        // Assert
-        // Component with non-CodeableConcept returns immediately
-        assertNotNull(result);
-        assertTrue(
-                result.equals("42") || result.equals("Male"),
-                "Should return value as string for component with non-CodeableConcept");
-    }
-
-    @Test
-    void testGetStratumDefText_Component_MultipleCodeableConcepts_ReturnsLastNonNullText() {
-        // Arrange
-        ConceptDef componentCodeDef1 =
-                new ConceptDef(List.of(new CodeDef("http://example.com", "age-component")), "Age Component");
-        StratifierComponentDef componentDef1 =
-                new StratifierComponentDef("component-1", componentCodeDef1, "AgeExpression");
-
-        ConceptDef componentCodeDef2 =
-                new ConceptDef(List.of(new CodeDef("http://example.com", "gender-component")), "Gender Component");
-        StratifierComponentDef componentDef2 =
-                new StratifierComponentDef("component-2", componentCodeDef2, "GenderExpression");
-
-        StratifierDef stratifierDef = new StratifierDef(
-                "stratifier-1",
-                new ConceptDef(List.of(), "Age and Gender"),
-                "AgeGenderExpression",
-                MeasureStratifierType.VALUE,
-                List.of(componentDef1, componentDef2));
-
-        CodeableConcept codeableConcept1 = new CodeableConcept();
-        codeableConcept1.setText("18-64");
-
-        CodeableConcept codeableConcept2 = new CodeableConcept();
-        codeableConcept2.setText("Male");
-
-        StratumValueWrapper valueWrapper1 = new StratumValueWrapper(codeableConcept1);
-        StratumValueDef valueDef1 = new StratumValueDef(valueWrapper1, componentDef1);
-
-        StratumValueWrapper valueWrapper2 = new StratumValueWrapper(codeableConcept2);
-        StratumValueDef valueDef2 = new StratumValueDef(valueWrapper2, componentDef2);
-
-        StratumDef stratumDef =
-                new StratumDef(Collections.emptyList(), Set.of(valueDef1, valueDef2), Collections.emptyList(), null);
-
-        // Act
-        String result = R4MeasureReportUtils.getStratumDefText(stratifierDef, stratumDef);
-
-        assertNotNull(result);
-        // Assert
-        // Last non-null text should be returned (order depends on Set iteration)
-        assertTrue(
-                result.equals("Age Component") || result.equals("Gender Component"),
-                "Should return component code text from one of the CodeableConcepts");
-    }
-
-    @Test
-    void testGetStratumDefText_Component_CodeableConceptWithNullComponentDef_ReturnsNull() {
-        // Arrange
-        StratifierDef stratifierDef = new StratifierDef(
-                "stratifier-1", new ConceptDef(List.of(), "Age"), "AgeExpression", MeasureStratifierType.VALUE);
-
-        CodeableConcept codeableConcept1 = new CodeableConcept();
-        codeableConcept1.addCoding(new Coding("http://example.com", "age-1", "18-64"));
-
-        CodeableConcept codeableConcept2 = new CodeableConcept();
-        codeableConcept2.addCoding(new Coding("http://example.com", "gender-male", "Male"));
-
-        StratumValueWrapper valueWrapper1 = new StratumValueWrapper(codeableConcept1);
-        StratumValueDef valueDef1 = new StratumValueDef(valueWrapper1, null); // null componentDef
-
-        StratumValueWrapper valueWrapper2 = new StratumValueWrapper(codeableConcept2);
-        StratumValueDef valueDef2 = new StratumValueDef(valueWrapper2, null); // null componentDef
-
-        StratumDef stratumDef =
-                new StratumDef(Collections.emptyList(), Set.of(valueDef1, valueDef2), Collections.emptyList(), null);
-
-        // Act
-        String result = R4MeasureReportUtils.getStratumDefText(stratifierDef, stratumDef);
-
-        // Assert
-        assertNull(result, "Should return null when component has CodeableConcept but componentDef is null");
-    }
-
-    // ========================================
-    // Tests for matchesStratumValue()
-    // ========================================
-
-    @Test
-    void testMatchesStratumValue_SingleValue_Matches() {
-        StratifierDef stratifierDef = new StratifierDef(
-                "stratifier-1", new ConceptDef(List.of(), "Gender"), "GenderExpr", MeasureStratifierType.VALUE);
-
-        StringType stringValue = new StringType("male");
-        StratumValueWrapper valueWrapper = new StratumValueWrapper(stringValue);
-        StratumValueDef valueDef = new StratumValueDef(valueWrapper, null);
-        StratumDef stratumDef =
-                new StratumDef(Collections.emptyList(), Set.of(valueDef), Collections.emptyList(), null);
-
-        StratifierGroupComponent reportStratum = new StratifierGroupComponent();
-        reportStratum.setValue(new CodeableConcept().setText("male"));
-
-        assertTrue(R4MeasureReportUtils.matchesStratumValue(reportStratum, stratumDef, stratifierDef));
-    }
-
-    @Test
-    void testMatchesStratumValue_SingleValue_Mismatch() {
-        StratifierDef stratifierDef = new StratifierDef(
-                "stratifier-1", new ConceptDef(List.of(), "Gender"), "GenderExpr", MeasureStratifierType.VALUE);
-
-        StringType stringValue = new StringType("male");
-        StratumValueWrapper valueWrapper = new StratumValueWrapper(stringValue);
-        StratumValueDef valueDef = new StratumValueDef(valueWrapper, null);
-        StratumDef stratumDef =
-                new StratumDef(Collections.emptyList(), Set.of(valueDef), Collections.emptyList(), null);
-
-        StratifierGroupComponent reportStratum = new StratifierGroupComponent();
-        reportStratum.setValue(new CodeableConcept().setText("female"));
-
-        assertFalse(R4MeasureReportUtils.matchesStratumValue(reportStratum, stratumDef, stratifierDef));
-    }
-
-    @Test
-    void testMatchesStratumValue_MultiComponent_Matches() {
-        StratifierComponentDef genderComponentDef =
-                new StratifierComponentDef("comp-1", new ConceptDef(List.of(), "Gender"), "GenderExpr");
-        StratifierComponentDef ageComponentDef =
-                new StratifierComponentDef("comp-2", new ConceptDef(List.of(), "Age"), "AgeExpr");
-
-        StratifierDef stratifierDef = new StratifierDef(
-                "stratifier-1",
-                new ConceptDef(List.of(), "Gender and Age"),
-                null,
-                MeasureStratifierType.VALUE,
-                List.of(genderComponentDef, ageComponentDef));
-
-        Set<StratumValueDef> valueDefs = new LinkedHashSet<>();
-        valueDefs.add(new StratumValueDef(new StratumValueWrapper(new StringType("male")), genderComponentDef));
-        valueDefs.add(new StratumValueDef(new StratumValueWrapper(new IntegerType(74)), ageComponentDef));
-        StratumDef stratumDef = new StratumDef(Collections.emptyList(), valueDefs, Collections.emptyList(), null);
-
-        StratifierGroupComponent reportStratum = new StratifierGroupComponent();
-        reportStratum
-                .addComponent()
-                .setCode(new CodeableConcept().setText("Gender"))
-                .setValue(new CodeableConcept().setText("male"));
-        reportStratum
-                .addComponent()
-                .setCode(new CodeableConcept().setText("Age"))
-                .setValue(new CodeableConcept().setText("74"));
-
-        assertTrue(R4MeasureReportUtils.matchesStratumValue(reportStratum, stratumDef, stratifierDef));
-    }
-
-    @Test
-    void testMatchesStratumValue_MultiComponent_DifferentOrder_Matches() {
-        StratifierComponentDef genderComponentDef =
-                new StratifierComponentDef("comp-1", new ConceptDef(List.of(), "Gender"), "GenderExpr");
-        StratifierComponentDef ageComponentDef =
-                new StratifierComponentDef("comp-2", new ConceptDef(List.of(), "Age"), "AgeExpr");
-
-        StratifierDef stratifierDef = new StratifierDef(
-                "stratifier-1",
-                new ConceptDef(List.of(), "Gender and Age"),
-                null,
-                MeasureStratifierType.VALUE,
-                List.of(genderComponentDef, ageComponentDef));
-
-        Set<StratumValueDef> valueDefs = new LinkedHashSet<>();
-        valueDefs.add(new StratumValueDef(new StratumValueWrapper(new StringType("male")), genderComponentDef));
-        valueDefs.add(new StratumValueDef(new StratumValueWrapper(new IntegerType(74)), ageComponentDef));
-        StratumDef stratumDef = new StratumDef(Collections.emptyList(), valueDefs, Collections.emptyList(), null);
-
-        // Report components in reverse order
-        StratifierGroupComponent reportStratum = new StratifierGroupComponent();
-        reportStratum
-                .addComponent()
-                .setCode(new CodeableConcept().setText("Age"))
-                .setValue(new CodeableConcept().setText("74"));
-        reportStratum
-                .addComponent()
-                .setCode(new CodeableConcept().setText("Gender"))
-                .setValue(new CodeableConcept().setText("male"));
-
-        assertTrue(R4MeasureReportUtils.matchesStratumValue(reportStratum, stratumDef, stratifierDef));
-    }
-
-    @Test
-    void testMatchesStratumValue_MultiComponent_ValueMismatch() {
-        StratifierComponentDef genderComponentDef =
-                new StratifierComponentDef("comp-1", new ConceptDef(List.of(), "Gender"), "GenderExpr");
-        StratifierComponentDef ageComponentDef =
-                new StratifierComponentDef("comp-2", new ConceptDef(List.of(), "Age"), "AgeExpr");
-
-        StratifierDef stratifierDef = new StratifierDef(
-                "stratifier-1",
-                new ConceptDef(List.of(), "Gender and Age"),
-                null,
-                MeasureStratifierType.VALUE,
-                List.of(genderComponentDef, ageComponentDef));
-
-        Set<StratumValueDef> valueDefs = new LinkedHashSet<>();
-        valueDefs.add(new StratumValueDef(new StratumValueWrapper(new StringType("male")), genderComponentDef));
-        valueDefs.add(new StratumValueDef(new StratumValueWrapper(new IntegerType(74)), ageComponentDef));
-        StratumDef stratumDef = new StratumDef(Collections.emptyList(), valueDefs, Collections.emptyList(), null);
-
-        StratifierGroupComponent reportStratum = new StratifierGroupComponent();
-        reportStratum
-                .addComponent()
-                .setCode(new CodeableConcept().setText("Gender"))
-                .setValue(new CodeableConcept().setText("female")); // mismatch
-        reportStratum
-                .addComponent()
-                .setCode(new CodeableConcept().setText("Age"))
-                .setValue(new CodeableConcept().setText("74"));
-
-        assertFalse(R4MeasureReportUtils.matchesStratumValue(reportStratum, stratumDef, stratifierDef));
-    }
-
-    @Test
-    void testMatchesStratumValue_MultiComponent_DifferentComponentCount() {
-        StratifierComponentDef genderComponentDef =
-                new StratifierComponentDef("comp-1", new ConceptDef(List.of(), "Gender"), "GenderExpr");
-        StratifierComponentDef ageComponentDef =
-                new StratifierComponentDef("comp-2", new ConceptDef(List.of(), "Age"), "AgeExpr");
-
-        StratifierDef stratifierDef = new StratifierDef(
-                "stratifier-1",
-                new ConceptDef(List.of(), "Gender and Age"),
-                null,
-                MeasureStratifierType.VALUE,
-                List.of(genderComponentDef, ageComponentDef));
-
-        Set<StratumValueDef> valueDefs = new LinkedHashSet<>();
-        valueDefs.add(new StratumValueDef(new StratumValueWrapper(new StringType("male")), genderComponentDef));
-        valueDefs.add(new StratumValueDef(new StratumValueWrapper(new IntegerType(74)), ageComponentDef));
-        StratumDef stratumDef = new StratumDef(Collections.emptyList(), valueDefs, Collections.emptyList(), null);
-
-        // Report stratum with only 1 component
-        StratifierGroupComponent reportStratum = new StratifierGroupComponent();
-        reportStratum
-                .addComponent()
-                .setCode(new CodeableConcept().setText("Gender"))
-                .setValue(new CodeableConcept().setText("male"));
-
-        assertFalse(R4MeasureReportUtils.matchesStratumValue(reportStratum, stratumDef, stratifierDef));
-    }
-
-    @Test
-    void testMatchesStratumValue_MultiComponent_NullComponentDef() {
-        StratifierComponentDef genderComponentDef =
-                new StratifierComponentDef("comp-1", new ConceptDef(List.of(), "Gender"), "GenderExpr");
-
-        StratifierDef stratifierDef = new StratifierDef(
-                "stratifier-1",
-                new ConceptDef(List.of(), "Gender and Age"),
-                null,
-                MeasureStratifierType.VALUE,
-                List.of(genderComponentDef));
-
-        Set<StratumValueDef> valueDefs = new LinkedHashSet<>();
-        valueDefs.add(new StratumValueDef(new StratumValueWrapper(new StringType("male")), genderComponentDef));
-        valueDefs.add(new StratumValueDef(new StratumValueWrapper(new IntegerType(74)), null)); // null componentDef
-        StratumDef stratumDef = new StratumDef(Collections.emptyList(), valueDefs, Collections.emptyList(), null);
-
-        StratifierGroupComponent reportStratum = new StratifierGroupComponent();
-        reportStratum
-                .addComponent()
-                .setCode(new CodeableConcept().setText("Gender"))
-                .setValue(new CodeableConcept().setText("male"));
-        reportStratum
-                .addComponent()
-                .setCode(new CodeableConcept().setText("Age"))
-                .setValue(new CodeableConcept().setText("74"));
-
-        assertFalse(R4MeasureReportUtils.matchesStratumValue(reportStratum, stratumDef, stratifierDef));
-    }
-
-    @Test
-    void testGetStratumDefText_Component_CodeableConceptWithNullCode_ReturnsNull() {
-        // Arrange
-        ConceptDef componentCodeDef1 = new ConceptDef(Collections.emptyList(), null); // null code text
-        StratifierComponentDef componentDef1 =
-                new StratifierComponentDef("component-1", componentCodeDef1, "AgeExpression");
-
-        ConceptDef componentCodeDef2 = new ConceptDef(Collections.emptyList(), null); // null code text
-        StratifierComponentDef componentDef2 =
-                new StratifierComponentDef("component-2", componentCodeDef2, "GenderExpression");
-
-        StratifierDef stratifierDef = new StratifierDef(
-                "stratifier-1",
-                new ConceptDef(List.of(), "Age and Gender"),
-                "AgeGenderExpression",
-                MeasureStratifierType.VALUE,
-                List.of(componentDef1, componentDef2));
-
-        CodeableConcept codeableConcept1 = new CodeableConcept();
-        codeableConcept1.addCoding(new Coding("http://example.com", "age-1", "18-64"));
-
-        CodeableConcept codeableConcept2 = new CodeableConcept();
-        codeableConcept2.addCoding(new Coding("http://example.com", "gender-male", "Male"));
-
-        StratumValueWrapper valueWrapper1 = new StratumValueWrapper(codeableConcept1);
-        StratumValueDef valueDef1 = new StratumValueDef(valueWrapper1, componentDef1);
-
-        StratumValueWrapper valueWrapper2 = new StratumValueWrapper(codeableConcept2);
-        StratumValueDef valueDef2 = new StratumValueDef(valueWrapper2, componentDef2);
-
-        StratumDef stratumDef =
-                new StratumDef(Collections.emptyList(), Set.of(valueDef1, valueDef2), Collections.emptyList(), null);
-
-        // Act
-        String result = R4MeasureReportUtils.getStratumDefText(stratifierDef, stratumDef);
-
-        // Assert
-        assertNull(result, "Should return null when component code text is null");
     }
 }

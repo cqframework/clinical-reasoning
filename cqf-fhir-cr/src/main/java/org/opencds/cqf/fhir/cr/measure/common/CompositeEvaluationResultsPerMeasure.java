@@ -2,9 +2,12 @@ package org.opencds.cqf.fhir.cr.measure.common;
 
 import com.google.common.collect.ImmutableMap;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.function.BiConsumer;
 import org.opencds.cqf.cql.engine.execution.EvaluationResult;
 
 /**
@@ -15,14 +18,19 @@ import org.opencds.cqf.cql.engine.execution.EvaluationResult;
  * <li>To hold any errors that occurred during the evaluation, grouped by measure ID</li>
  * </ol>
  * These data points are not mutually exclusive, meaning a measure may have both successful results and errors.
- * <p/>
- * This class also allows the caller to mutate a {@link MeasureDef} with the errors that occurred during the evaluation
  */
 public class CompositeEvaluationResultsPerMeasure {
     // The same measure may have successful results AND errors, so account for both
     private final Map<MeasureDef, Map<String, CqlEvaluationResult>> resultsPerMeasure;
     // We may get several errors for a given measure
     private final Map<MeasureDef, List<String>> errorsPerMeasure;
+
+    private CompositeEvaluationResultsPerMeasure(
+            Map<MeasureDef, Map<String, CqlEvaluationResult>> resultsPerMeasure,
+            Map<MeasureDef, List<String>> errorsPerMeasure) {
+        this.resultsPerMeasure = resultsPerMeasure;
+        this.errorsPerMeasure = errorsPerMeasure;
+    }
 
     private CompositeEvaluationResultsPerMeasure(Builder builder) {
 
@@ -35,20 +43,38 @@ public class CompositeEvaluationResultsPerMeasure {
         errorsPerMeasure = errorsBuilder.build();
     }
 
-    /**
-     * Retrieves results and populates errors for a given measure.
-     * This method uses direct map lookups for efficient data retrieval.
-     *
-     * @param measureDef the MeasureDef to populate with errors
-     *
-     * @return a map of evaluation results per subject, or an empty map if none exist
-     */
-    public Map<String, CqlEvaluationResult> processMeasureForSuccessOrFailure(MeasureDef measureDef) {
-        errorsPerMeasure.getOrDefault(measureDef, List.of()).forEach(measureDef::addError);
-
-        // We are explicitly maintaining the logic of accepting the lack of any sort of results,
-        // either errors or successes, and returning an empty map.
+    /** The measure's results by subject, which is empty if nothing could be evaluated. */
+    public Map<String, CqlEvaluationResult> resultsFor(MeasureDef measureDef) {
         return resultsPerMeasure.getOrDefault(measureDef, Map.of());
+    }
+
+    /** What went wrong while evaluating the measure's CQL. */
+    public List<String> errorsFor(MeasureDef measureDef) {
+        return errorsPerMeasure.getOrDefault(measureDef, List.of());
+    }
+
+    /**
+     * Passes on the results of each subject separately. The errors come first, with a null subject,
+     * because it is not recorded whose they are.
+     *
+     * @param subjectIds passed on even if they have no results
+     */
+    public void forEachSubject(
+            Collection<String> subjectIds, BiConsumer<String, CompositeEvaluationResultsPerMeasure> results) {
+        if (!errorsPerMeasure.isEmpty()) {
+            results.accept(null, new CompositeEvaluationResultsPerMeasure(Map.of(), errorsPerMeasure));
+        }
+        var subjects = new LinkedHashSet<>(subjectIds);
+        resultsPerMeasure.values().forEach(bySubject -> subjects.addAll(bySubject.keySet()));
+        for (String subject : subjects) {
+            var own = new HashMap<MeasureDef, Map<String, CqlEvaluationResult>>();
+            resultsPerMeasure.forEach((measure, bySubject) -> {
+                if (bySubject.containsKey(subject)) {
+                    own.put(measure, Map.of(subject, bySubject.get(subject)));
+                }
+            });
+            results.accept(subject, new CompositeEvaluationResultsPerMeasure(own, Map.of()));
+        }
     }
 
     /**
@@ -131,6 +157,12 @@ public class CompositeEvaluationResultsPerMeasure {
         }
 
         return sb.toString();
+    }
+
+    /** Results of one measure, by subject. */
+    public static CompositeEvaluationResultsPerMeasure of(
+            MeasureDef measureDef, Map<String, CqlEvaluationResult> resultsBySubject) {
+        return new CompositeEvaluationResultsPerMeasure(Map.of(measureDef, resultsBySubject), Map.of());
     }
 
     public static Builder builder() {

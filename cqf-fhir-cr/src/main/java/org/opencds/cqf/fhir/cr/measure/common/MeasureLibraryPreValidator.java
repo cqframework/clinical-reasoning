@@ -30,7 +30,7 @@ import org.slf4j.LoggerFactory;
  *       expression results when the IP fails and throws a higher-level
  *       "Expression result: &lt;pop&gt; is missing" error that hides the underlying cause.</li>
  *   <li><b>Multi-measure pollution</b>: the masked exception escapes the inner library loop in
- *       {@link MeasureEvaluationResultHandler} and is caught by the outer subject-scoped
+ *       {@link MeasureSession} and is caught by the outer subject-scoped
  *       try/catch, which writes the error to <em>every</em> measure def — including unrelated
  *       libraries that compiled and would have evaluated cleanly.</li>
  * </ul>

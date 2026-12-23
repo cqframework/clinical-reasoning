@@ -5,14 +5,12 @@ import static org.opencds.cqf.fhir.test.Resources.getResourcePath;
 
 import ca.uhn.fhir.context.FhirContext;
 import ca.uhn.fhir.repository.IRepository;
-import jakarta.annotation.Nullable;
 import java.nio.file.Path;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.Date;
-import java.util.List;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 import org.hl7.fhir.r4.model.Bundle;
@@ -26,12 +24,12 @@ import org.opencds.cqf.fhir.cql.engine.retrieve.RetrieveSettings.SEARCH_FILTER_M
 import org.opencds.cqf.fhir.cql.engine.retrieve.RetrieveSettings.TERMINOLOGY_FILTER_MODE;
 import org.opencds.cqf.fhir.cql.engine.terminology.TerminologySettings.VALUESET_EXPANSION_MODE;
 import org.opencds.cqf.fhir.cr.measure.MeasureEvaluationOptions;
+import org.opencds.cqf.fhir.cr.measure.SelectedScoredMeasure;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureEnvironment;
 import org.opencds.cqf.fhir.cr.measure.common.MeasurePeriodValidator;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureReference;
-import org.opencds.cqf.fhir.cr.measure.common.MembershipRules;
 import org.opencds.cqf.fhir.cr.measure.common.SupportingEvidenceMode;
-import org.opencds.cqf.fhir.cr.measure.r4.selected.def.SelectedMeasureDef;
+import org.opencds.cqf.fhir.cr.measure.pipeline.ScoredReport;
 import org.opencds.cqf.fhir.cr.measure.r4.selected.report.SelectedMeasureReport;
 import org.opencds.cqf.fhir.cr.measure.r4.selected.report.SelectedMeasureReportContained;
 import org.opencds.cqf.fhir.cr.measure.r4.selected.report.SelectedMeasureReportExtension;
@@ -83,12 +81,8 @@ public class Measure {
         }
     }
 
-    public static Given given(@Nullable Boolean applyScoringSetMembership) {
-        return new Given(applyScoringSetMembership);
-    }
-
     public static Given given() {
-        return new Given(true);
+        return new Given();
     }
 
     public static class Given {
@@ -97,15 +91,8 @@ public class Measure {
         private String serverBase;
         private final MeasurePeriodValidator measurePeriodValidator;
 
-        public Given(@Nullable Boolean applyScoringSetMembership) {
+        public Given() {
             this.evaluationOptions = MeasureEvaluationOptions.defaultOptions();
-            if (applyScoringSetMembership != null && !applyScoringSetMembership) {
-                MeasureEvaluationOptions options = MeasureEvaluationOptions.defaultOptions();
-                options.setMembershipRules(MembershipRules.NONE);
-                this.evaluationOptions = options;
-            } else {
-                this.evaluationOptions = MeasureEvaluationOptions.defaultOptions();
-            }
 
             this.evaluationOptions
                     .getEvaluationSettings()
@@ -174,7 +161,7 @@ public class Measure {
         private Bundle additionalData;
         private Parameters parameters;
 
-        private Supplier<MeasureDefAndR4MeasureReport> operation;
+        private Supplier<ScoredReport<MeasureReport>> operation;
         private String practitioner;
         private String productLine;
 
@@ -236,13 +223,12 @@ public class Measure {
         }
 
         public When evaluate() {
-            this.operation =
-                    () -> SummaryParity.check(this::evaluate, evaluation -> List.of(evaluation.measureReport()));
+            this.operation = this::run;
             return this;
         }
 
-        private MeasureDefAndR4MeasureReport evaluate(R4MultiMeasureService.SummaryDefs summaryDefs) {
-            return multiMeasureService.evaluateSingleMeasureCaptureDef(
+        private ScoredReport<MeasureReport> run() {
+            return multiMeasureService.evaluateSingleScored(
                     new MeasureReference.ById(new IdType("Measure", measureId)),
                     periodStart,
                     periodEnd,
@@ -253,8 +239,7 @@ public class Measure {
                             .resolve(multiMeasureService.getRepository()),
                     parameters,
                     productLine,
-                    practitioner,
-                    summaryDefs);
+                    practitioner);
         }
 
         public Then then() {
@@ -268,10 +253,10 @@ public class Measure {
     }
 
     public static class Then {
-        private final MeasureDefAndR4MeasureReport evaluation;
+        private final ScoredReport<MeasureReport> evaluation;
         private final IRepository repository;
 
-        Then(MeasureDefAndR4MeasureReport evaluation, IRepository repository) {
+        Then(ScoredReport<MeasureReport> evaluation, IRepository repository) {
             this.evaluation = evaluation;
             this.repository = repository;
         }
@@ -282,7 +267,7 @@ public class Measure {
          * @return SelectedMeasureReport for fluent MeasureReport assertions
          */
         public SelectedMeasureReport report() {
-            return new SelectedMeasureReport(evaluation.measureReport(), this, repository);
+            return new SelectedMeasureReport(evaluation.report(), this, repository);
         }
 
         /**
@@ -291,16 +276,12 @@ public class Measure {
          * @return raw MeasureReport
          */
         public MeasureReport measureReport() {
-            return evaluation.measureReport();
+            return evaluation.report();
         }
 
-        /**
-         * Access the MeasureDef hierarchy for pre-scoring assertions.
-         *
-         * @return SelectedMeasureDef for fluent MeasureDef assertions
-         */
-        public SelectedMeasureDef<Then> def() {
-            return new SelectedMeasureDef<>(evaluation.measureDef(), this, evaluation.evaluationResults());
+        /** What the pipeline calculated, before it was written as a report. */
+        public SelectedScoredMeasure<Then> scored() {
+            return new SelectedScoredMeasure<>(evaluation.measure(), this);
         }
 
         // Backward compatibility - delegate to report()

@@ -406,8 +406,8 @@ class HashSetForFhirResourcesAndCqlTypesTest {
     }
 
     /**
-     * The population/stratifier intersection at {@code MeasureMultiSubjectEvaluator} retains against
-     * a plain {@code List}, whose own {@code contains} compares by Java object identity. The
+     * A population can be intersected with a plain {@code List}, whose own {@code contains} compares
+     * by Java object identity. The
      * comparison has to run in this set's relation regardless of what it is handed.
      */
     @Test

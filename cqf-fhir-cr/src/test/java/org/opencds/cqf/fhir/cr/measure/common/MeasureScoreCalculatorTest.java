@@ -10,10 +10,7 @@ import ca.uhn.fhir.rest.server.exceptions.InvalidRequestException;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.ArrayList;
-import java.util.Collection;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -27,7 +24,7 @@ class MeasureScoreCalculatorTest {
 
     @Test
     void testCalculateProportionScore_ValidInputs() {
-        // Example from MeasureReportDefScorer javadoc: (4-1) / (6-1-1) = 0.75
+        // (4-1) / (6-1-1) = 0.75
         Double score = MeasureScoreCalculator.calculateProportionScore(4, 1, 6, 1, 1);
         assertNotNull(score);
         assertEquals(0.75, score, 0.0001);
@@ -298,80 +295,6 @@ class MeasureScoreCalculatorTest {
         assertEquals(42.0, result.value(), 0.0001);
     }
 
-    // ========== collectQuantities Tests ==========
-
-    @Test
-    void testCollectQuantities_ValidMaps() {
-        // Create observation accumulators with QuantityDef values
-        var acc1 = new ObservationAccumulator(List.of(
-                new ObservationEntry("key1", new QuantityDef(10.0)),
-                new ObservationEntry("key2", new QuantityDef(20.0))));
-
-        var acc2 = new ObservationAccumulator(List.of(new ObservationEntry("key3", new QuantityDef(30.0))));
-
-        Collection<CqlExpressionValue> resources = wrap(acc1, acc2);
-
-        List<QuantityDef> quantities = MeasureScoreCalculator.collectQuantities(resources);
-
-        assertNotNull(quantities);
-        assertEquals(3, quantities.size());
-        assertTrue(quantities.stream().anyMatch(q -> q.value() == 10.0));
-        assertTrue(quantities.stream().anyMatch(q -> q.value() == 20.0));
-        assertTrue(quantities.stream().anyMatch(q -> q.value() == 30.0));
-    }
-
-    @Test
-    void testCollectQuantities_EmptyCollection() {
-        Collection<CqlExpressionValue> resources = new ArrayList<>();
-
-        List<QuantityDef> quantities = MeasureScoreCalculator.collectQuantities(resources);
-
-        assertNotNull(quantities);
-        assertTrue(quantities.isEmpty());
-    }
-
-    @Test
-    void testCollectQuantities_NoMaps() {
-        // Collection with non-Map objects
-        Collection<CqlExpressionValue> resources = wrap("string", 42, new Object());
-
-        List<QuantityDef> quantities = MeasureScoreCalculator.collectQuantities(resources);
-
-        assertNotNull(quantities);
-        assertTrue(quantities.isEmpty());
-    }
-
-    @Test
-    void testCollectQuantities_NonAccumulatorInputsIgnored() {
-        Map<String, Object> map1 = new HashMap<>();
-        map1.put("key1", "not a quantity");
-        map1.put("key2", 123);
-
-        Collection<CqlExpressionValue> resources = wrap(map1);
-
-        List<QuantityDef> quantities = MeasureScoreCalculator.collectQuantities(resources);
-
-        assertNotNull(quantities);
-        assertTrue(quantities.isEmpty());
-    }
-
-    @Test
-    void testCollectQuantities_MixedContent() {
-        // Mix of accumulators with non-null/null observation values, and non-accumulator objects
-        var acc1 = new ObservationAccumulator(
-                List.of(new ObservationEntry("key1", new QuantityDef(10.0)), new ObservationEntry("key2", null)));
-
-        var acc2 = new ObservationAccumulator(List.of(new ObservationEntry("key3", null)));
-
-        Collection<CqlExpressionValue> resources = wrap(acc1, "string", acc2, new QuantityDef(20.0));
-
-        List<QuantityDef> quantities = MeasureScoreCalculator.collectQuantities(resources);
-
-        assertNotNull(quantities);
-        assertEquals(1, quantities.size());
-        assertEquals(10.0, quantities.get(0).value(), 0.0001);
-    }
-
     private static List<CqlExpressionValue> wrap(Object... items) {
         return java.util.Arrays.stream(items)
                 .map(item -> CqlExpressionValue.ofRaw(null, item, null))
@@ -416,29 +339,6 @@ class MeasureScoreCalculatorTest {
 
         assertNotNull(score);
         assertEquals(2.0, score, 0.0001);
-    }
-
-    @Test
-    void testFullWorkflow_CollectAggregateContinuousVariable() {
-        // Full workflow: collect quantities -> aggregate -> score
-        var resource1 = new ObservationAccumulator(List.of(
-                new ObservationEntry("obs1", new QuantityDef(10.0)),
-                new ObservationEntry("obs2", new QuantityDef(20.0))));
-
-        var resource2 = new ObservationAccumulator(List.of(new ObservationEntry("obs3", new QuantityDef(30.0))));
-
-        Collection<CqlExpressionValue> resources = wrap(resource1, resource2);
-
-        // Collect quantities
-        List<QuantityDef> quantities = MeasureScoreCalculator.collectQuantities(resources);
-        assertEquals(3, quantities.size());
-
-        // Aggregate using AVG
-        QuantityDef result = MeasureScoreCalculator.aggregateContinuousVariable(
-                quantities, ContinuousVariableObservationAggregateMethod.AVG);
-
-        assertNotNull(result);
-        assertEquals(20.0, result.value(), 0.0001);
     }
 
     // ========== aggregateContinuousVariableBigDecimal Tests ==========

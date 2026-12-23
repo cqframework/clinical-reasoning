@@ -26,8 +26,8 @@ class MeasureScoringTypeRatioTest {
                 .measureId("RatioBooleanAllPopulations")
                 .evaluate()
                 .then()
-                // MeasureDef assertions (pre-scoring) - verify internal state after processing
-                .def()
+                // what the pipeline calculated
+                .scored()
                 .hasNoErrors()
                 .firstGroup()
                 .population(MeasurePopulationType.INITIALPOPULATION)
@@ -48,7 +48,7 @@ class MeasureScoringTypeRatioTest {
                 .hasScore(0.25)
                 .up()
                 .up()
-                // MeasureReport assertions (post-scoring) - verify FHIR resource output
+                // how the report shows it
                 .report()
                 .firstGroup()
                 .population(MeasurePopulationType.INITIALPOPULATION)
@@ -79,8 +79,8 @@ class MeasureScoringTypeRatioTest {
                 .subject("Patient/patient-9")
                 .evaluate()
                 .then()
-                // MeasureDef assertions (pre-scoring) - verify internal state after processing
-                .def()
+                // what the pipeline calculated
+                .scored()
                 .hasNoErrors()
                 .firstGroup()
                 .population(MeasurePopulationType.INITIALPOPULATION)
@@ -101,7 +101,7 @@ class MeasureScoringTypeRatioTest {
                 .hasScore(1.0)
                 .up()
                 .up()
-                // MeasureReport assertions (post-scoring) - verify FHIR resource output
+                // how the report shows it
                 .report()
                 .firstGroup()
                 .population(MeasurePopulationType.INITIALPOPULATION)
@@ -131,8 +131,8 @@ class MeasureScoringTypeRatioTest {
                 .measureId("RatioResourceAllPopulations")
                 .evaluate()
                 .then()
-                // MeasureDef assertions (pre-scoring) - verify internal state after processing
-                .def()
+                // what the pipeline calculated
+                .scored()
                 .hasNoErrors()
                 .firstGroup()
                 .population(MeasurePopulationType.INITIALPOPULATION)
@@ -153,7 +153,7 @@ class MeasureScoringTypeRatioTest {
                 .hasScore(0.2222222222222222)
                 .up()
                 .up()
-                // MeasureReport assertions (post-scoring) - verify FHIR resource output
+                // how the report shows it
                 .report()
                 .firstGroup()
                 .population(MeasurePopulationType.INITIALPOPULATION)
@@ -196,8 +196,8 @@ class MeasureScoringTypeRatioTest {
                 .subject("Patient/patient-9")
                 .evaluate()
                 .then()
-                // MeasureDef assertions (pre-scoring) - verify internal state after processing
-                .def()
+                // what the pipeline calculated
+                .scored()
                 .hasNoErrors()
                 .firstGroup()
                 .population(MeasurePopulationType.INITIALPOPULATION)
@@ -218,7 +218,7 @@ class MeasureScoringTypeRatioTest {
                 .hasScore(0.5)
                 .up()
                 .up()
-                // MeasureReport assertions (post-scoring) - verify FHIR resource output
+                // how the report shows it
                 .report()
                 .firstGroup()
                 .population(MeasurePopulationType.INITIALPOPULATION)
@@ -261,8 +261,8 @@ class MeasureScoringTypeRatioTest {
                 .measureId("RatioBooleanGroupScoringDef")
                 .evaluate()
                 .then()
-                // MeasureDef assertions (pre-scoring) - verify internal state after processing
-                .def()
+                // what the pipeline calculated
+                .scored()
                 .hasNoErrors()
                 .firstGroup()
                 .population(MeasurePopulationType.INITIALPOPULATION)
@@ -283,7 +283,7 @@ class MeasureScoringTypeRatioTest {
                 .hasScore(0.25)
                 .up()
                 .up()
-                // MeasureReport assertions (post-scoring) - verify FHIR resource output
+                // how the report shows it
                 .report()
                 .firstGroup()
                 .population(MeasurePopulationType.INITIALPOPULATION)

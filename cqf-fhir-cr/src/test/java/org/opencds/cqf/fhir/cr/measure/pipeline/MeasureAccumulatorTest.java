@@ -2,15 +2,12 @@ package org.opencds.cqf.fhir.cr.measure.pipeline;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
-import ca.uhn.fhir.context.FhirContext;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
-import org.hl7.fhir.r4.model.IdType;
 import org.junit.jupiter.api.Test;
-import org.opencds.cqf.fhir.cr.measure.MeasureStratifierType;
-import org.opencds.cqf.fhir.cr.measure.common.CodeDef;
+import org.opencds.cqf.fhir.cr.measure.common.MeasureDef;
 import org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureScoring;
 import org.opencds.cqf.fhir.cr.measure.pipeline.MeasureResult.GroupResult;
@@ -22,37 +19,13 @@ import org.opencds.cqf.fhir.cr.measure.pipeline.MeasureResult.StratumValue;
 
 class MeasureAccumulatorTest {
 
-    private static final CodeDef ENCOUNTER = new CodeDef(null, "Encounter");
     private static final MeasureResult PER_SUBJECT = member("Encounter/1", false, "M");
     private static final MeasureResult PER_ITEM = member("Encounter/2", true, "finished");
 
-    private final MeasureDefinition definition = new MeasureDefinition(
-            new IdType("Measure/m"),
-            "http://example.com/Measure/m",
-            null,
-            List.of(new MeasureDefinition.Group(
-                    "group",
-                    null,
-                    MeasureScoring.COHORT,
-                    false,
-                    null,
-                    ENCOUNTER,
-                    List.of(new MeasureDefinition.Population(
-                            "ip",
-                            null,
-                            MeasurePopulationType.INITIALPOPULATION,
-                            "Encounters",
-                            ENCOUNTER,
-                            null,
-                            null,
-                            List.of())),
-                    List.of(new MeasureDefinition.Stratifier(
-                            "stratifier",
-                            null,
-                            null,
-                            MeasureStratifierType.NON_SUBJECT_VALUE,
-                            List.of(new MeasureDefinition.Component("component", null, "Value")))))),
-            List.of());
+    private final MeasureDef definition = new TestMeasure(MeasureScoring.COHORT, "Encounter")
+            .populations(MeasurePopulationType.INITIALPOPULATION)
+            .stratifier("Value")
+            .definition();
 
     @Test
     void membersWithoutValuesPerItemAreInStrataWhenNobodyHasThem() {
@@ -73,25 +46,26 @@ class MeasureAccumulatorTest {
     }
 
     private static Set<String> strata(MeasureAccumulator totals) {
-        var group = MeasurePipeline.score(FhirContext.forR4Cached(), totals)
-                .groups()
-                .get(0);
-        return group.stratifiers().get(0).getStratum().stream()
-                .flatMap(stratum -> stratum.valueDefs().stream())
-                .map(value -> value.value().getValueAsString())
+        var group = MeasureScorer.score(totals).groups().get(0);
+        return group.stratifiers().get(0).strata().stream()
+                .flatMap(stratum -> stratum.values().stream())
+                .map(StratumValue::display)
                 .collect(Collectors.toSet());
     }
 
     private static MeasureResult member(String item, boolean perItem, String value) {
         var initialPopulation = EnumSet.of(MeasurePopulationType.INITIALPOPULATION);
         var stratum = new StratumRow(
-                Set.of(new StratumValue(0, value, value)), List.of(new StratumPopulationRow(1, Set.of(), List.of())));
+                Set.of(new StratumValue(0, value, value)),
+                List.of(new StratumPopulationRow(1, Set.of(), List.of(), MeasureResult.Members.NONE)));
         return new MeasureResult(
                 List.of(new GroupResult(
-                        List.of(new ItemRow(item, initialPopulation, initialPopulation)),
+                        List.of(new ItemRow(item, initialPopulation)),
                         List.of(),
-                        List.of(new StratifierResult(perItem, List.of(stratum))))),
+                        List.of(new StratifierResult(perItem, List.of(stratum))),
+                        List.of())),
                 List.of(),
-                List.of());
+                List.of(),
+                null);
     }
 }

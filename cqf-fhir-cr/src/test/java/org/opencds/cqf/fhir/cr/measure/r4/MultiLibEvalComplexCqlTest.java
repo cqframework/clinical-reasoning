@@ -7,7 +7,6 @@ import org.opencds.cqf.fhir.cql.CqlOptions;
 import org.opencds.cqf.fhir.cql.EvaluationSettings;
 import org.opencds.cqf.fhir.cr.measure.MeasureEvaluationOptions;
 import org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType;
-import org.opencds.cqf.fhir.cr.measure.common.MembershipRules;
 import org.opencds.cqf.fhir.cr.measure.r4.MultiMeasure.Given;
 
 @SuppressWarnings({"java:S2699"})
@@ -96,9 +95,7 @@ class MultiLibEvalComplexCqlTest {
     }
 
     private static MeasureEvaluationOptions getEvaluationOptions() {
-        return MeasureEvaluationOptions.defaultOptions()
-                .setMembershipRules(MembershipRules.NONE)
-                .setEvaluationSettings(getEvaluationSettings());
+        return MeasureEvaluationOptions.defaultOptions().setEvaluationSettings(getEvaluationSettings());
     }
 
     private static EvaluationSettings getEvaluationSettings() {

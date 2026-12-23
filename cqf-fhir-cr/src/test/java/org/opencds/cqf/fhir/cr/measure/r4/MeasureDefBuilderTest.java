@@ -637,7 +637,6 @@ class MeasureDefBuilderTest {
         assertComponentsEqual(expectedStratifierDef.components(), actualStratifierDef.components());
         assertCodesEqual(expectedStratifierDef.code(), actualStratifierDef.code());
         assertEquals(expectedStratifierDef.expression(), actualStratifierDef.expression());
-        assertEquals(expectedStratifierDef.getResults(), actualStratifierDef.getResults());
     }
 
     private void assertComponentsEqual(

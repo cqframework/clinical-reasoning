@@ -5,7 +5,6 @@ import ca.uhn.fhir.context.FhirVersionEnum;
 import ca.uhn.fhir.repository.IRepository;
 import ca.uhn.fhir.rest.server.exceptions.InvalidRequestException;
 import ca.uhn.fhir.rest.server.exceptions.ResourceNotFoundException;
-import com.google.common.annotations.VisibleForTesting;
 import com.google.common.collect.ImmutableListMultimap;
 import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
@@ -17,6 +16,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.Supplier;
 import org.hl7.elm.r1.VersionedIdentifier;
 import org.hl7.fhir.instance.model.api.IIdType;
 import org.hl7.fhir.instance.model.api.IPrimitiveType;
@@ -33,8 +33,8 @@ import org.opencds.cqf.fhir.cql.VersionedIdentifiers;
 import org.opencds.cqf.fhir.cr.measure.MeasureEvaluationOptions;
 import org.opencds.cqf.fhir.cr.measure.common.CompositeEvaluationResultsPerMeasure;
 import org.opencds.cqf.fhir.cr.measure.common.CqlEvaluationResult;
+import org.opencds.cqf.fhir.cr.measure.common.MeasureDef;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureEvalType;
-import org.opencds.cqf.fhir.cr.measure.common.MeasureEvaluationResultHandler;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureProcessorTimeUtils;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureReference;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureReportType;
@@ -43,6 +43,8 @@ import org.opencds.cqf.fhir.cr.measure.common.MultiLibraryIdMeasureEngineDetails
 import org.opencds.cqf.fhir.cr.measure.common.SupportingEvidenceMode;
 import org.opencds.cqf.fhir.cr.measure.pipeline.EvaluationPlan;
 import org.opencds.cqf.fhir.cr.measure.pipeline.MeasurePipeline;
+import org.opencds.cqf.fhir.cr.measure.pipeline.MeasureReports;
+import org.opencds.cqf.fhir.cr.measure.pipeline.MemberResults;
 import org.opencds.cqf.fhir.cr.measure.r4.utils.R4DateHelper;
 import org.opencds.cqf.fhir.cr.measure.r4.utils.R4MeasureServiceUtils;
 import org.opencds.cqf.fhir.utility.model.FhirModelResolverCache;
@@ -57,15 +59,12 @@ public class R4MeasureProcessor {
     private final IRepository repository;
     private final MeasureEvaluationOptions measureEvaluationOptions;
     private final FhirContext fhirContext = FhirContext.forR4Cached();
-    private final MeasureEvaluationResultHandler measureEvaluationResultHandler;
 
     public R4MeasureProcessor(IRepository repository, MeasureEvaluationOptions measureEvaluationOptions) {
 
         this.repository = Objects.requireNonNull(repository);
         this.measureEvaluationOptions =
                 measureEvaluationOptions != null ? measureEvaluationOptions : MeasureEvaluationOptions.defaultOptions();
-        this.measureEvaluationResultHandler =
-                new MeasureEvaluationResultHandler(this.measureEvaluationOptions, new R4PopulationBasisValidator());
     }
 
     // Expose this so CQL measure evaluation can use the same Repository as the one passed to the
@@ -99,14 +98,9 @@ public class R4MeasureProcessor {
     }
 
     /**
-     * Evaluation method that consumes pre-calculated CQL results, Processes results, builds Measure Report
-     * @param measure Measure resource
-     * @param periodStart start date of Measurement Period
-     * @param periodEnd end date of Measurement Period
-     * @param reportType type of report
-     * @param subjectIds the subjectIds to process
-     * @param results the pre-calculated expression results
-     * @return Measure Report Object
+     * Makes a report from CQL results that were calculated earlier.
+     *
+     * @param results the results by subject
      */
     public MeasureReport evaluateMeasureResults(
             Measure measure,
@@ -116,19 +110,20 @@ public class R4MeasureProcessor {
             @Nonnull List<String> subjectIds,
             @Nonnull Map<String, CqlEvaluationResult> results) {
 
-        return evaluateMeasureCaptureDef(measure, periodStart, periodEnd, reportType, subjectIds, results)
-                .measureReport();
+        checkMeasureLibrary(measure);
+        return firstReport(
+                measure,
+                MeasureEvalType.getEvalType(null, reportType, subjectIds),
+                () -> buildMeasurementPeriod(periodStart, periodEnd),
+                subjectIds,
+                CompositeEvaluationResultsPerMeasure.of(new R4MeasureDefBuilder().build(measure), results));
     }
 
     /**
-     * Evaluation method that generates CQL results, Processes results, builds Measure Report
-     * @param measure Measure resource
-     * @param periodStart start date of Measurement Period
-     * @param periodEnd end date of Measurement Period
-     * @param reportType type of report that defines MeasureReport Type
-     * @param subjectIds the subjectIds to process
-     * @param evalType the type of evaluation to process, this is an output of reportType param
-     * @return Measure Report resource
+     * Makes a report from CQL results that were calculated earlier.
+     *
+     * @param reportType the kind of report, unless evalType says it
+     * @param compositeEvaluationResultsPerMeasure results that include those of this measure
      */
     public MeasureReport evaluateMeasure(
             Measure measure,
@@ -140,164 +135,51 @@ public class R4MeasureProcessor {
             CqlEngine context,
             CompositeEvaluationResultsPerMeasure compositeEvaluationResultsPerMeasure) {
 
-        return evaluateMeasureCaptureDef(
-                        measure,
-                        periodStart,
-                        periodEnd,
-                        reportType,
-                        subjectIds,
-                        evalType,
-                        context,
-                        compositeEvaluationResultsPerMeasure)
-                .measureReport();
-    }
-
-    /**
-     * Test-visible evaluation method that captures both MeasureDef and MeasureReport.
-     * <p>
-     * <strong>TEST INFRASTRUCTURE ONLY - DO NOT USE IN PRODUCTION CODE</strong>
-     * </p>
-     * <p>
-     * This method is package-private and annotated with @VisibleForTesting to support
-     * test frameworks that need to assert on both pre-scoring state (MeasureDef) and
-     * post-scoring state (MeasureReport).
-     * </p>
-     *
-     * @param measure Measure resource
-     * @param periodStart start date of Measurement Period
-     * @param periodEnd end date of Measurement Period
-     * @param reportType type of report
-     * @param subjectIds the subjectIds to process
-     * @param results the pre-calculated expression results
-     * @return MeasureDefAndR4MeasureReport containing both MeasureDef and MeasureReport
-     */
-    @VisibleForTesting
-    MeasureDefAndR4MeasureReport evaluateMeasureCaptureDef(
-            Measure measure,
-            @Nullable ZonedDateTime periodStart,
-            @Nullable ZonedDateTime periodEnd,
-            String reportType,
-            @Nonnull List<String> subjectIds,
-            @Nonnull Map<String, CqlEvaluationResult> results) {
-
-        checkMeasureLibrary(measure);
-
-        MeasureEvalType evaluationType = MeasureEvalType.getEvalType(null, reportType, subjectIds);
-        // Measurement Period: operation parameter defined measurement period
-        Interval measurementPeriod = buildMeasurementPeriod(periodStart, periodEnd);
-
-        // setup MeasureDef
-        var measureDef = new R4MeasureDefBuilder().build(measure);
-
-        // Process Criteria Expression Results
-        measureEvaluationResultHandler.processResults(fhirContext, results, measureDef, evaluationType);
-
-        // Build Measure Report with Results
-        MeasureReport measureReport = new R4MeasureReportBuilder(supportingEvidenceMode())
-                .build(
-                        measure,
-                        measureDef,
-                        r4EvalTypeToReportType(evaluationType, measure),
-                        measurementPeriod,
-                        subjectIds);
-
-        return new MeasureDefAndR4MeasureReport(measureDef, measureReport, results);
-    }
-
-    /**
-     * Test-visible evaluation method that captures both MeasureDef and MeasureReport.
-     * <p>
-     * <strong>TEST INFRASTRUCTURE ONLY - DO NOT USE IN PRODUCTION CODE</strong>
-     * </p>
-     * <p>
-     * This overload accepts CompositeEvaluationResultsPerMeasure for multi-measure evaluation.
-     * </p>
-     *
-     * @param measure Measure resource
-     * @param periodStart start date of Measurement Period
-     * @param periodEnd end date of Measurement Period
-     * @param reportType type of report that defines MeasureReport Type
-     * @param subjectIds the subjectIds to process
-     * @param evalType the type of evaluation to process
-     * @param context CQL engine context
-     * @param compositeEvaluationResultsPerMeasure composite evaluation results
-     * @return MeasureDefAndR4MeasureReport containing both MeasureDef and MeasureReport
-     */
-    @VisibleForTesting
-    MeasureDefAndR4MeasureReport evaluateMeasureCaptureDef(
-            Measure measure,
-            @Nullable ZonedDateTime periodStart,
-            @Nullable ZonedDateTime periodEnd,
-            String reportType,
-            List<String> subjectIds,
-            MeasureEvalType evalType,
-            CqlEngine context,
-            CompositeEvaluationResultsPerMeasure compositeEvaluationResultsPerMeasure) {
-
-        MeasureEvalType evaluationType = MeasureEvalType.getEvalType(evalType, reportType, subjectIds);
-
-        // setup MeasureDef
-        var measureDef = new R4MeasureDefBuilder().build(measure);
-
-        final var resultForThisMeasure =
-                compositeEvaluationResultsPerMeasure.processMeasureForSuccessOrFailure(measureDef);
-
-        measureEvaluationResultHandler.processResults(fhirContext, resultForThisMeasure, measureDef, evaluationType);
-
-        var measurementPeriod = MeasureProcessorTimeUtils.getMeasurementPeriod(periodStart, periodEnd, context);
-
-        // Build Measure Report with Results
-        MeasureReport measureReport = new R4MeasureReportBuilder(supportingEvidenceMode())
-                .build(
-                        measure,
-                        measureDef,
-                        r4EvalTypeToReportType(evaluationType, measure),
-                        measurementPeriod,
-                        subjectIds);
-
-        return new MeasureDefAndR4MeasureReport(measureDef, measureReport, resultForThisMeasure);
-    }
-
-    /**
-     * Test-visible evaluation method that captures both MeasureDef and MeasureReport.
-     * <p>
-     * <strong>TEST INFRASTRUCTURE ONLY - DO NOT USE IN PRODUCTION CODE</strong>
-     * </p>
-     * <p>
-     * This overload accepts a MeasureReference for flexible measure resolution (by ID, identifier,
-     * or canonical URL) and delegates to the Measure-based overload after resolution.
-     * </p>
-     *
-     * @param measure a MeasureReference (ById, ByIdentifier, or ByCanonicalUrl)
-     * @param periodStart start date of Measurement Period
-     * @param periodEnd end date of Measurement Period
-     * @param reportType type of report that defines MeasureReport Type
-     * @param subjectIds the subjectIds to process
-     * @param evalType the type of evaluation to process
-     * @param context CQL engine context
-     * @param compositeEvaluationResultsPerMeasure composite evaluation results
-     * @return MeasureDefAndR4MeasureReport containing both MeasureDef and MeasureReport
-     */
-    @VisibleForTesting
-    MeasureDefAndR4MeasureReport evaluateMeasureCaptureDef(
-            MeasureReference measure,
-            @Nullable ZonedDateTime periodStart,
-            @Nullable ZonedDateTime periodEnd,
-            String reportType,
-            List<String> subjectIds,
-            MeasureEvalType evalType,
-            CqlEngine context,
-            CompositeEvaluationResultsPerMeasure compositeEvaluationResultsPerMeasure) {
-
-        return evaluateMeasureCaptureDef(
-                resolveMeasure(measure),
-                periodStart,
-                periodEnd,
-                reportType,
+        return firstReport(
+                measure,
+                MeasureEvalType.getEvalType(evalType, reportType, subjectIds),
+                () -> MeasureProcessorTimeUtils.getMeasurementPeriod(periodStart, periodEnd, context),
                 subjectIds,
-                evalType,
-                context,
                 compositeEvaluationResultsPerMeasure);
+    }
+
+    private MeasureReport firstReport(
+            Measure measure,
+            MeasureEvalType evalType,
+            Supplier<Interval> measurementPeriod,
+            List<String> subjectIds,
+            CompositeEvaluationResultsPerMeasure results) {
+        return reports(List.of(measure), evalType, measurementPeriod)
+                .first(MemberResults.of(results, subjectIds))
+                .report();
+    }
+
+    /** Reports on several measures, for any batch of subjects. */
+    MeasureReports<Measure, MeasureReport> reports(
+            List<Measure> measures,
+            @Nullable ZonedDateTime periodStart,
+            @Nullable ZonedDateTime periodEnd,
+            MeasureEvalType evalType,
+            CqlEngine context) {
+        return reports(
+                measures,
+                evalType,
+                () -> MeasureProcessorTimeUtils.getMeasurementPeriod(periodStart, periodEnd, context));
+    }
+
+    private MeasureReports<Measure, MeasureReport> reports(
+            List<Measure> measures, MeasureEvalType evalType, Supplier<Interval> measurementPeriod) {
+        var reportType = r4EvalTypeToReportType(evalType, measures.get(0));
+        var plan = new EvaluationPlan(definitionsOf(measures), evalType, supportingEvidenceMode());
+        var pipeline = new MeasurePipeline(
+                fhirContext, plan, new R4PopulationBasisValidator(), R4SupportingEvidenceExtension::encode);
+        return new MeasureReports<>(measures, pipeline, new R4MeasureReportBuilder(), reportType, measurementPeriod);
+    }
+
+    private static List<MeasureDef> definitionsOf(List<Measure> measures) {
+        return measures.stream()
+                .map(measure -> new R4MeasureDefBuilder().build(measure))
+                .toList();
     }
 
     public CompositeEvaluationResultsPerMeasure evaluateMeasureWithCqlEngine(
@@ -393,7 +275,9 @@ public class R4MeasureProcessor {
         // Trigger first-pass validation on measure scoring as well as other aspects of the Measures
         R4MeasureDefBuilder.triggerFirstPassValidation(measures);
 
-        var multiLibraryIdMeasureEngineDetails = getMultiLibraryIdMeasureEngineDetails(measures);
+        // Also before the libraries are looked up, so that an invalid measure is reported as such
+        var definitions = definitionsOf(measures);
+        var multiLibraryIdMeasureEngineDetails = getMultiLibraryIdMeasureEngineDetails(measures, definitions);
 
         var measureUrls = measures.stream()
                 .map(Measure::getUrl)
@@ -444,14 +328,10 @@ public class R4MeasureProcessor {
         private MeasureSession session;
 
         /** The session for this engine, kept so that evaluating subjects one call at a time stays cheap. */
-        private MeasureSession sessionFor(CqlEngine engine) {
+        MeasureSession sessionFor(CqlEngine engine) {
             if (session == null || session.engine() != engine) {
                 session = new MeasureSession(
-                        engine,
-                        multiLibraryIdMeasureEngineDetails,
-                        zonedMeasurementPeriod,
-                        parametersMap,
-                        measureEvaluationOptions.getMembershipRules());
+                        engine, multiLibraryIdMeasureEngineDetails, zonedMeasurementPeriod, parametersMap);
             }
             return session;
         }
@@ -497,52 +377,18 @@ public class R4MeasureProcessor {
         return preparedContext.sessionFor(context).evaluate(subjects);
     }
 
-    /**
-     * Summary reports for a cohort, evaluated one subject at a time. Only totals are kept, so memory
-     * does not grow with the CQL results of the whole cohort.
-     *
-     * @return for each measure, its report and a def with the scores and counts but no subjects
-     */
-    List<MeasureDefAndR4MeasureReport> evaluateSummaries(
-            Iterable<String> subjects,
-            List<Measure> measures,
-            @Nullable ZonedDateTime periodStart,
-            @Nullable ZonedDateTime periodEnd,
-            CqlEngine context,
-            MultiMeasuresPreparedContext preparedContext) {
+    private MultiLibraryIdMeasureEngineDetails getMultiLibraryIdMeasureEngineDetails(
+            List<Measure> measures, List<MeasureDef> definitions) {
 
-        var defs = measures.stream()
-                .map(measure -> new R4MeasureDefBuilder().build(measure))
-                .toList();
-        var plan = EvaluationPlan.of(defs, measureEvaluationOptions.getMembershipRules());
-        var totals = new MeasurePipeline(
-                        fhirContext, preparedContext.sessionFor(context), plan, new R4PopulationBasisValidator())
-                .summarize(subjects);
-        var measurementPeriod = MeasureProcessorTimeUtils.getMeasurementPeriod(periodStart, periodEnd, context);
-
-        var reports = new ArrayList<MeasureDefAndR4MeasureReport>();
+        var definitionsByLibrary = ImmutableListMultimap.<VersionedIdentifier, MeasureDef>builder();
         for (int i = 0; i < measures.size(); i++) {
-            var scored = MeasurePipeline.score(fhirContext, totals.get(i));
-            var report = new R4MeasureReportBuilder(supportingEvidenceMode())
-                    .build(measures.get(i), scored, MeasureReportType.SUMMARY, measurementPeriod, List.of());
-            reports.add(new MeasureDefAndR4MeasureReport(scored, report, Map.of()));
+            definitionsByLibrary.put(getLibraryVersionIdentifier(measures.get(i)), definitions.get(i));
         }
-        return reports;
-    }
-
-    private MultiLibraryIdMeasureEngineDetails getMultiLibraryIdMeasureEngineDetails(List<Measure> measures) {
-
-        var libraryIdentifiersToMeasureIds = measures.stream()
-                .collect(ImmutableListMultimap.toImmutableListMultimap(
-                        this::getLibraryVersionIdentifier, // key function
-                        measure -> new R4MeasureDefBuilder().build(measure) // value function
-                        ));
 
         var libraryEngine = new LibraryEngine(repository, this.measureEvaluationOptions.getEvaluationSettings());
-
         var builder = MultiLibraryIdMeasureEngineDetails.builder(libraryEngine);
-
-        libraryIdentifiersToMeasureIds
+        definitionsByLibrary
+                .build()
                 .entries()
                 .forEach(entry -> builder.addLibraryIdToMeasureId(
                         new VersionedIdentifier().withId(entry.getKey().getId()), entry.getValue()));

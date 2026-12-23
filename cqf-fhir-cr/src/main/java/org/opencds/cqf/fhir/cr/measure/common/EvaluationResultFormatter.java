@@ -9,8 +9,6 @@ import java.time.format.DateTimeFormatter;
 import java.util.Collection;
 import java.util.Date;
 import java.util.Map;
-import java.util.Objects;
-import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.StreamSupport;
 import org.apache.commons.lang3.StringUtils;
@@ -278,31 +276,6 @@ public class EvaluationResultFormatter {
 
         sb.append(SEPARATOR).append("\n");
         return sb.toString();
-    }
-
-    public static Object printSubjectResources(PopulationDef populationDef, String subjectId) {
-        if (populationDef == null) {
-            return "{empty}";
-        }
-
-        final Set<CqlExpressionValue> resources =
-                populationDef.getSubjectResources().get(subjectId);
-
-        if (resources == null || resources.isEmpty()) {
-            return subjectId + ": {empty}";
-        }
-
-        final String toString = resources.stream()
-                .filter(Objects::nonNull)
-                .map(CqlExpressionValue::raw)
-                .map(EvaluationResultFormatter::printValue)
-                .collect(Collectors.joining(", "));
-
-        if (StringUtils.isBlank(toString)) {
-            return subjectId + ": {empty}";
-        }
-
-        return subjectId + ": " + toString;
     }
 
     public static String printValues(Collection<Value> values) {

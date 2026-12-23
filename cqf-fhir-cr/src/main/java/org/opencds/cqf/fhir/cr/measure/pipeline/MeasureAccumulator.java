@@ -5,14 +5,16 @@ import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import org.opencds.cqf.fhir.cr.measure.MeasureStratifierType;
-import org.opencds.cqf.fhir.cr.measure.pipeline.MeasureDefinition.Group;
-import org.opencds.cqf.fhir.cr.measure.pipeline.MeasureDefinition.Population;
-import org.opencds.cqf.fhir.cr.measure.pipeline.MeasureDefinition.Stratifier;
+import org.opencds.cqf.fhir.cr.measure.common.GroupDef;
+import org.opencds.cqf.fhir.cr.measure.common.MeasureDef;
+import org.opencds.cqf.fhir.cr.measure.common.PopulationDef;
+import org.opencds.cqf.fhir.cr.measure.common.StratifierDef;
 import org.opencds.cqf.fhir.cr.measure.pipeline.MeasureResult.GroupResult;
+import org.opencds.cqf.fhir.cr.measure.pipeline.MeasureResult.Members;
 import org.opencds.cqf.fhir.cr.measure.pipeline.MeasureResult.SdeResource;
 import org.opencds.cqf.fhir.cr.measure.pipeline.MeasureResult.SdeRow;
 import org.opencds.cqf.fhir.cr.measure.pipeline.MeasureResult.StratifierResult;
@@ -24,17 +26,22 @@ import org.opencds.cqf.fhir.cr.measure.pipeline.MeasureResult.StratumValue;
  * Totals for one measure over any number of members. A cohort can be split, each part accumulated
  * separately, and the parts merged in any order: the totals are the same as for the whole.
  * <p>
+ * One member's rows are totals too, of a cohort of one.
+ * <p>
  * Its size depends on the number of strata and distinct supplemental data values and not on the
- * number of members, except for medians and for criteria stratifiers with a non-boolean basis.
+ * number of members, except for subject lists, medians, and criteria stratifiers with a non-boolean basis.
  */
 public final class MeasureAccumulator implements Serializable {
 
-    private final MeasureDefinition definition;
+    private final MeasureDef definition;
     private final List<GroupTotals> groups;
     private final List<Map<String, SdeTotal>> sdes = new ArrayList<>();
     private final List<String> errors = new ArrayList<>();
 
-    public MeasureAccumulator(MeasureDefinition definition) {
+    @Nullable
+    private IndividualDetails details;
+
+    public MeasureAccumulator(MeasureDef definition) {
         this.definition = definition;
         this.groups = definition.groups().stream().map(GroupTotals::new).toList();
         definition.sdes().forEach(sde -> sdes.add(new LinkedHashMap<>()));
@@ -48,7 +55,17 @@ public final class MeasureAccumulator implements Serializable {
             sdes.get(row.sde()).merge(row.valueKey(), SdeTotal.of(row), SdeTotal::plus);
         }
         errors.addAll(result.errors());
+        addDetails(result.details());
         return this;
+    }
+
+    private void addDetails(@Nullable IndividualDetails other) {
+        if (other != null) {
+            if (details != null) {
+                throw new IllegalStateException("An individual report has only one member");
+            }
+            details = other;
+        }
     }
 
     /** Adds the other's totals to this one. The other must not be used afterwards. */
@@ -61,15 +78,21 @@ public final class MeasureAccumulator implements Serializable {
             other.sdes.get(i).forEach((key, total) -> mine.merge(key, total, SdeTotal::plus));
         }
         errors.addAll(other.errors);
+        addDetails(other.details);
         return this;
     }
 
-    public MeasureDefinition definition() {
+    public MeasureDef definition() {
         return definition;
     }
 
     public List<String> errors() {
         return errors;
+    }
+
+    @Nullable
+    IndividualDetails details() {
+        return details;
     }
 
     List<GroupTotals> groups() {
@@ -86,21 +109,33 @@ public final class MeasureAccumulator implements Serializable {
         private int count = 0;
         private final Set<String> criteriaItems = new HashSet<>();
         private final ObservationTotals observations;
+        private int observationCount = 0;
+        private final Set<String> subjects = new LinkedHashSet<>();
+        private final List<String> resources = new ArrayList<>();
 
-        private PopulationTotals(Population population) {
-            this.observations = new ObservationTotals(population.aggregateMethod());
+        private PopulationTotals(PopulationDef population) {
+            this.observations = new ObservationTotals(population.getAggregateMethod());
         }
 
         private void add(StratumPopulationRow row) {
             count += row.count();
             criteriaItems.addAll(row.criteriaItems());
             row.observations().forEach(observations::add);
+            add(row.members());
+        }
+
+        private void add(Members members) {
+            subjects.addAll(members.subjects());
+            resources.addAll(members.resources());
         }
 
         private void merge(PopulationTotals other) {
             count += other.count;
             criteriaItems.addAll(other.criteriaItems);
             observations.merge(other.observations);
+            observationCount += other.observationCount;
+            subjects.addAll(other.subjects);
+            resources.addAll(other.resources);
         }
 
         int count() {
@@ -112,11 +147,23 @@ public final class MeasureAccumulator implements Serializable {
             return criteriaItems.size();
         }
 
+        int observationCount() {
+            return observationCount;
+        }
+
+        Set<String> subjects() {
+            return subjects;
+        }
+
+        List<String> resources() {
+            return resources;
+        }
+
         ObservationTotals observations() {
             return observations;
         }
 
-        private static List<PopulationTotals> forEach(List<Population> populations) {
+        private static List<PopulationTotals> forEach(List<PopulationDef> populations) {
             return populations.stream().map(PopulationTotals::new).toList();
         }
 
@@ -128,11 +175,11 @@ public final class MeasureAccumulator implements Serializable {
     }
 
     static final class GroupTotals implements Serializable {
-        private final Group group;
+        private final GroupDef group;
         private final List<PopulationTotals> populations;
         private final List<StratifierTotals> stratifiers;
 
-        private GroupTotals(Group group) {
+        private GroupTotals(GroupDef group) {
             this.group = group;
             this.populations = PopulationTotals.forEach(group.populations());
             this.stratifiers = group.stratifiers().stream()
@@ -145,17 +192,21 @@ public final class MeasureAccumulator implements Serializable {
                 var type = group.populations().get(i).type();
                 int counted = 0;
                 for (var item : result.items()) {
-                    if (item.applied().contains(type)) {
+                    if (item.populations().contains(type)) {
                         counted++;
                     }
                 }
                 for (var row : result.observations()) {
                     if (row.population() == i) {
                         populations.get(i).observations.add(row.observed());
+                        populations.get(i).observationCount++;
                         counted++;
                     }
                 }
                 populations.get(i).count += group.isBooleanBasis() ? Math.min(counted, 1) : counted;
+            }
+            for (int i = 0; i < result.members().size(); i++) {
+                populations.get(i).add(result.members().get(i));
             }
             for (int i = 0; i < result.stratifiers().size(); i++) {
                 stratifiers.get(i).add(result.stratifiers().get(i));
@@ -179,7 +230,7 @@ public final class MeasureAccumulator implements Serializable {
     }
 
     static final class StratifierTotals implements Serializable {
-        private final Group group;
+        private final GroupDef group;
         private boolean anyPerItem = false;
 
         // Once any member has values per item, members that have none are left out of the stratifier.
@@ -187,9 +238,9 @@ public final class MeasureAccumulator implements Serializable {
         private final Map<Set<StratumValue>, List<PopulationTotals>> perItem = new LinkedHashMap<>();
         private final Map<Set<StratumValue>, List<PopulationTotals>> perSubject = new LinkedHashMap<>();
 
-        private StratifierTotals(Group group, Stratifier stratifier) {
+        private StratifierTotals(GroupDef group, StratifierDef stratifier) {
             this.group = group;
-            if (stratifier.type() == MeasureStratifierType.CRITERIA) {
+            if (stratifier.isCriteriaStratifier()) {
                 // Always has its one stratum, even if no member is in it
                 stratum(perSubject, Set.of());
             }

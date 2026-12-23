@@ -235,15 +235,15 @@ class MeasureAllExpressionSupportingEvidenceTest {
                 .subject("patient-9")
                 .evaluate()
                 .then()
-                .def()
+                .scored()
                 .hasNoErrors()
                 // Collected: evaluated, in scope, not declared.
-                .hasEvaluatedExpression("test tuple")
-                .hasEvaluatedExpression("always true")
+                .hasUndeclaredEvidence("test tuple")
+                .hasUndeclaredEvidence("always true")
                 // Resource-valued, collected as evidence alongside the rest.
-                .hasEvaluatedExpression("All Encounters")
+                .hasUndeclaredEvidence("All Encounters")
                 // Declared on a population, so left to the population-level slice.
-                .hasNoEvaluatedExpression("Denominator Resource");
+                .hasNoUndeclaredEvidence("Denominator Resource");
     }
 
     /**
@@ -257,8 +257,8 @@ class MeasureAllExpressionSupportingEvidenceTest {
                 .subject("patient-9")
                 .evaluate()
                 .then()
-                .def()
-                .hasNoEvaluatedExpressions();
+                .scored()
+                .hasNoUndeclaredEvidence();
     }
 
     /**

@@ -3,13 +3,14 @@ package org.opencds.cqf.fhir.cr.measure.r4;
 import static org.opencds.cqf.fhir.cql.ClassInstanceHelper.convertToFhirR4;
 import static org.opencds.cqf.fhir.cql.ClassInstanceHelper.getId;
 
+import ca.uhn.fhir.context.FhirContext;
 import ca.uhn.fhir.context.FhirVersionEnum;
 import jakarta.annotation.Nullable;
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import org.hl7.fhir.instance.model.api.IBaseResource;
 import org.hl7.fhir.r4.model.BooleanType;
 import org.hl7.fhir.r4.model.CanonicalType;
@@ -54,72 +55,35 @@ public class R4SupportingEvidenceExtension {
     private R4SupportingEvidenceExtension() {}
 
     /**
-     * Produces ONE cqf-supportingEvidence extension PER SupportingEvidenceDef, and adds
-     * each to reportPopulation.extension.
-     *
-     * Each supportingEvidence extension contains:
+     * The result as a cqf-supportingEvidence extension, in JSON so that no CQL value has to be kept for
+     * the report. The extension contains:
      * - name (required)
      * - description (optional)
      * - code (optional CodeableConcept)
      * - value (0..*) as repeated nested extensions holding the result(s)
      */
-    public static void addSupportingEvidenceExtensions(
-            MeasureReport.MeasureReportGroupPopulationComponent reportPopulation,
-            List<SupportingEvidenceDef> supportingEvidenceDefs) {
-
-        if (reportPopulation == null) {
-            return;
-        }
-        buildSupportingEvidenceExtensions(supportingEvidenceDefs).forEach(reportPopulation::addExtension);
+    static String encode(SupportingEvidenceDef def, @Nullable Object result) {
+        // The parser only encodes resources
+        var carrier = new MeasureReport();
+        carrier.addExtension(buildSupportingEvidenceExtension(def, result));
+        return FhirContext.forR4Cached().newJsonParser().encodeResourceToString(carrier);
     }
 
-    /**
-     * Report-level variant, used for the entries synthesized for expressions the measure does not
-     * declare.
-     */
-    public static void addSupportingEvidenceExtensions(
-            MeasureReport report, List<SupportingEvidenceDef> supportingEvidenceDefs) {
-
-        if (report == null) {
-            return;
-        }
-        buildSupportingEvidenceExtensions(supportingEvidenceDefs).forEach(report::addExtension);
+    static Extension decode(String encoded) {
+        return FhirContext.forR4Cached()
+                .newJsonParser()
+                .parseResource(MeasureReport.class, encoded)
+                .getExtension()
+                .get(0);
     }
 
-    private static List<Extension> buildSupportingEvidenceExtensions(
-            List<SupportingEvidenceDef> supportingEvidenceDefs) {
-
-        if (supportingEvidenceDefs == null || supportingEvidenceDefs.isEmpty()) {
-            return List.of();
-        }
-
-        List<Extension> extensions = new ArrayList<>();
-        for (SupportingEvidenceDef def : supportingEvidenceDefs) {
-            Extension seExt = buildSupportingEvidenceExtension(def);
-            if (seExt != null) {
-                extensions.add(seExt);
-            }
-        }
-        return extensions;
-    }
-
-    private static Extension buildSupportingEvidenceExtension(SupportingEvidenceDef def) {
-        if (def == null) {
-            return null;
-        }
-
-        // Name is required by SD (min=1)
-        String name = firstNonBlank(def.getName(), def.getExpression());
-        if (name == null) {
-            return null;
-        }
-
+    private static Extension buildSupportingEvidenceExtension(SupportingEvidenceDef def, @Nullable Object result) {
         // URL comes from the definition (you are setting to systemUrl now)
         Extension seExt = new Extension().setUrl(def.getSystemUrl());
 
         // ---- name slice (required) ----
         // You asked for valueCode in JSON -> use CodeType so it serializes as valueCode
-        seExt.addExtension(new Extension("name", new CodeType(name)));
+        seExt.addExtension(new Extension("name", new CodeType(def.getName())));
 
         // ---- description slice (optional) ----
         String desc = def.getExpressionDescription();
@@ -134,44 +98,10 @@ public class R4SupportingEvidenceExtension {
         }
 
         // ---- value slice(s) ----
-        Object exprValue = resolveExpressionValue(def);
-        addValues(seExt, exprValue);
+        // As the only element of a list, so that each null of a list result has a value of its own
+        addValues(seExt, Collections.singletonList(result));
 
         return seExt;
-    }
-
-    private static String firstNonBlank(String a, String b) {
-        if (a != null && !a.isBlank()) return a;
-        if (b != null && !b.isBlank()) return b;
-        return null;
-    }
-
-    /**
-     * Pick the data you want to render for this SupportingEvidenceDef.
-     *
-     * Primary: subjectResources for the expression (if present).
-     * Fallback: if a single key exists, use it.
-     */
-    @Nullable
-    private static Object resolveExpressionValue(SupportingEvidenceDef def) {
-        Map<String, Set<Object>> subjectResources = def.getSubjectResources();
-        if (subjectResources == null || subjectResources.isEmpty()) {
-            return null;
-        }
-
-        String expr = def.getExpression();
-        if (expr != null) {
-            Set<Object> direct = subjectResources.get(expr);
-            if (direct != null) {
-                return direct;
-            }
-        }
-
-        if (subjectResources.size() == 1) {
-            return subjectResources.values().iterator().next();
-        }
-
-        return null;
     }
 
     /**

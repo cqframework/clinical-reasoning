@@ -46,13 +46,14 @@ import org.opencds.cqf.fhir.cql.engine.retrieve.RetrieveSettings.SEARCH_FILTER_M
 import org.opencds.cqf.fhir.cql.engine.retrieve.RetrieveSettings.TERMINOLOGY_FILTER_MODE;
 import org.opencds.cqf.fhir.cql.engine.terminology.TerminologySettings.VALUESET_EXPANSION_MODE;
 import org.opencds.cqf.fhir.cr.measure.MeasureEvaluationOptions;
+import org.opencds.cqf.fhir.cr.measure.SelectedScoredMeasure;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureEnvironment;
 import org.opencds.cqf.fhir.cr.measure.common.MeasurePeriodValidator;
 import org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureReference;
 import org.opencds.cqf.fhir.cr.measure.common.SupportingEvidenceMode;
 import org.opencds.cqf.fhir.cr.measure.constant.MeasureConstants;
-import org.opencds.cqf.fhir.cr.measure.r4.selected.def.SelectedMeasureDefCollection;
+import org.opencds.cqf.fhir.cr.measure.pipeline.ScoredReport;
 import org.opencds.cqf.fhir.utility.BundleHelper;
 import org.opencds.cqf.fhir.utility.repository.ig.IgRepository;
 import org.opencds.cqf.fhir.utility.search.Searches.SearchBuilder;
@@ -192,7 +193,7 @@ class MultiMeasure {
         private Bundle additionalData;
         private Parameters parameters;
 
-        private Supplier<MeasureDefAndR4ParametersWithMeasureReports> operation;
+        private Supplier<List<ScoredReport<MeasureReport>>> operation;
         private String productLine;
         private String reporter;
 
@@ -260,12 +261,12 @@ class MultiMeasure {
         }
 
         public MultiMeasure.When evaluate() {
-            this.operation = () -> SummaryParity.check(this::evaluate, SummaryParity::reportsIn);
+            this.operation = this::run;
             return this;
         }
 
-        private MeasureDefAndR4ParametersWithMeasureReports evaluate(R4MultiMeasureService.SummaryDefs summaryDefs) {
-            return service.evaluateWithDefs(
+        private List<ScoredReport<MeasureReport>> run() {
+            return service.evaluateScored(
                     measureRefs,
                     periodStart,
                     periodEnd,
@@ -274,8 +275,7 @@ class MultiMeasure {
                     new MeasureEnvironment(null, null, null, additionalData).resolve(service.getRepository()),
                     parameters,
                     productLine,
-                    reporter,
-                    summaryDefs);
+                    reporter);
         }
 
         public MultiMeasure.Then then() {
@@ -284,17 +284,19 @@ class MultiMeasure {
                         "No operation was selected as part of 'when'. Choose an operation to invoke by adding one, such as 'evaluate' to the method chain.");
             }
 
-            return new MultiMeasure.Then(this.operation.get(), this.repository);
+            return new MultiMeasure.Then(this.operation.get(), this.repository, this.service);
         }
     }
 
     public static class Then {
-        private final MeasureDefAndR4ParametersWithMeasureReports evaluation;
+        private final List<ScoredReport<MeasureReport>> evaluation;
         private final IRepository repository;
+        private final R4MultiMeasureService service;
 
-        Then(MeasureDefAndR4ParametersWithMeasureReports evaluation, IRepository repository) {
+        Then(List<ScoredReport<MeasureReport>> evaluation, IRepository repository, R4MultiMeasureService service) {
             this.evaluation = evaluation;
             this.repository = repository;
+            this.service = service;
         }
 
         /**
@@ -303,17 +305,27 @@ class MultiMeasure {
          * @return SelectedReportBundles for fluent MeasureReport assertions on Parameters
          */
         public MultiMeasure.SelectedReportBundles reportBundles() {
-            return new MultiMeasure.SelectedReportBundles(evaluation.parameters());
+            return new MultiMeasure.SelectedReportBundles(service.toParameters(evaluation));
         }
 
-        /**
-         * Access the List<MeasureDef> collection for pre-scoring assertions.
-         *
-         * @return SelectedMeasureDefCollection for fluent MeasureDef collection assertions
-         */
-        public SelectedMeasureDefCollection<Then> defs() {
-            return new SelectedMeasureDefCollection<>(
-                    evaluation.measureDefs(), this, evaluation.evaluationResultsPerMeasure());
+        public MultiMeasure.Then hasScoredCount(int count) {
+            assertEquals(count, evaluation.size());
+            return this;
+        }
+
+        /** What the pipeline calculated for a report of the measure. */
+        public SelectedScoredMeasure<Then> scored(String measureUrl) {
+            return evaluation.stream()
+                    .map(ScoredReport::measure)
+                    .filter(measure -> measureUrl.equals(measure.def().url()))
+                    .findFirst()
+                    .map(measure -> new SelectedScoredMeasure<>(measure, this))
+                    .orElseThrow(() -> new AssertionError("Not evaluated: " + measureUrl));
+        }
+
+        /** What the pipeline calculated for the first report. */
+        public SelectedScoredMeasure<Then> firstScored() {
+            return new SelectedScoredMeasure<>(evaluation.get(0).measure(), this);
         }
 
         // Backward compatibility - delegate to reportBundles()

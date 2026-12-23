@@ -28,6 +28,7 @@ import org.opencds.cqf.fhir.cql.cql2elm.util.LibraryVersionSelector
 import org.opencds.cqf.fhir.cql.engine.parameters.CqlFhirParametersConverter
 import org.opencds.cqf.fhir.cql.engine.retrieve.FederatedDataProvider
 import org.opencds.cqf.fhir.cql.engine.retrieve.RepositoryRetrieveProvider
+import org.opencds.cqf.fhir.cql.engine.retrieve.RetrieveDecorator
 import org.opencds.cqf.fhir.cql.engine.retrieve.RetrieveSettings
 import org.opencds.cqf.fhir.cql.engine.terminology.RepositoryTerminologyProvider
 import org.opencds.cqf.fhir.utility.BundleHelper
@@ -41,37 +42,57 @@ import org.slf4j.LoggerFactory
 object Engines {
     private val logger: Logger = LoggerFactory.getLogger(Engines::class.java)
 
+    /**
+     * An engine whose knowledge and data both come from [repository]. To create many engines over
+     * the same knowledge, use a [CqlEngineFactory].
+     */
     @JvmStatic
     @JvmOverloads
     fun forRepository(
         repository: IRepository,
         settings: EvaluationSettings = EvaluationSettings.default,
         additionalData: IBaseBundle? = null,
-    ): CqlEngine {
+        decorators: List<RetrieveDecorator> = emptyList(),
+    ): CqlEngine =
+        CqlEngineFactory(buildKnowledge(repository, settings), decorators)
+            .engineFor(repository, additionalData)
 
+    internal fun createEngine(
+        knowledge: KnowledgeEnvironment,
+        data: IRepository,
+        additionalData: IBaseBundle?,
+        decorators: List<RetrieveDecorator>,
+    ): CqlEngine {
+        val dataProvider =
+            decorators.fold(
+                buildDataProvider(
+                    data,
+                    additionalData,
+                    knowledge.terminologyProvider,
+                    knowledge.settings.retrieveSettings,
+                )
+            ) { inner, decorator ->
+                decorator.decorate(inner)
+            }
+        val environment =
+            Environment(
+                knowledge.libraryManager,
+                mutableMapOf(Constants.FHIR_MODEL_URI to dataProvider),
+                knowledge.terminologyProvider,
+            )
+        return createEngine(environment, knowledge.settings)
+    }
+
+    internal fun buildKnowledge(
+        repository: IRepository,
+        settings: EvaluationSettings,
+    ): KnowledgeEnvironment {
         val terminologyProvider =
             RepositoryTerminologyProvider(
                 repository,
                 settings.valueSetCache,
                 settings.terminologySettings,
             )
-        val dataProviders =
-            buildDataProviders(
-                repository,
-                additionalData,
-                terminologyProvider,
-                settings.retrieveSettings,
-            )
-        val environment = buildEnvironment(repository, settings, terminologyProvider, dataProviders)
-        return createEngine(environment, settings)
-    }
-
-    private fun buildEnvironment(
-        repository: IRepository,
-        settings: EvaluationSettings,
-        terminologyProvider: TerminologyProvider?,
-        dataProviders: MutableMap<String?, DataProvider?>?,
-    ): Environment {
         val modelManager =
             if (settings.modelCache != null) ModelManager(settings.modelCache!!) else ModelManager()
 
@@ -94,7 +115,7 @@ object Engines {
             libraryManager.namespaceManager.ensureNamespaceRegistered(NamespaceInfo(name, uri))
         }
 
-        return Environment(libraryManager, dataProviders, terminologyProvider)
+        return KnowledgeEnvironment(libraryManager, terminologyProvider, settings)
     }
 
     private fun registerModelInfoProviders(
@@ -180,14 +201,12 @@ object Engines {
         )
     }
 
-    private fun buildDataProviders(
+    private fun buildDataProvider(
         repository: IRepository,
         additionalData: IBaseBundle?,
         terminologyProvider: TerminologyProvider,
         retrieveSettings: RetrieveSettings,
-    ): MutableMap<String?, DataProvider?> {
-        val dataProviders = mutableMapOf<String?, DataProvider?>()
-
+    ): DataProvider {
         val providers = mutableListOf<RetrieveProvider>()
         val modelResolver =
             FhirModelResolverCache.resolverForVersion(repository.fhirContext().version.version)
@@ -205,9 +224,7 @@ object Engines {
             providers.add(provider)
         }
 
-        dataProviders[Constants.FHIR_MODEL_URI] = FederatedDataProvider(modelResolver, providers)
-
-        return dataProviders
+        return FederatedDataProvider(modelResolver, providers)
     }
 
     private fun createEngine(environment: Environment, settings: EvaluationSettings): CqlEngine {

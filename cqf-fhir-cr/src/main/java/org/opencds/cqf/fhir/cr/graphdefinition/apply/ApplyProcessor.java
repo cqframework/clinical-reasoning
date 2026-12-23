@@ -10,13 +10,16 @@ import ca.uhn.fhir.rest.param.ReferenceParam;
 import ca.uhn.fhir.rest.server.exceptions.InvalidRequestException;
 import ca.uhn.fhir.rest.server.exceptions.UnprocessableEntityException;
 import com.google.common.collect.Multimap;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Date;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import org.hl7.fhir.instance.model.api.IBaseBackboneElement;
+import org.hl7.fhir.instance.model.api.IBaseBundle;
 import org.hl7.fhir.instance.model.api.IBaseResource;
 import org.hl7.fhir.instance.model.api.IIdType;
 import org.hl7.fhir.r4.model.Bundle;
@@ -39,6 +42,7 @@ import org.opencds.cqf.fhir.cr.common.ExtensionProcessor;
 import org.opencds.cqf.fhir.utility.BundleHelper;
 import org.opencds.cqf.fhir.utility.Constants;
 import org.opencds.cqf.fhir.utility.SearchHelper;
+import org.opencds.cqf.fhir.utility.repository.InMemoryFhirRepository;
 import org.opencds.cqf.fhir.utility.search.Searches;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -124,9 +128,13 @@ public class ApplyProcessor implements IApplyProcessor {
             var resourceType = SearchHelper.getResourceClass(repository, type);
             var searchParams = getSearchParams(request, type, profile);
             var searchBundle = SearchHelper.searchRepositoryWithPaging(repository, resourceType, searchParams, null);
-            var referencedResources = BundleHelper.getEntryResources(searchBundle);
+            var referencedResources = new ArrayList<IBaseResource>(BundleHelper.getEntryResources(searchBundle));
+            referencedResources.addAll(searchData(request, resourceType, searchParams, referencedResources));
             referencedResources.forEach(r -> {
-                var reference = new Reference().setReference(r.getIdElement().getValue());
+                // A resource from data may carry a bare id: reference it by type and id.
+                var id = r.getIdElement();
+                var reference = new Reference()
+                        .setReference(id.hasResourceType() ? id.getValue() : r.fhirType() + "/" + id.getIdPart());
                 sectionComponent.addEntry(reference);
                 request.getReferencedResources().add(r);
             });
@@ -142,6 +150,30 @@ public class ApplyProcessor implements IApplyProcessor {
         }
 
         return sectionComponent;
+    }
+
+    /**
+     * The resources the request's data holds that a target selects, as if they were on the server: the data
+     * parameter is "data to be made available to the operation", so a summary includes it (a what-if, data not yet
+     * written). A resource the server already returned, by type and id, is not added again.
+     */
+    protected List<IBaseResource> searchData(
+            ApplyRequest request,
+            Class<? extends IBaseResource> resourceType,
+            Multimap<String, List<IQueryParameterType>> searchParams,
+            List<IBaseResource> found) {
+        var data = request.getData();
+        if (data == null || BundleHelper.getEntry(data).isEmpty()) {
+            return Collections.emptyList();
+        }
+        var seen = new HashSet<String>();
+        found.forEach(r -> seen.add(r.fhirType() + "/" + r.getIdElement().getIdPart()));
+        var dataRepository = new InMemoryFhirRepository(repository.fhirContext(), data);
+        var bundle = dataRepository.search(IBaseBundle.class, resourceType, searchParams, null);
+        return BundleHelper.getEntryResources(bundle).stream()
+                .filter(r -> !r.getIdElement().hasIdPart()
+                        || seen.add(r.fhirType() + "/" + r.getIdElement().getIdPart()))
+                .toList();
     }
 
     protected Multimap<String, List<IQueryParameterType>> getSearchParams(

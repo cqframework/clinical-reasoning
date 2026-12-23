@@ -8,10 +8,10 @@ plugins {
     alias(libs.plugins.spring.boot)
 }
 
-application { mainClass = "org.opencds.cqf.fhir.cr.server.Application" }
+application { mainClass = "org.opencds.cqf.fhir.cr.dev.server.Application" }
 
 tasks.named<org.springframework.boot.gradle.tasks.bundling.BootJar>("bootJar") {
-    mainClass = "org.opencds.cqf.fhir.cr.server.Application"
+    mainClass = "org.opencds.cqf.fhir.cr.dev.server.Application"
     archiveClassifier = ""
 }
 

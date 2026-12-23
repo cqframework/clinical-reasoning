@@ -272,6 +272,62 @@ public class ApplyProcessorTest {
         assertEquals("value2", ((CanonicalType) ref2.getExtensionFirstRep().getValue()).getValue());
     }
 
+    @Test
+    void testTransformTargetToSection_includesMatchingResourcesFromData() {
+        var profile = "http://example.org/cdosdh/demo/StructureDefinition/cpg-servicerequest-teg-order-proposal";
+        var target = new GraphDefinitionLinkTargetComponent().setType("ServiceRequest");
+        target.setProfile(profile);
+
+        var onServer = sectionFor(target, null);
+        var serverRefs =
+                onServer.getEntry().stream().map(Reference::getReference).toList();
+
+        // In data: one the target selects, one for another patient, one without the profile, and a copy of what the
+        // server already returned (if anything), which is not listed twice.
+        var data = new Bundle().setType(BundleType.COLLECTION);
+        data.addEntry().setResource(serviceRequest("staged", "Patient/time-zero", profile));
+        data.addEntry().setResource(serviceRequest("other-patient", "Patient/someone-else", profile));
+        data.addEntry().setResource(serviceRequest("other-profile", "Patient/time-zero", "http://example.org/other"));
+        serverRefs.stream()
+                .findFirst()
+                .ifPresent(ref -> data.addEntry()
+                        .setResource(serviceRequest(new IdType(ref).getIdPart(), "Patient/time-zero", profile)));
+
+        var referenced = new java.util.ArrayList<IBaseResource>();
+        var section = sectionFor(target, data, referenced);
+        var refs = section.getEntry().stream().map(Reference::getReference).toList();
+
+        var expected = new java.util.ArrayList<>(serverRefs);
+        expected.add("ServiceRequest/staged");
+        assertEquals(expected, refs);
+        assertTrue(
+                referenced.stream().anyMatch(r -> r.getIdElement().getIdPart().equals("staged")));
+    }
+
+    private SectionComponent sectionFor(GraphDefinitionLinkTargetComponent target, Bundle data) {
+        return sectionFor(target, data, new java.util.ArrayList<>());
+    }
+
+    private SectionComponent sectionFor(
+            GraphDefinitionLinkTargetComponent target, Bundle data, List<IBaseResource> referenced) {
+        var applyRequest = Mockito.mock(ApplyRequest.class);
+        when(applyRequest.getSubjectId()).thenReturn(new IdType("Patient/time-zero"));
+        // Not called when no resource is found.
+        Mockito.lenient().when(applyRequest.getReferencedResources()).thenReturn(referenced);
+        when(applyRequest.getData()).thenReturn(data);
+        return fixture.transformTargetToSection(applyRequest, target);
+    }
+
+    private static org.hl7.fhir.r4.model.ServiceRequest serviceRequest(String id, String subject, String profile) {
+        var sr = new org.hl7.fhir.r4.model.ServiceRequest();
+        sr.setId(id);
+        sr.getMeta().addProfile(profile);
+        sr.setSubject(new Reference(subject));
+        sr.setStatus(org.hl7.fhir.r4.model.ServiceRequest.ServiceRequestStatus.DRAFT);
+        sr.setIntent(org.hl7.fhir.r4.model.ServiceRequest.ServiceRequestIntent.PROPOSAL);
+        return sr;
+    }
+
     private FhirContext getFhirContext() {
         return fhirContextR4;
     }

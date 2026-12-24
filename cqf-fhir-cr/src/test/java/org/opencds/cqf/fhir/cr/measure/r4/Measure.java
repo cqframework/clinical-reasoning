@@ -24,9 +24,10 @@ import org.opencds.cqf.fhir.cql.engine.retrieve.RetrieveSettings.SEARCH_FILTER_M
 import org.opencds.cqf.fhir.cql.engine.retrieve.RetrieveSettings.TERMINOLOGY_FILTER_MODE;
 import org.opencds.cqf.fhir.cql.engine.terminology.TerminologySettings.VALUESET_EXPANSION_MODE;
 import org.opencds.cqf.fhir.cr.measure.MeasureEvaluationOptions;
+import org.opencds.cqf.fhir.cr.measure.MeasureRequest;
+import org.opencds.cqf.fhir.cr.measure.MeasureService;
 import org.opencds.cqf.fhir.cr.measure.SelectedScoredMeasure;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureEnvironment;
-import org.opencds.cqf.fhir.cr.measure.common.MeasurePeriodValidator;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureReference;
 import org.opencds.cqf.fhir.cr.measure.common.SupportingEvidenceMode;
 import org.opencds.cqf.fhir.cr.measure.pipeline.ScoredReport;
@@ -88,8 +89,6 @@ public class Measure {
     public static class Given {
         private IRepository repository;
         private MeasureEvaluationOptions evaluationOptions;
-        private String serverBase;
-        private final MeasurePeriodValidator measurePeriodValidator;
 
         public Given() {
             this.evaluationOptions = MeasureEvaluationOptions.defaultOptions();
@@ -104,10 +103,6 @@ public class Measure {
                     .getEvaluationSettings()
                     .getTerminologySettings()
                     .setValuesetExpansionMode(VALUESET_EXPANSION_MODE.PERFORM_NAIVE_EXPANSION);
-
-            this.serverBase = "http://localhost";
-
-            this.measurePeriodValidator = new MeasurePeriodValidator();
         }
 
         public IRepository getRepository() {
@@ -137,20 +132,18 @@ public class Measure {
             return this;
         }
 
-        private R4MultiMeasureService buildMultiMeasureService() {
-            return new R4MultiMeasureService(repository, evaluationOptions, serverBase, measurePeriodValidator);
-        }
-
         public When when() {
-            return new When(buildMultiMeasureService());
+            return new When(repository, evaluationOptions);
         }
     }
 
     public static class When {
-        private final R4MultiMeasureService multiMeasureService;
+        private final IRepository repository;
+        private final MeasureEvaluationOptions evaluationOptions;
 
-        When(R4MultiMeasureService multiMeasureService) {
-            this.multiMeasureService = multiMeasureService;
+        When(IRepository repository, MeasureEvaluationOptions evaluationOptions) {
+            this.repository = repository;
+            this.evaluationOptions = evaluationOptions;
         }
 
         private String measureId;
@@ -228,18 +221,17 @@ public class Measure {
         }
 
         private ScoredReport<MeasureReport> run() {
-            return multiMeasureService.evaluateSingleScored(
-                    new MeasureReference.ById(new IdType("Measure", measureId)),
-                    periodStart,
-                    periodEnd,
-                    reportType,
-                    subject,
-                    null,
-                    new MeasureEnvironment(null, null, null, additionalData)
-                            .resolve(multiMeasureService.getRepository()),
-                    parameters,
-                    productLine,
-                    practitioner);
+            var environment = new MeasureEnvironment(null, null, null, additionalData);
+            return new MeasureService<>(new R4MeasureVersion(), environment.resolve(repository), evaluationOptions)
+                    .evaluateFirst(
+                            MeasureRequest.forMeasure(new MeasureReference.ById(new IdType("Measure", measureId)))
+                                    .period(periodStart, periodEnd)
+                                    .reportType(reportType)
+                                    .subject(subject)
+                                    .practitioner(practitioner)
+                                    .parameters(parameters)
+                                    .productLine(productLine)
+                                    .build());
         }
 
         public Then then() {
@@ -248,7 +240,7 @@ public class Measure {
                         "No operation was selected as part of 'when'. Choose an operation to invoke by adding one, such as 'evaluate' to the method chain.");
             }
 
-            return new Then(this.operation.get(), this.multiMeasureService.getRepository());
+            return new Then(this.operation.get(), this.repository);
         }
     }
 

@@ -17,6 +17,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.opencds.cqf.fhir.cql.Engines;
 import org.opencds.cqf.fhir.cr.measure.MeasureEvaluationOptions;
+import org.opencds.cqf.fhir.cr.measure.MeasureService;
 import org.opencds.cqf.fhir.cr.measure.common.HapiFhirModel;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureEvalType;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureReportType;
@@ -66,12 +67,13 @@ class SplitInvarianceTest {
         var options = MeasureEvaluationOptions.defaultOptions();
         var measure = repository.read(Measure.class, new IdType("Measure", measureId));
         var engine = Engines.forRepository(repository, options.getEvaluationSettings());
+        var service = new MeasureService<>(new R4MeasureVersion(), repository, options);
         // All that a process needs is in the plan, so nothing else is taken from where it was made
         var plan = SerializationUtils.roundtrip(new EvaluationPlan(
-                new R4MeasureProcessor(repository, options).plan(List.of(measure), null, null, new Parameters()),
+                service.plan(List.of(measure), null, new Parameters()),
                 MeasureEvalType.SUBJECTLIST,
                 SupportingEvidenceMode.OFF));
-        var session = new R4MeasureProcessor(repository, options).open(plan.cql(), engine);
+        var session = new MeasureService<>(new R4MeasureVersion(), repository, options).open(plan.cql(), engine);
 
         var subjects = new R4RepositorySubjectProvider(options.getSubjectProviderOptions())
                 .getSubjects(repository, (String) null)

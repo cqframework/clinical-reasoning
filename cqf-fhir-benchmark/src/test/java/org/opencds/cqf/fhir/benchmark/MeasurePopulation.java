@@ -3,15 +3,16 @@ package org.opencds.cqf.fhir.benchmark;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 import org.hl7.fhir.r4.model.IdType;
+import org.hl7.fhir.r4.model.Measure;
 import org.hl7.fhir.r4.model.MeasureReport;
-import org.hl7.fhir.r4.model.Parameters;
 import org.opencds.cqf.fhir.benchmark.measure.synthetic.SyntheticCohort;
 import org.opencds.cqf.fhir.benchmark.measure.synthetic.SyntheticMeasures;
 import org.opencds.cqf.fhir.benchmark.measure.synthetic.SyntheticOptions;
 import org.opencds.cqf.fhir.benchmark.measure.synthetic.SyntheticRepository;
-import org.opencds.cqf.fhir.cr.measure.common.MeasurePeriodValidator;
+import org.opencds.cqf.fhir.cr.measure.MeasureRequest;
+import org.opencds.cqf.fhir.cr.measure.MeasureService;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureReference;
-import org.opencds.cqf.fhir.cr.measure.r4.R4MultiMeasureService;
+import org.opencds.cqf.fhir.cr.measure.r4.R4MeasureVersion;
 import org.openjdk.jmh.annotations.AuxCounters;
 import org.openjdk.jmh.annotations.Benchmark;
 import org.openjdk.jmh.annotations.BenchmarkMode;
@@ -48,7 +49,8 @@ public class MeasurePopulation {
     public int members;
 
     private SyntheticRepository repository;
-    private R4MultiMeasureService service;
+    private MeasureService<Measure, MeasureReport> service;
+    private MeasureRequest request;
 
     /** Chart searches per evaluation: exact, so unlike the timings it has no noise. */
     @State(Scope.Thread)
@@ -77,8 +79,11 @@ public class MeasurePopulation {
     public void setup() {
         repository = new SyntheticRepository(
                 SyntheticMeasures.knowledge(1), SyntheticCohort.generate(members, ENCOUNTERS_PER_MEMBER));
-        service = new R4MultiMeasureService(
-                repository, SyntheticOptions.create(), "http://localhost", new MeasurePeriodValidator());
+        service = new MeasureService<>(new R4MeasureVersion(), repository, SyntheticOptions.create());
+        request = MeasureRequest.forMeasure(new MeasureReference.ById(new IdType("Measure", measure)))
+                .period(SyntheticOptions.PERIOD_START, SyntheticOptions.PERIOD_END)
+                .reportType("population")
+                .build();
         // Fail here rather than benchmark an evaluation that only collects errors
         requireResults(evaluateOnce());
     }
@@ -92,16 +97,7 @@ public class MeasurePopulation {
     }
 
     private MeasureReport evaluateOnce() {
-        return service.evaluate(
-                new MeasureReference.ById(new IdType("Measure", measure)),
-                SyntheticOptions.PERIOD_START,
-                SyntheticOptions.PERIOD_END,
-                "population",
-                null,
-                null,
-                new Parameters(),
-                null,
-                null);
+        return service.evaluateFirst(request).report();
     }
 
     static void requireResults(MeasureReport report) {

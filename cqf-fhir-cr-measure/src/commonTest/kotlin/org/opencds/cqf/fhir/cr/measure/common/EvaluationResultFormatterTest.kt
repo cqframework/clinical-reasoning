@@ -47,12 +47,11 @@ class EvaluationResultFormatterTest {
     @Test
     fun resultsAreIndented() {
         assertEquals("null", EvaluationResultFormatter.format(null, 0))
-        val results = CqlEvaluationResult()
-        assertEquals("(no expression results)", EvaluationResultFormatter.format(results, 0))
+        val nothing = CqlEvaluationResult(emptyList())
+        assertEquals("(no expression results)", EvaluationResultFormatter.format(nothing, 0))
 
-        results.addExpressionResult(
-            CqlExpressionValue.ofRaw("Open", cql(true), setOf<Value?>(encounter("1")))
-        )
+        val open = CqlExpressionValue.ofRaw("Open", cql(true), setOf<Value?>(encounter("1")))
+        val results = CqlEvaluationResult(listOf(open))
         assertEquals(
             """
             |  Expression: "Open"

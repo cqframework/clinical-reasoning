@@ -9,16 +9,13 @@ import org.opencds.cqf.cql.engine.util.Date
 import org.opencds.cqf.fhir.cr.measure.common.CqlEvaluationResult
 import org.opencds.cqf.fhir.cr.measure.common.CqlExpressionValue
 import org.opencds.cqf.fhir.cr.measure.common.EvaluationError.Stage
+import org.opencds.cqf.fhir.cr.measure.common.FunctionResultEntry
 import org.opencds.cqf.fhir.cr.measure.common.GroupDef
 import org.opencds.cqf.fhir.cr.measure.common.MeasureDef
 import org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType.DATEOFCOMPLIANCE
 import org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType.DENOMINATOR
-import org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType.DENOMINATOREXCLUSION
 import org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType.MEASUREOBSERVATION
-import org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType.MEASUREPOPULATION
-import org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType.MEASUREPOPULATIONEXCLUSION
 import org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType.NUMERATOR
-import org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType.NUMERATOREXCLUSION
 import org.opencds.cqf.fhir.cr.measure.common.MeasureScoring
 import org.opencds.cqf.fhir.cr.measure.common.MeasureValidationException
 import org.opencds.cqf.fhir.cr.measure.common.ObservationEntry
@@ -39,9 +36,9 @@ import org.opencds.cqf.fhir.cr.measure.pipeline.MeasureResult.ObservedValue
 import org.opencds.cqf.fhir.cr.measure.pipeline.MeasureResult.StratifierResult
 
 /**
- * Evaluates one member against one group. It holds CQL values, and lives only until the member's
- * rows have been taken from it. If evaluation fails part of the way, the rows have what was
- * evaluated before that.
+ * Makes one member's rows for one group, from which items count and what functions returned for
+ * them. It holds CQL values, and lives only until the rows have been taken from it. If evaluation
+ * fails part of the way, the rows have what was evaluated before that.
  */
 internal class GroupEvaluation(
     private val plan: EvaluationPlan,
@@ -50,9 +47,13 @@ internal class GroupEvaluation(
     val group: GroupDef,
     private val subjectId: String,
     val results: CqlEvaluationResult,
+    private val membership: SubjectMembership,
+    private val functions: GroupFunctions,
 ) {
     private var valid = false
-    private var membership: SubjectMembership? = null
+
+    // Until then nothing does, so that a group with an invalid definition has no counts
+    private var counts = false
 
     // Only for populations with observations that count
     private val observations = HashMap<PopulationDef, List<ObservationEntry>>()
@@ -65,23 +66,21 @@ internal class GroupEvaluation(
 
         ScoringPopulations.validate(group)
         // Looked up first, because an invalid definition means that the group cannot be evaluated
-        val observed = observedPopulations()
-        membership = SubjectMembership.classify(group, subjectId.substringBefore('/'), results)
-        observed.forEach(::observe)
+        val observed = observationsThatCount()
+        counts = true
+        for (observation in observed) {
+            val entries = functions.observationsOf(observation).entries
+            if (entries.isNotEmpty()) {
+                observations[observation] = entries
+            }
+        }
         if (plan.isIndividual()) {
             findComplianceDates()
             checkEvidence()
         }
     }
 
-    /** An observation and the population whose items it is about. */
-    private class Observed(
-        val observation: PopulationDef,
-        val population: PopulationDef?,
-        val exclusion: PopulationDef?,
-    )
-
-    private fun observedPopulations(): List<Observed> =
+    private fun observationsThatCount(): List<PopulationDef> =
         when (group.measureScoring) {
             MeasureScoring.PROPORTION,
             MeasureScoring.RATIO -> {
@@ -94,30 +93,9 @@ internal class GroupEvaluation(
                     )
                 }
                 if (ofNumerator == null || ofDenominator == null) emptyList()
-                else
-                    listOf(
-                        Observed(
-                            ofNumerator,
-                            group.getSingle(NUMERATOR),
-                            group.getSingle(NUMERATOREXCLUSION),
-                        ),
-                        Observed(
-                            ofDenominator,
-                            group.getSingle(DENOMINATOR),
-                            group.getSingle(DENOMINATOREXCLUSION),
-                        ),
-                    )
+                else listOf(ofNumerator, ofDenominator)
             }
-            MeasureScoring.CONTINUOUSVARIABLE ->
-                listOfNotNull(
-                    group.getSingle(MEASUREOBSERVATION)?.let {
-                        Observed(
-                            it,
-                            group.getSingle(MEASUREPOPULATION),
-                            group.getSingle(MEASUREPOPULATIONEXCLUSION),
-                        )
-                    }
-                )
+            MeasureScoring.CONTINUOUSVARIABLE -> listOfNotNull(group.getSingle(MEASUREOBSERVATION))
             else -> emptyList()
         }
 
@@ -132,32 +110,6 @@ internal class GroupEvaluation(
         }
         return null
     }
-
-    /**
-     * Keeps the observations of items that count in the population and not in its exclusion. A
-     * member's observations are all dropped if any item has left the population. An excluded item
-     * takes only its own observation with it, except in ratios, where it takes all of them.
-     */
-    private fun observe(observed: Observed) {
-        val entries =
-            results[resultName(observed.observation)]?.asObservationAccumulator()?.entries ?: return
-        val counted = membership?.itemsIn(observed.population) ?: return
-        if (entries.any { !counted.containsValue(it.inputResource) }) {
-            return
-        }
-        val excluded = membership?.itemsIn(observed.exclusion)
-        val kept =
-            if (excluded == null) entries
-            else entries.filter { !excluded.containsValue(it.inputResource) }
-        val dropsAllTogether = group.measureScoring != MeasureScoring.CONTINUOUSVARIABLE
-        if (kept.size < entries.size && (kept.isEmpty() || dropsAllTogether)) {
-            return
-        }
-        observations[observed.observation] = kept
-    }
-
-    private fun resultName(observation: PopulationDef): String =
-        "${observation.criteriaReference}-${observation.expression}"
 
     private fun findComplianceDates() {
         val population = group.getSingle(DATEOFCOMPLIANCE) ?: return
@@ -187,9 +139,12 @@ internal class GroupEvaluation(
         }
     }
 
+    /** The value that a function gave to each item, or null if the expression is not a function. */
+    fun valuesOf(expression: String?): List<FunctionResultEntry>? = functions.valuesOf(expression)
+
     /** The member's items that count in the population. */
     fun itemsIn(population: PopulationDef): Set<CqlExpressionValue> =
-        membership?.itemsIn(population).orEmpty()
+        if (counts) membership.itemsIn(population).orEmpty() else emptySet()
 
     fun observationsIn(population: PopulationDef): List<ObservationEntry> =
         observations[population].orEmpty()
@@ -229,7 +184,7 @@ internal class GroupEvaluation(
     }
 
     private fun itemRows(): List<ItemRow> =
-        membership?.items.orEmpty().map {
+        (if (counts) membership.items else emptyList()).map {
             ItemRow(
                 if (group.isBooleanBasis) subjectId else values.itemKey(it.value.raw),
                 it.populations,
@@ -272,14 +227,12 @@ internal class GroupEvaluation(
 
     /** The resources that CQL used to decide who is in the population. */
     fun evaluatedReferences(population: PopulationDef): Set<String> {
-        if (membership == null || population.type == DATEOFCOMPLIANCE) {
+        if (!counts || population.type == DATEOFCOMPLIANCE) {
             return emptySet()
         }
-        return references(
-            results[
-                if (population.type == MEASUREOBSERVATION) resultName(population)
-                else population.expression]
-        )
+        return if (population.type == MEASUREOBSERVATION)
+            functions.observationsOf(population).references
+        else references(results[population.expression])
     }
 
     companion object {

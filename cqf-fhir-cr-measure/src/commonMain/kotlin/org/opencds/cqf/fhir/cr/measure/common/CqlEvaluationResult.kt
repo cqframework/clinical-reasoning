@@ -2,27 +2,29 @@ package org.opencds.cqf.fhir.cr.measure.common
 
 import org.opencds.cqf.cql.engine.execution.EvaluationResult
 
-/**
- * One subject's results from the CQL engine, together with those of the functions that measures
- * apply to a population's items.
- */
-class CqlEvaluationResult(val result: EvaluationResult) {
+/** What the CQL engine returned for the expressions of one library and one subject. */
+class CqlEvaluationResult
+private constructor(
+    /** As the engine returned it, with its debug information. */
+    val result: EvaluationResult,
+    expressionResults: List<CqlExpressionValue>,
+) {
+    constructor(
+        result: EvaluationResult
+    ) : this(
+        result,
+        result.expressionResults.map { (name, value) -> CqlExpressionValue.of(name, value) },
+    )
 
-    constructor() : this(EvaluationResult())
+    /** For values that do not come from an engine. */
+    constructor(
+        expressionResults: List<CqlExpressionValue>
+    ) : this(EvaluationResult(), expressionResults)
 
-    private val values =
-        result.expressionResults.mapTo(ArrayList()) { (name, value) ->
-            CqlExpressionValue.of(name, value)
-        }
+    val expressionResults: List<CqlExpressionValue> = expressionResults.immutableCopy()
 
-    val expressionResults: List<CqlExpressionValue>
-        get() = values
-
-    fun addExpressionResult(result: CqlExpressionValue) {
-        values += result
-    }
-
+    /** Null if there is no such expression. */
     operator fun get(expression: String?): CqlExpressionValue? =
         if (expression.isNullOrBlank()) null
-        else values.firstOrNull { it.expressionName == expression }
+        else expressionResults.firstOrNull { it.expressionName == expression }
 }

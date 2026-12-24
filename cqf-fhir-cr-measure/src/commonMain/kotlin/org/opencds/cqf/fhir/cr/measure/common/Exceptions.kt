@@ -14,13 +14,6 @@ class ExpressionResultNotFoundException(expressionType: String, expressionName: 
     )
 
 /**
- * Thrown when a value extracted from a CQL `ExpressionResult` cannot be normalized by
- * [CqlExpressionValue] into the shape the caller expects (for example, when a Boolean criterion's
- * resolved subject-context lookup returns no result).
- */
-class CqlExpressionValueException(message: String) : RuntimeException(message)
-
-/**
  * Thrown when a Measure resource fails structural validation at MeasureDef build time — e.g. a
  * stratifier with no `criteria.expression` and no components, or other shape errors that make the
  * Measure un-evaluable.

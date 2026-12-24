@@ -1,9 +1,7 @@
 package org.opencds.cqf.fhir.benchmark;
 
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import org.hl7.fhir.r4.model.IdType;
 import org.hl7.fhir.r4.model.Measure;
@@ -15,8 +13,13 @@ import org.opencds.cqf.fhir.benchmark.measure.synthetic.SyntheticCohort;
 import org.opencds.cqf.fhir.benchmark.measure.synthetic.SyntheticMeasures;
 import org.opencds.cqf.fhir.benchmark.measure.synthetic.SyntheticOptions;
 import org.opencds.cqf.fhir.benchmark.measure.synthetic.SyntheticRepository;
+import org.opencds.cqf.fhir.cr.measure.MeasureService;
 import org.opencds.cqf.fhir.cr.measure.common.CqlEvaluationResult;
-import org.opencds.cqf.fhir.cr.measure.r4.R4MeasureProcessor;
+import org.opencds.cqf.fhir.cr.measure.common.MeasureCql;
+import org.opencds.cqf.fhir.cr.measure.common.MeasureEvalType;
+import org.opencds.cqf.fhir.cr.measure.common.SubjectCql;
+import org.opencds.cqf.fhir.cr.measure.pipeline.MemberResults;
+import org.opencds.cqf.fhir.cr.measure.r4.R4MeasureVersion;
 import org.openjdk.jmh.annotations.Benchmark;
 import org.openjdk.jmh.annotations.BenchmarkMode;
 import org.openjdk.jmh.annotations.Fork;
@@ -45,31 +48,29 @@ public class MeasureMembership {
     @Param({"1000", "4000", "16000"})
     public int members;
 
-    private R4MeasureProcessor processor;
+    private MeasureService<Measure, MeasureReport> service;
     private Measure measure;
-    private List<String> subjects;
-    private Map<String, CqlEvaluationResult> results;
+    private List<SubjectCql> results;
 
     @Setup(Level.Trial)
     public void setup() {
         var repository = new SyntheticRepository(SyntheticMeasures.knowledge(1), List.of());
-        processor = new R4MeasureProcessor(repository, SyntheticOptions.create());
+        service = new MeasureService<>(new R4MeasureVersion(), repository, SyntheticOptions.create());
         measure = repository.read(Measure.class, new IdType("Measure", SyntheticMeasures.proportionId(0)));
 
-        subjects = new ArrayList<>();
-        results = new LinkedHashMap<>();
+        results = new ArrayList<>();
         for (int i = 0; i < members; i++) {
             var subject = "Patient/" + SyntheticCohort.memberId(i);
-            subjects.add(subject);
-            results.put(subject, result(i));
+            results.add(new SubjectCql(subject, List.of(MeasureCql.ofResults(result(i)))));
         }
         MeasurePopulation.requireResults(evaluate());
     }
 
     @Benchmark
     public MeasureReport evaluate() {
-        return processor.evaluateMeasureResults(
-                measure, SyntheticOptions.PERIOD_START, SyntheticOptions.PERIOD_END, "population", subjects, results);
+        return service.reports(List.of(measure), SyntheticOptions.period(), MeasureEvalType.POPULATION)
+                .first(MemberResults.of(results))
+                .report();
     }
 
     private static CqlEvaluationResult result(int index) {

@@ -2,7 +2,7 @@ package org.opencds.cqf.fhir.cr.measure.pipeline
 
 import io.github.oshai.kotlinlogging.KotlinLogging
 import org.opencds.cqf.fhir.cr.measure.common.CqlExpressionValue
-import org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType.INITIALPOPULATION
+import org.opencds.cqf.fhir.cr.measure.common.FunctionResultEntry
 import org.opencds.cqf.fhir.cr.measure.common.ObservationEntry
 import org.opencds.cqf.fhir.cr.measure.common.PopulationDef
 import org.opencds.cqf.fhir.cr.measure.common.StratifierComponentDef
@@ -65,11 +65,25 @@ internal class Stratification(
      */
     private data class Unit(val item: String?, val element: Int = -1, val text: String? = null)
 
+    /**
+     * The result of a component.
+     *
+     * @param byFunction the value of each item, or null if the component is not a function
+     * @param value otherwise the one of the member, which can be a list
+     */
+    private class ComponentResult(
+        val byFunction: List<FunctionResultEntry>?,
+        val value: CqlExpressionValue,
+    ) {
+        val hasOwnUnits: Boolean
+            get() = byFunction != null || value.isIterable
+    }
+
     private fun byValue(stratifier: StratifierDef): StratifierResult {
         val results = stratifier.components.map(::resultOf)
-        val divisions = results.filter { it != null && hasOwnUnits(it) }
+        val divisions = results.filterNotNull().filter { it.hasOwnUnits }
         val perItem = divisions.isNotEmpty()
-        val units = divisions.flatMapTo(LinkedHashSet()) { unitsOf(it!!).keys }
+        val units = divisions.flatMapTo(LinkedHashSet()) { unitsOf(it).keys }
 
         // An item that one component divides is not also in a stratum as a whole
         val divided =
@@ -103,40 +117,31 @@ internal class Stratification(
     }
 
     /** @return null if the member is to be left out of the component */
-    private fun resultOf(component: StratifierComponentDef): CqlExpressionValue? {
-        val group = evaluation.group
-        val names =
-            // Results of a function for each item are stored under the population's name too
-            if (group.isBooleanBasis) listOf(component.expression)
-            else
-                group.getPopulationDefs(INITIALPOPULATION).map {
-                    "${it.id}-${component.expression}"
-                } + component.expression
-        names
-            .firstNotNullOfOrNull { name -> evaluation.results[name]?.takeUnless { it.isNull } }
-            ?.let {
-                return it
-            }
+    private fun resultOf(component: StratifierComponentDef): ComponentResult? {
+        evaluation.valuesOf(component.expression)?.let {
+            return ComponentResult(it, CqlExpressionValue.empty())
+        }
+        val result = evaluation.results[component.expression]
+        if (result != null && !result.isNull) {
+            return ComponentResult(null, result)
+        }
         logger.warn {
             "Stratifier component expression '${component.expression}' returned null result"
         }
         // Otherwise the member's items would be in none of the strata, and they belong in a "null"
         // one
-        return if (group.isBooleanBasis) null else CqlExpressionValue.empty()
+        return if (evaluation.group.isBooleanBasis) null
+        else ComponentResult(null, CqlExpressionValue.empty())
     }
-
-    private fun hasOwnUnits(result: CqlExpressionValue): Boolean =
-        result.asFunctionResultAccumulator() != null || result.isIterable
 
     /**
      * Each value of a result that has several. An item with several values is in a stratum for each
      * of them.
      */
-    private fun unitsOf(result: CqlExpressionValue): Map<Unit, Any?> {
+    private fun unitsOf(result: ComponentResult): Map<Unit, Any?> {
         val units = LinkedHashMap<Unit, Any?>()
-        val function = result.asFunctionResultAccumulator()
-        if (function != null) {
-            for (entry in function.entries) {
+        if (result.byFunction != null) {
+            for (entry in result.byFunction) {
                 val item = values.itemKey(entry.input).toString()
                 val elements = elementsOf(entry.output)
                 if (elements.size == 1) {
@@ -147,7 +152,7 @@ internal class Stratification(
             }
             return units
         }
-        result.asIterable().forEachIndexed { position, value ->
+        result.value.asIterable().forEachIndexed { position, value ->
             val key = values.itemKey(value)
             units[if (values.hasId(value)) Unit(key) else Unit(null, position, key)] = value
         }
@@ -160,17 +165,17 @@ internal class Stratification(
 
     /** @param allUnits those of every component, when any has its own */
     private fun valuesOf(
-        result: CqlExpressionValue,
+        result: ComponentResult,
         perItem: Boolean,
         allUnits: Set<Unit>,
     ): Map<Unit, Any?> {
         if (!perItem) {
-            return mapOf(MEMBER to result.raw)
+            return mapOf(MEMBER to result.value.raw)
         }
-        if (!hasOwnUnits(result)) {
-            return allUnits.associateWith { result.raw }
+        if (!result.hasOwnUnits) {
+            return allUnits.associateWith { result.value.raw }
         }
-        if (result.asFunctionResultAccumulator() == null) {
+        if (result.byFunction == null) {
             return unitsOf(result)
         }
         // Another component can have divided an item further, and then its value is in each part

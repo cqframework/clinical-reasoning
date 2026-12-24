@@ -141,4 +141,10 @@ data class MeasureResult(
         @get:JvmName("reference") val reference: String,
         @get:JvmName("json") val json: String?,
     ) : JvmSerializable
+
+    internal companion object {
+        /** For a member about whom nothing is known but these. */
+        fun ofErrors(errors: List<EvaluationError>) =
+            MeasureResult(emptyList(), emptyList(), errors, null)
+    }
 }

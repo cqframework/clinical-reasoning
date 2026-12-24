@@ -1,7 +1,6 @@
 package org.opencds.cqf.fhir.cr.measure.common;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -13,7 +12,9 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.util.ArrayList;
 import java.util.List;
+import kotlin.Unit;
 import org.cqframework.cql.cql2elm.CqlCompilerException;
 import org.cqframework.cql.cql2elm.CqlSemanticException;
 import org.cqframework.cql.cql2elm.LibraryManager;
@@ -41,10 +42,6 @@ class MeasureLibraryPreValidatorTest {
     private static final VersionedIdentifier LIB_A = new VersionedIdentifier().withId("LibA");
     private static final VersionedIdentifier LIB_B = new VersionedIdentifier().withId("LibB");
     private static final VersionedIdentifier LIB_C = new VersionedIdentifier().withId("LibC");
-
-    private static final MeasureDef MEASURE_DEF_A = measureDef("MeasureA");
-    private static final MeasureDef MEASURE_DEF_B = measureDef("MeasureB");
-    private static final MeasureDef MEASURE_DEF_C = measureDef("MeasureC");
 
     @Mock
     private CqlEngine engine;
@@ -173,9 +170,9 @@ class MeasureLibraryPreValidatorTest {
     void multipleLibraries_isolation_onlyFailingOneFlagged() {
         var plan = new CqlPlan(
                 List.of(
-                        new PlannedMeasure(MEASURE_DEF_A, "LibA"),
-                        new PlannedMeasure(MEASURE_DEF_B, "LibB"),
-                        new PlannedMeasure(MEASURE_DEF_C, "LibC")),
+                        new PlannedMeasure(measureDef("A"), "LibA"),
+                        new PlannedMeasure(measureDef("B"), "LibB"),
+                        new PlannedMeasure(measureDef("C"), "LibC")),
                 null,
                 "2024-01-01T00:00:00Z",
                 null);
@@ -190,11 +187,21 @@ class MeasureLibraryPreValidatorTest {
         // Without subjects there is only what concerns none of them
         var session = new MeasureSession(plan, engine, (libraries, subjectId) -> fail());
 
-        var errorsPerMeasure = session.evaluate(List.of()).getErrorsPerMeasure();
+        var seen = new ArrayList<SubjectCql>();
+        session.evaluateEach(
+                List.of(),
+                cql -> {
+                    seen.add(cql);
+                    return Unit.INSTANCE;
+                },
+                used -> Unit.INSTANCE);
+        assertEquals(1, seen.size());
+        assertNull(seen.get(0).subjectId());
         // Only B receives an error; A and C remain untouched.
-        assertFalse(errorsPerMeasure.containsKey(MEASURE_DEF_A));
-        assertFalse(errorsPerMeasure.containsKey(MEASURE_DEF_C));
-        var errorsForB = errorsPerMeasure.get(MEASURE_DEF_B);
+        var measures = seen.get(0).measures();
+        assertEquals(List.of(), measures.get(0).errors());
+        assertEquals(List.of(), measures.get(2).errors());
+        var errorsForB = measures.get(1).errors();
         assertEquals(1, errorsForB.size());
         assertTrue(errorsForB.get(0).text().contains("Unable to locate ValueSet"));
     }

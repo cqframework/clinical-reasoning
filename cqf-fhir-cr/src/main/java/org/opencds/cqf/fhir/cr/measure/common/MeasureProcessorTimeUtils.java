@@ -46,20 +46,6 @@ public class MeasureProcessorTimeUtils {
                 .orElse(null);
     }
 
-    public static Interval getMeasurementPeriod(
-            @Nullable ZonedDateTime periodStart, @Nullable ZonedDateTime periodEnd, CqlEngine context) {
-
-        return getDefaultMeasurementPeriod(buildMeasurementPeriod(periodStart, periodEnd), context);
-    }
-
-    private static Interval buildMeasurementPeriod(ZonedDateTime periodStart, ZonedDateTime periodEnd) {
-        if (periodStart == null && periodEnd == null) {
-            return null;
-        }
-        // Operation parameter defined measurementPeriod
-        return DateHelper.buildMeasurementPeriodInterval(periodStart, periodEnd);
-    }
-
     /**
      * Get Cql MeasurementPeriod if parameters are empty
      * @param measurementPeriod Interval from operation parameters

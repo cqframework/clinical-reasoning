@@ -2,12 +2,14 @@ package org.opencds.cqf.fhir.cr.measure.pipeline
 
 import org.opencds.cqf.fhir.cr.measure.common.CqlEvaluationResult
 import org.opencds.cqf.fhir.cr.measure.common.CqlExpressionValue
-import org.opencds.cqf.fhir.cr.measure.common.EvaluationError
 import org.opencds.cqf.fhir.cr.measure.common.EvaluationError.Stage
 import org.opencds.cqf.fhir.cr.measure.common.ExpressionResultNotFoundException
 import org.opencds.cqf.fhir.cr.measure.common.FhirModel
+import org.opencds.cqf.fhir.cr.measure.common.ItemFunctions
+import org.opencds.cqf.fhir.cr.measure.common.MeasureCql
 import org.opencds.cqf.fhir.cr.measure.common.MeasureDef
 import org.opencds.cqf.fhir.cr.measure.common.PopulationBasisValidator
+import org.opencds.cqf.fhir.cr.measure.common.SubjectMembership
 import org.opencds.cqf.fhir.cr.measure.common.SupportingEvidenceDef
 import org.opencds.cqf.fhir.cr.measure.common.SupportingEvidenceMode
 import org.opencds.cqf.fhir.cr.measure.common.SupportingEvidenceValueFilter
@@ -29,20 +31,76 @@ internal class MemberEvaluator(
     private val values = FhirValues(model)
 
     /**
+     * One member's turn for one measure, after its CQL. Each step takes what the one before it
+     * made.
+     *
      * @param subjectId such as `Patient/123`
-     * @param cqlErrors what went wrong while evaluating the CQL
      */
-    fun evaluate(
+    fun evaluate(measure: MeasureDef, subjectId: String, cql: MeasureCql): MeasureResult {
+        val results = cql.results ?: return MeasureResult.ofErrors(cql.errors)
+        val member = Member(subjectId, results, MemberErrors(subjectId, cql.errors))
+
+        val membership = classify(measure, member)
+        // Without its observations or strata, the member would be counted wrongly
+        val functions =
+            callFunctions(measure, member, membership, cql.functions)
+                ?: return MeasureResult.ofErrors(member.errors.all())
+        return toRows(measure, member, membership, functions)
+    }
+
+    private class Member(
+        val subjectId: String,
+        val results: CqlEvaluationResult,
+        val errors: MemberErrors,
+    ) {
+        val type = subjectId.substringBefore('/')
+    }
+
+    /** Which items count in which populations, for each group. */
+    private fun classify(measure: MeasureDef, member: Member): List<SubjectMembership> =
+        measure.groups.map { group ->
+            member.errors.orElse(SubjectMembership.NONE, Stage.MEMBERSHIP) {
+                SubjectMembership.classify(group, member.type, member.results)
+            }
+        }
+
+    /**
+     * @return what functions returned for the items that count, for each group, or null if one
+     *   failed
+     */
+    private fun callFunctions(
         measure: MeasureDef,
-        subjectId: String,
-        results: CqlEvaluationResult,
-        cqlErrors: List<EvaluationError>,
+        member: Member,
+        membership: List<SubjectMembership>,
+        functions: ItemFunctions?,
+    ): List<GroupFunctions>? =
+        member.errors.orElse(null, Stage.CQL) {
+            measure.groups.zip(membership) { group, counted ->
+                GroupFunctions.call(group, member.type, member.results, counted, functions)
+            }
+        }
+
+    private fun toRows(
+        measure: MeasureDef,
+        member: Member,
+        membership: List<SubjectMembership>,
+        functions: List<GroupFunctions>,
     ): MeasureResult {
-        val errors = MemberErrors(subjectId, cqlErrors)
+        val results = member.results
+        val errors = member.errors
         val sdeResults = ArrayList<CqlExpressionValue>()
         val groups =
-            measure.groups.map {
-                GroupEvaluation(plan, values, evidenceEncoder, it, subjectId, results)
+            measure.groups.mapIndexed { i, group ->
+                GroupEvaluation(
+                    plan,
+                    values,
+                    evidenceEncoder,
+                    group,
+                    member.subjectId,
+                    results,
+                    membership[i],
+                    functions[i],
+                )
             }
         // What was evaluated before a failure still counts
         val hasSdes =

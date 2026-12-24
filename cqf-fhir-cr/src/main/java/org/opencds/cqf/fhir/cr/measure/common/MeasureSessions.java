@@ -44,7 +44,7 @@ public final class MeasureSessions {
             CqlPlan plan, CqlEngine engine, LibraryEngine libraryEngine, Map<String, Object> parameters) {
         var allParameters = new HashMap<>(parameters);
         MeasureProcessorTimeUtils.resolveMeasurementPeriodIntoParameters(
-                plan.period() == null ? null : toInterval(plan.period()),
+                periodOf(plan),
                 engine,
                 plan.libraries().stream()
                         .map(library -> new VersionedIdentifier().withId(library))
@@ -72,7 +72,13 @@ public final class MeasureSessions {
                 start.getPrecision().name());
     }
 
-    private static Interval toInterval(PlannedPeriod period) {
+    /** The plan's period, or null for the default of the CQL. */
+    @Nullable
+    public static Interval periodOf(CqlPlan plan) {
+        var period = plan.period();
+        if (period == null) {
+            return null;
+        }
         var precision = Precision.valueOf(period.precision());
         return new Interval(
                 new DateTime(OffsetDateTime.parse(period.start()), precision),

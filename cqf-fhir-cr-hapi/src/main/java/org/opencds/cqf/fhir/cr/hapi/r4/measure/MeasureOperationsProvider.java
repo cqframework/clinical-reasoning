@@ -17,26 +17,30 @@ import org.hl7.fhir.r4.model.IdType;
 import org.hl7.fhir.r4.model.Measure;
 import org.hl7.fhir.r4.model.MeasureReport;
 import org.hl7.fhir.r4.model.Parameters;
+import org.opencds.cqf.fhir.cr.hapi.common.MeasureServiceFactory;
 import org.opencds.cqf.fhir.cr.hapi.common.StringTimePeriodHandler;
-import org.opencds.cqf.fhir.cr.hapi.r4.R4MeasureEvaluatorMultipleFactory;
-import org.opencds.cqf.fhir.cr.hapi.r4.R4MeasureEvaluatorSingleFactory;
+import org.opencds.cqf.fhir.cr.measure.MeasureRequest;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureEnvironment;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureReference;
+import org.opencds.cqf.fhir.cr.measure.pipeline.ScoredReport;
+import org.opencds.cqf.fhir.cr.measure.r4.R4MeasureReportBundles;
 
+/**
+ * {@code $evaluate-measure} and {@code $evaluate} for FHIR R4. This is where a request comes in, and it only translates:
+ * parameters into a {@link MeasureRequest}, and reports into the response. From here, follow
+ * {@link org.opencds.cqf.fhir.cr.measure.MeasureService}, which is the same for every FHIR version.
+ */
 @SuppressWarnings("java:S107")
 public class MeasureOperationsProvider {
 
-    private final R4MeasureEvaluatorSingleFactory r4MeasureServiceFactory;
-    private final R4MeasureEvaluatorMultipleFactory r4MultiMeasureServiceFactory;
+    private final MeasureServiceFactory<Measure, MeasureReport> measureServiceFactory;
     private final StringTimePeriodHandler stringTimePeriodHandler;
     private final FhirVersionEnum fhirVersion;
 
     public MeasureOperationsProvider(
-            R4MeasureEvaluatorSingleFactory r4MeasureServiceFactory,
-            R4MeasureEvaluatorMultipleFactory r4MultiMeasureServiceFactory,
+            MeasureServiceFactory<Measure, MeasureReport> measureServiceFactory,
             StringTimePeriodHandler stringTimePeriodHandler) {
-        this.r4MeasureServiceFactory = r4MeasureServiceFactory;
-        this.r4MultiMeasureServiceFactory = r4MultiMeasureServiceFactory;
+        this.measureServiceFactory = measureServiceFactory;
         this.stringTimePeriodHandler = stringTimePeriodHandler;
         fhirVersion = FhirVersionEnum.R4;
     }
@@ -90,18 +94,19 @@ public class MeasureOperationsProvider {
         var dataEndpointParam = (Endpoint) getEndpoint(fhirVersion, dataEndpoint);
         var environment = new MeasureEnvironment(
                 contentEndpointParam, terminologyEndpointParam, dataEndpointParam, additionalData);
-        return r4MeasureServiceFactory
-                .create(requestDetails, environment)
-                .evaluate(
-                        new MeasureReference.ById(id),
+        var request = MeasureRequest.forMeasure(new MeasureReference.ById(id))
+                .period(
                         stringTimePeriodHandler.getStartZonedDateTime(periodStart, requestDetails),
-                        stringTimePeriodHandler.getEndZonedDateTime(periodEnd, requestDetails),
-                        reportType,
-                        subject,
-                        lastReceivedOn,
-                        parameters,
-                        productLine,
-                        practitioner);
+                        stringTimePeriodHandler.getEndZonedDateTime(periodEnd, requestDetails))
+                .reportType(reportType)
+                .subject(subject)
+                .parameters(parameters)
+                .productLine(productLine)
+                .build();
+        return measureServiceFactory
+                .create(requestDetails, environment)
+                .evaluateFirst(request)
+                .report();
     }
 
     /**
@@ -158,16 +163,19 @@ public class MeasureOperationsProvider {
         var measureRefs = MeasureReference.fromOperationParams(measureId, measureIdentifier, measureUrl);
         var environment = new MeasureEnvironment(
                 contentEndpointParam, terminologyEndpointParam, dataEndpointParam, additionalData);
-        return r4MultiMeasureServiceFactory
-                .create(requestDetails, environment)
-                .evaluate(
-                        measureRefs,
+        var request = MeasureRequest.forMeasures(measureRefs)
+                .period(
                         stringTimePeriodHandler.getStartZonedDateTime(periodStart, requestDetails),
-                        stringTimePeriodHandler.getEndZonedDateTime(periodEnd, requestDetails),
-                        reportType,
-                        subject,
-                        parameters,
-                        productLine,
-                        reporter);
+                        stringTimePeriodHandler.getEndZonedDateTime(periodEnd, requestDetails))
+                .reportType(reportType)
+                .subject(subject)
+                .parameters(parameters)
+                .productLine(productLine)
+                .reporter(reporter)
+                .build();
+        var reports = measureServiceFactory.create(requestDetails, environment).evaluate(request).stream()
+                .map(ScoredReport::report)
+                .toList();
+        return R4MeasureReportBundles.bySubject(reports, requestDetails.getFhirServerBase());
     }
 }

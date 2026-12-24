@@ -153,7 +153,7 @@ class MeasureScorerTest {
 
     private fun observe(measure: TestMeasure, id: String, value: Double): TestMeasure.Member {
         val member = measure.member(id).isIn(INITIALPOPULATION, MEASUREPOPULATION)
-        return member.observed(MEASUREPOPULATION, member.subject() to value)
+        return member.observed(MEASUREPOPULATION, null to value)
     }
 
     private fun observedRatio(method: ContinuousVariableObservationAggregateMethod) =
@@ -167,9 +167,7 @@ class MeasureScorerTest {
         val measure = observedRatio(ContinuousVariableObservationAggregateMethod.AVG)
         for ((id, value) in mapOf("1" to 10.0, "2" to 20.0)) {
             val member = measure.member(id).isIn(INITIALPOPULATION, DENOMINATOR, NUMERATOR)
-            member
-                .observed(NUMERATOR, member.subject() to value)
-                .observed(DENOMINATOR, member.subject() to 30.0)
+            member.observed(NUMERATOR, null to value).observed(DENOMINATOR, null to 30.0)
         }
         val group = measure.score().groups[0]
         assertEquals(15.0, group.population("observe-numerator")!!.observationTotal)
@@ -182,7 +180,7 @@ class MeasureScorerTest {
     fun observedRatioKeepsOneSideWithoutTheOther() {
         val measure = observedRatio(ContinuousVariableObservationAggregateMethod.SUM)
         val member = measure.member("1").isIn(INITIALPOPULATION, DENOMINATOR)
-        member.observed(DENOMINATOR, member.subject() to 30.0)
+        member.observed(DENOMINATOR, null to 30.0)
 
         val group = measure.score().groups[0]
         assertNull(group.score)

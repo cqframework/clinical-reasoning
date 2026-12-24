@@ -1,28 +1,28 @@
 package org.opencds.cqf.fhir.cr.measure.pipeline
 
+import org.opencds.cqf.cql.engine.runtime.ClassInstance
 import org.opencds.cqf.fhir.cr.measure.MeasureStratifierType
 import org.opencds.cqf.fhir.cr.measure.common.CodeDef
-import org.opencds.cqf.fhir.cr.measure.common.CompositeEvaluationResultsPerMeasure
 import org.opencds.cqf.fhir.cr.measure.common.ContinuousVariableObservationAggregateMethod
 import org.opencds.cqf.fhir.cr.measure.common.CqlEvaluationResult
 import org.opencds.cqf.fhir.cr.measure.common.CqlExpressionValue
 import org.opencds.cqf.fhir.cr.measure.common.GroupDef
+import org.opencds.cqf.fhir.cr.measure.common.ItemFunctions
+import org.opencds.cqf.fhir.cr.measure.common.MeasureCql
 import org.opencds.cqf.fhir.cr.measure.common.MeasureDef
 import org.opencds.cqf.fhir.cr.measure.common.MeasureEvalType
 import org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType
 import org.opencds.cqf.fhir.cr.measure.common.MeasureScoring
-import org.opencds.cqf.fhir.cr.measure.common.ObservationAccumulator
-import org.opencds.cqf.fhir.cr.measure.common.ObservationEntry
 import org.opencds.cqf.fhir.cr.measure.common.PopulationBasisValidator
 import org.opencds.cqf.fhir.cr.measure.common.PopulationDef
-import org.opencds.cqf.fhir.cr.measure.common.QuantityDef
 import org.opencds.cqf.fhir.cr.measure.common.SdeDef
 import org.opencds.cqf.fhir.cr.measure.common.StratifierComponentDef
 import org.opencds.cqf.fhir.cr.measure.common.StratifierDef
-import org.opencds.cqf.fhir.cr.measure.common.SubjectResultsConsumer
+import org.opencds.cqf.fhir.cr.measure.common.SubjectCql
 import org.opencds.cqf.fhir.cr.measure.common.SupportingEvidenceMode
 import org.opencds.cqf.fhir.cr.measure.common.TestModel
 import org.opencds.cqf.fhir.cr.measure.common.cql
+import org.opencds.cqf.fhir.cr.measure.common.reference
 
 /**
  * A measure of one group, and what CQL returned for some members. [score] takes them through the
@@ -35,7 +35,10 @@ class TestMeasure(private val scoring: MeasureScoring?, basis: String) {
     private val populations = ArrayList<PopulationDef>()
     private val stratifiers = ArrayList<StratifierDef>()
     private val sdes = ArrayList<SdeDef>()
-    private val results = LinkedHashMap<String, CqlEvaluationResult>()
+    private val members = LinkedHashMap<String, Member>()
+
+    /** Each call of a function, with the item. */
+    val called = ArrayList<String>()
 
     fun improvesWhen(notation: String) = apply { improvement = notation }
 
@@ -87,16 +90,42 @@ class TestMeasure(private val scoring: MeasureScoring?, basis: String) {
 
     /** What CQL returned for one member. */
     inner class Member internal constructor(id: String) {
-        private val result = CqlEvaluationResult()
+        private val results = ArrayList<CqlExpressionValue>()
+        private val functions = HashMap<String, Map<Any?, Any?>>()
 
         init {
-            results["Patient/$id"] = result
+            members["Patient/$id"] = this
             returned("Patient", "the subject $id")
         }
 
         fun returned(expression: String, value: Any?) = apply {
-            result.addExpressionResult(CqlExpressionValue.ofRaw(expression, cql(value), null))
+            results += CqlExpressionValue.ofRaw(expression, cql(value), null)
         }
+
+        /** What a function returns for each item. It fails for any other. */
+        fun function(name: String, vararg valuesByItem: Pair<Any?, Any?>) = apply {
+            functions[name] = valuesByItem.associate { (item, value) -> keyOf(item) to cql(value) }
+        }
+
+        // Separate instances can be the same resource, as a repository can return them
+        private fun keyOf(item: Any?): Any? = (item as? ClassInstance)?.reference ?: item
+
+        internal fun cql(): MeasureCql =
+            MeasureCql(
+                CqlEvaluationResult(results),
+                emptyList(),
+                object : ItemFunctions {
+                    override fun isFunction(expression: String) = expression in functions
+
+                    override fun call(function: String, item: Any?): CqlExpressionValue {
+                        val key = keyOf(item)
+                        called += "$function $key"
+                        val values = functions.getValue(function)
+                        check(key in values) { "$function failed for $key" }
+                        return CqlExpressionValue.ofRaw(function, values[key], null)
+                    }
+                },
+            )
 
         fun returned(population: MeasurePopulationType, vararg items: Any?) =
             returned(population.toCode(), items.toList())
@@ -108,17 +137,12 @@ class TestMeasure(private val scoring: MeasureScoring?, basis: String) {
                 .forEach { returned(it.type.toCode(), it.type in types) }
         }
 
-        /** What the observation function returned for items of a population. */
+        /** What the observation function returns for items of a population. */
         fun observed(population: MeasurePopulationType, vararg observations: Pair<Any?, Double>) =
-            returned(
-                "${population.toCode()}-observe-${population.toCode()}",
-                ObservationAccumulator(
-                    observations.map { (item, value) -> ObservationEntry(item, QuantityDef(value)) }
-                ),
+            function(
+                "observe-${population.toCode()}",
+                *observations.map { (item, value) -> item to value.toString() }.toTypedArray(),
             )
-
-        /** The item of a boolean basis, for [observed]. */
-        fun subject(): Any? = result["Patient"]!!.raw
 
         fun and(id: String) = Member(id)
 
@@ -148,15 +172,14 @@ class TestMeasure(private val scoring: MeasureScoring?, basis: String) {
 
     fun all(
         evalType: MeasureEvalType,
-        observer: SubjectResultsConsumer = SubjectResultsConsumer { _, _ -> },
+        observer: MemberResults.Observer = MemberResults.Observer {},
     ): List<ScoredMeasure> {
         val definition = definition()
         val plan = EvaluationPlan(listOf(definition), evalType, SupportingEvidenceMode.OFF)
         val pipeline = MeasurePipeline(TestModel, plan, Validator, EvidenceEncoder.NONE)
         val members =
             MemberResults.of(
-                CompositeEvaluationResultsPerMeasure.of(definition, results),
-                results.keys,
+                this.members.map { (id, member) -> SubjectCql(id, listOf(member.cql())) }
             )
         val scored = ArrayList<ScoredMeasure>()
         pipeline.run(members.onEach(observer)) { _, measures -> scored += measures }

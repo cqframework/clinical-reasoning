@@ -1,24 +1,12 @@
 package org.opencds.cqf.fhir.cr.measure.common
 
 import io.github.oshai.kotlinlogging.KotlinLogging
-import kotlin.jvm.JvmName
 import org.hl7.elm.r1.VersionedIdentifier
 import org.opencds.cqf.cql.engine.execution.CqlEngine
-import org.opencds.cqf.cql.engine.execution.EvaluationResult
 import org.opencds.cqf.cql.engine.execution.EvaluationResults
 import org.opencds.cqf.fhir.cr.measure.common.EvaluationError.Stage
 
 private val logger = KotlinLogging.logger {}
-
-/** What evaluating the CQL of a measure gave for a subject, or found out before any subject. */
-internal class MeasureOutcome(
-    val measure: MeasureDef,
-    val subjectId: String? = null,
-    val result: EvaluationResult? = null,
-    /** Of the measure's observation and stratifier functions. */
-    val functionResults: List<CqlEvaluationResult> = emptyList(),
-    val error: EvaluationError? = null,
-)
 
 /** Evaluates all expressions of libraries for a subject such as `Patient/123`. */
 fun interface SubjectEvaluator {
@@ -40,12 +28,15 @@ fun interface SubjectEvaluator {
  */
 class MeasureSession(
     plan: CqlPlan,
-    @get:JvmName("engine") val engine: CqlEngine,
+    private val engine: CqlEngine,
     private val evaluator: SubjectEvaluator,
 ) {
-    private val measuresByLibrary: Map<VersionedIdentifier, List<MeasureDef>> =
-        plan.measures.groupBy({ it.library }, { it.definition }).mapKeys {
-            VersionedIdentifier().withId(it.key)
+    private class PlannedMeasure(val definition: MeasureDef, val library: VersionedIdentifier)
+
+    // In the order of the plan, which can have the same library several times
+    private val measures =
+        plan.measures.map {
+            PlannedMeasure(it.definition, VersionedIdentifier().withId(it.library))
         }
 
     private val preValidator = MeasureLibraryPreValidator(engine)
@@ -53,172 +44,140 @@ class MeasureSession(
     /** The libraries that passed validation, which is all that a session remembers. */
     private val bound = HashMap<VersionedIdentifier, BoundLibrary>()
 
-    /**
-     * Evaluates every measure for each subject in turn.
-     *
-     * @param subjectIds subject references, such as `Patient/123`
-     * @return the CQL results and errors for each measure
-     */
-    fun evaluate(subjectIds: List<String?>): CompositeEvaluationResultsPerMeasure {
-        val binding = bind()
-        return CompositeEvaluationResultsPerMeasure.of(
-            binding.failures.asSequence() +
-                subjectIds.asSequence().flatMap { evaluateSubject(it, binding.libraries) }
-        )
-    }
-
-    /**
-     * Evaluates every measure for each subject in turn, passing on each subject's results before
-     * evaluating the next. Errors that belong to no subject come first, with a null subject.
-     */
-    fun evaluateEach(subjectIds: Iterable<String?>, results: SubjectResultsConsumer) {
-        val binding = bind()
-        if (binding.failures.isNotEmpty()) {
-            results.accept(
-                null,
-                CompositeEvaluationResultsPerMeasure.of(binding.failures.asSequence()),
-            )
-        }
-        subjectIds.forEachIndexed { i, subjectId ->
-            if (i % SUBJECT_LOG_INTERVAL == 0) {
-                logger.debug {
-                    "Evaluating ${binding.libraries.size} libraries for subject ${i + 1}"
-                }
-            }
-            val outcomes = evaluateSubject(subjectId, binding.libraries)
-            results.accept(
-                subjectId,
-                CompositeEvaluationResultsPerMeasure.of(outcomes.asSequence()),
-            )
-        }
-    }
-
-    /** A library with those of its measures that can be evaluated. */
+    /** A library, and what is wrong with those of its measures that cannot be evaluated. */
     private class BoundLibrary(
-        val library: VersionedIdentifier,
-        val measures: List<MeasureDef>,
         /** Null if the library can't be resolved. Evaluating it says why. */
         val functions: FunctionEvaluationHandler?,
-        val failures: List<MeasureOutcome>,
+        val failures: Map<MeasureDef, EvaluationError>,
     )
 
-    private class Binding(val libraries: List<BoundLibrary>, val failures: List<MeasureOutcome>)
+    /**
+     * Gives each subject its turn: evaluates the CQL of every measure, and has the results used
+     * while the engine still is in the subject's context, so that functions can be called.
+     *
+     * @param subjectIds references to resources of any type, such as `Patient/123`
+     * @param use makes something of a subject's results during its turn. Errors that belong to no
+     *   subject come first, without one.
+     * @param used takes what was made of them, when the turn is over
+     */
+    fun <R> evaluateEach(subjectIds: Iterable<String?>, use: (SubjectCql) -> R, used: (R) -> Unit) {
+        val failures = bind()
+        if (failures.any { it != null }) {
+            val failed = failures.map { it?.let(MeasureCql::failed) ?: MeasureCql.NONE }
+            used(use(SubjectCql(null, failed)))
+        }
+        // Null for those that cannot be evaluated
+        val usable = measures.mapIndexed { i, it -> it.library.takeIf { failures[i] == null } }
+        subjectIds.forEachIndexed { i, subjectId ->
+            if (i % SUBJECT_LOG_INTERVAL == 0) {
+                logger.debug { "Evaluating ${usable.size} measures for subject ${i + 1}" }
+            }
+            checkNotNull(subjectId) { "SubjectId is required in order to calculate." }
+            used(evaluate(subjectId, usable, use))
+        }
+    }
 
     /**
      * Checks what does not depend on the subject. A library or measure that cannot be used is left
      * out and has one error, which keeps the original diagnostic. A library's failure is not
      * remembered, because it may be passing, such as an unreachable terminology server.
+     *
+     * @return what is wrong with each measure, or null if nothing is
      */
-    private fun bind(): Binding {
-        val failures = ArrayList<MeasureOutcome>()
-        val libraries = ArrayList<BoundLibrary>()
-        for ((library, measures) in measuresByLibrary) {
-            val known = bound[library]
-            val failure = if (known == null) preValidator.failureOf(library) else null
-            if (failure != null) {
-                measures.mapTo(failures) { MeasureOutcome(it, error = failure) }
-            } else {
-                libraries += known ?: bindMeasures(library, measures).also { bound[library] = it }
+    private fun bind(): List<EvaluationError?> {
+        val failed = HashMap<VersionedIdentifier, EvaluationError>()
+        for (library in measures.map { it.library }.distinct()) {
+            if (library !in bound) {
+                val failure = preValidator.failureOf(library)
+                if (failure == null) bound[library] = bindMeasures(library)
+                else failed[library] = failure
             }
         }
-        return Binding(
-            libraries.filter { it.measures.isNotEmpty() },
-            failures + libraries.flatMap { it.failures },
-        )
+        return measures.map {
+            failed[it.library] ?: bound[it.library]?.failures?.get(it.definition)
+        }
     }
 
-    private fun bindMeasures(
-        library: VersionedIdentifier,
-        measures: List<MeasureDef>,
-    ): BoundLibrary {
+    private fun bindMeasures(library: VersionedIdentifier): BoundLibrary {
         val functions = FunctionEvaluationHandler(engine, library)
         if (!functions.canResolveLibrary()) {
-            return BoundLibrary(library, measures, null, emptyList())
+            return BoundLibrary(null, emptyMap())
         }
-        val failures = measures.mapNotNull { bindingFailure(functions, it) }
-        val unusable = failures.map { it.measure }
-        return BoundLibrary(library, measures.filter { it !in unusable }, functions, failures)
+        val failures = HashMap<MeasureDef, EvaluationError>()
+        for (measure in measures.filter { it.library == library }.map { it.definition }) {
+            try {
+                functions.bind(measure)
+            } catch (e: Exception) {
+                val message = "Exception for measure: ${measure.url}, Message: ${e.message}"
+                logger.error(e) { message }
+                failures[measure] = EvaluationError(Stage.BIND, null, message)
+            }
+        }
+        return BoundLibrary(functions, failures)
     }
-
-    private fun bindingFailure(
-        functions: FunctionEvaluationHandler,
-        measure: MeasureDef,
-    ): MeasureOutcome? =
-        try {
-            functions.bind(measure)
-            null
-        } catch (e: Exception) {
-            val message = "Exception for measure: ${measure.url}, Message: ${e.message}"
-            logger.error(e) { message }
-            MeasureOutcome(measure, error = EvaluationError(Stage.BIND, null, message))
-        }
 
     // All libraries are evaluated within one subject context, because the engine drops its cached
     // expression results when the subject changes.
-    private fun evaluateSubject(
-        subjectId: String?,
-        libraries: List<BoundLibrary>,
-    ): List<MeasureOutcome> {
-        checkNotNull(subjectId) { "SubjectId is required in order to calculate." }
+    private fun <R> evaluate(
+        subjectId: String,
+        usable: List<VersionedIdentifier?>,
+        use: (SubjectCql) -> R,
+    ): R {
+        val libraries = usable.filterNotNull().distinct()
         if (libraries.isEmpty()) {
-            return emptyList()
+            return use(SubjectCql(subjectId, usable.map { MeasureCql.NONE }))
         }
         val (type, id) = typeAndId(subjectId)
-        var isEnteredContext = false
-        return try {
-            isEnteredContext = engine.state.enterContext(type, id)
-            val evaluated = evaluator.evaluate(libraries.map { it.library }, subjectId)
-            libraries.flatMap { evaluateMeasures(it, subjectId, type, evaluated) }
-        } catch (e: Exception) {
-            // Nothing could be evaluated, so this concerns every measure
-            failures(libraries.flatMap { it.measures }, subjectId, e)
+        val isEnteredContext = engine.state.enterContext(type, id)
+        try {
+            val byLibrary = evaluateLibraries(subjectId, libraries)
+            return use(SubjectCql(subjectId, usable.map { byLibrary[it] ?: MeasureCql.NONE }))
         } finally {
             engine.state.exitContext(isEnteredContext)
         }
     }
 
-    private fun evaluateMeasures(
-        library: BoundLibrary,
+    /** What each library returned, for all the measures that use it. */
+    private fun evaluateLibraries(
         subjectId: String,
-        subjectType: String,
-        evaluated: EvaluationResults,
-    ): List<MeasureOutcome> {
-        val result = evaluated.getResultFor(library.library)
-        val exception = evaluated.getExceptionFor(library.library)
+        libraries: List<VersionedIdentifier>,
+    ): Map<VersionedIdentifier, MeasureCql> =
+        try {
+            val results = evaluator.evaluate(libraries, subjectId)
+            libraries.associateWith { resultsOf(it, subjectId, results) }
+        } catch (e: Exception) {
+            // Nothing could be evaluated, so this concerns every measure
+            val failed = MeasureCql.failed(errorOf(subjectId, e))
+            libraries.associateWith { failed }
+        }
+
+    private fun resultsOf(
+        library: VersionedIdentifier,
+        subjectId: String,
+        results: EvaluationResults,
+    ): MeasureCql {
+        val result = results.getResultFor(library)
+        val exception = results.getExceptionFor(library)
+        if (result == null && exception == null) {
+            val missing =
+                IllegalStateException(
+                    "Evaluation result in versionless search not found for identifier with ID: ${library.id}"
+                )
+            return MeasureCql.failed(errorOf(subjectId, missing))
+        }
+        val cql = result?.takeUnless { it.expressionResults.isEmpty() }?.let(::CqlEvaluationResult)
         if (exception != null) {
             // Functions would fail on the missing expression results, which hides the underlying
             // cause
-            return failures(library.measures, subjectId, exception, result)
+            return MeasureCql(cql, listOf(errorOf(subjectId, exception)), null)
         }
-        if (result == null) {
-            val missing =
-                IllegalStateException(
-                    "Evaluation result in versionless search not found for identifier with ID: ${library.library.id}"
-                )
-            return failures(library.measures, subjectId, missing)
-        }
-
-        val functions = checkNotNull(library.functions).forSubject(result, subjectType)
-        return library.measures.flatMap { measure ->
-            // What is wrong with one measure does not concern the others, even in the same library
-            try {
-                listOf(MeasureOutcome(measure, subjectId, result, functions.evaluate(measure)))
-            } catch (e: Exception) {
-                failures(listOf(measure), subjectId, e)
-            }
-        }
+        return MeasureCql(cql, emptyList(), bound[library]?.functions?.forSubject())
     }
 
-    /** @param result what could be evaluated in spite of the exception */
-    private fun failures(
-        measures: List<MeasureDef>,
-        subjectId: String,
-        exception: Exception,
-        result: EvaluationResult? = null,
-    ): List<MeasureOutcome> {
+    private fun errorOf(subjectId: String, exception: Exception): EvaluationError {
         val error = EvaluationError(Stage.CQL, subjectId, exception.message.toString())
         logger.error(exception) { error.text() }
-        return measures.map { MeasureOutcome(it, subjectId, result, error = error) }
+        return error
     }
 
     private fun typeAndId(subjectId: String): List<String> =

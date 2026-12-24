@@ -7,8 +7,6 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import org.opencds.cqf.fhir.cr.measure.common.ContinuousVariableObservationAggregateMethod.SUM
 import org.opencds.cqf.fhir.cr.measure.common.EvaluationError.Stage
-import org.opencds.cqf.fhir.cr.measure.common.FunctionResultAccumulator
-import org.opencds.cqf.fhir.cr.measure.common.FunctionResultEntry
 import org.opencds.cqf.fhir.cr.measure.common.MeasureEvalType
 import org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType
 import org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType.DENOMINATOR
@@ -18,7 +16,6 @@ import org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType.MEASUREPOPUL
 import org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType.MEASUREPOPULATIONEXCLUSION
 import org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType.NUMERATOR
 import org.opencds.cqf.fhir.cr.measure.common.MeasureScoring
-import org.opencds.cqf.fhir.cr.measure.common.cql
 import org.opencds.cqf.fhir.cr.measure.common.encounter
 import org.opencds.cqf.fhir.cr.measure.common.fhir
 
@@ -68,9 +65,9 @@ class MembershipTest {
 
         val raw = LinkedHashMap<String?, Map<String, Int>>()
         val scored =
-            measure.all(MeasureEvalType.POPULATION) { subjectId, results ->
-                raw[subjectId] =
-                    results.resultsPerMeasure.values.single().getValue(subjectId!!).let { cql ->
+            measure.all(MeasureEvalType.POPULATION) { member ->
+                raw[member.subjectId] =
+                    member.measures.single().results!!.let { cql ->
                         listOf(DENOMINATOR, NUMERATOR).associate {
                             it.toCode() to cql[it.toCode()]?.nonNullValues().orEmpty().size
                         }
@@ -196,6 +193,64 @@ class ObservationsTest {
         assertNull(total(listOf(A, B), listOf(A, B), *observed))
     }
 
+    /** Membership comes first, so nothing is worked out for items that do not count. */
+    @Test
+    fun functionsAreOnlyCalledForItemsThatCount() {
+        val measure =
+            TestMeasure(MeasureScoring.CONTINUOUSVARIABLE, "Encounter")
+                .populations(INITIALPOPULATION, MEASUREPOPULATION, MEASUREPOPULATIONEXCLUSION)
+                .observation(MEASUREPOPULATION, SUM)
+                .stratifier("Status")
+        val scored =
+            measure
+                .member("1")
+                .returned(INITIALPOPULATION, A, B)
+                .returned(MEASUREPOPULATION, A, B)
+                .returned(MEASUREPOPULATIONEXCLUSION, B, C)
+                .function("Status", A to "open", B to "closed")
+                .observed(MEASUREPOPULATION, A to 10.0)
+                .score()
+
+        assertEquals(emptyList(), scored.errors)
+        assertEquals(
+            listOf(
+                "observe-measure-population Encounter/a",
+                "Status Encounter/a",
+                "Status Encounter/b",
+            ),
+            measure.called,
+        )
+    }
+
+    /** Counting the member without its observation would give a wrong score and look right. */
+    @Test
+    fun aFailedFunctionLeavesTheMemberOutOfTheMeasure() {
+        val measure =
+            TestMeasure(MeasureScoring.CONTINUOUSVARIABLE, "Encounter")
+                .populations(INITIALPOPULATION, MEASUREPOPULATION)
+                .observation(MEASUREPOPULATION, SUM)
+        measure
+            .member("1")
+            .returned(INITIALPOPULATION, A, B)
+            .returned(MEASUREPOPULATION, A, B)
+            .observed(MEASUREPOPULATION, A to 10.0)
+        measure
+            .member("2")
+            .returned(INITIALPOPULATION, C)
+            .returned(MEASUREPOPULATION, C)
+            .observed(MEASUREPOPULATION, C to 5.0)
+
+        val scored = measure.score()
+        assertEquals(1, count(scored, INITIALPOPULATION))
+        assertEquals(5.0, scored.groups[0].score)
+        assertEquals(
+            listOf(
+                "Exception for subjectId: Patient/1, Message: observe-measure-population failed for Encounter/b"
+            ),
+            scored.errors.map { it.text() },
+        )
+    }
+
     @Test
     fun aMemberWithAnItemOutsideThePopulationIsNotObserved() {
         assertNull(total(listOf(A, C), listOf(), A to 10.0, C to 5.0))
@@ -255,11 +310,6 @@ class StratifiersTest {
         }
     }
 
-    private fun function(vararg outputsByInput: Pair<Any?, Any?>) =
-        FunctionResultAccumulator(
-            outputsByInput.map { (input, output) -> FunctionResultEntry(input, cql(output)) }
-        )
-
     @Test
     fun aMemberIsInOneStratumForABooleanBasis() {
         val perMember =
@@ -293,10 +343,7 @@ class StratifiersTest {
             .stratifier("Status")
             .member("1")
             .returned(INITIALPOPULATION, A, B, C)
-            .returned(
-                "initial-population-Status",
-                function(A to "open", B to "open", C to "closed"),
-            )
+            .function("Status", A to "open", B to "open", C to "closed")
         assertEquals(mapOf(listOf("open") to 2, listOf("closed") to 1), strata(measure))
     }
 
@@ -306,7 +353,7 @@ class StratifiersTest {
             .stratifier("Status")
             .member("1")
             .returned(INITIALPOPULATION, A)
-            .returned("initial-population-Status", function(A to "open", B to "open"))
+            .function("Status", A to "open", B to "open")
         assertEquals(mapOf(listOf("open") to 1), strata(measure))
     }
 
@@ -316,10 +363,7 @@ class StratifiersTest {
             .stratifier("Line")
             .member("1")
             .returned(INITIALPOPULATION, A, B)
-            .returned(
-                "initial-population-Line",
-                function(A to listOf("MEP", "MMO"), B to listOf("MMO")),
-            )
+            .function("Line", A to listOf("MEP", "MMO"), B to listOf("MMO"))
         assertEquals(mapOf(listOf("MEP") to 1, listOf("MMO") to 2), strata(measure))
     }
 
@@ -340,9 +384,9 @@ class StratifiersTest {
             .stratifier("Status", "Gender", "Line")
             .member("1")
             .returned(INITIALPOPULATION, A, B)
-            .returned("initial-population-Status", function(A to "open", B to "closed"))
+            .function("Status", A to "open", B to "closed")
             .returned("Gender", "F")
-            .returned("initial-population-Line", function(A to listOf("MEP", "MMO"), B to "MCD"))
+            .function("Line", A to listOf("MEP", "MMO"), B to "MCD")
         assertEquals(
             mapOf(
                 listOf("open", "F", "MEP") to 1,

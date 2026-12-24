@@ -180,12 +180,8 @@ class ArchitectureTest {
     void codeForAVersionOnlyMaps() throws IOException {
         assertNoMatch(
                 Pattern.compile("CqlEvaluationResult|CqlExpressionValue|ClassInstance|MeasureScoreCalculator|"
-                        + "MeasureSession|CompositeEvaluationResults|MeasureAccumulator|MeasurePipeline|MeasureScorer"),
+                        + "MeasureSession|SubjectCql|MeasureAccumulator|MeasurePipeline|MeasureScorer"),
                 List.of(
-                        // These set up the pipeline
-                        "R4MeasureProcessor.java",
-                        "Dstu3MeasureProcessor.java",
-                        "R4CollectDataService.java",
                         // These tell the pipeline about CQL values of their version
                         "R4PopulationBasisValidator.java",
                         "Dstu3PopulationBasisValidator.java",
@@ -200,16 +196,44 @@ class ArchitectureTest {
      */
     @Test
     void scoringCannotBeTurnedOff() throws IOException {
-        var modules = new ArrayList<Path>();
+        assertNoMatch(Pattern.compile("(?i)apply-?scoring|membership-?rules"), List.of(), mainSources());
+    }
+
+    /**
+     * There is one {@link MeasureService} for every FHIR version, and for one measure as for many. What
+     * a version needs belongs in its {@link MeasureVersion}.
+     */
+    @Test
+    void thereIsOneServiceForEveryVersionAndNumberOfMeasures() throws IOException {
+        assertNoMatch(
+                Pattern.compile("(class|interface|record) (\\w*Multi\\w*Measure|\\w*Measure\\w*(Single|Multiple)"
+                        + "|(R\\d|Dstu\\d)Measure(Service|Processor|Evaluator|Pipeline)\\b)"),
+                List.of(),
+                mainSources());
+    }
+
+    /**
+     * A member is taken through CQL, membership, functions and rows in one turn. To decide membership in
+     * another place means that something runs out of order, and to collect CQL results by member that
+     * these are kept for the whole cohort.
+     */
+    @Test
+    void oneMemberIsEvaluatedAtATimeAndInOrder() throws IOException {
+        assertNoMatch(Pattern.compile("SubjectMembership\\.classify\\("), List.of("MemberEvaluator.kt"), SOURCES, CORE);
+        assertNoMatch(
+                Pattern.compile("Map<String, ?(CqlEvaluationResult|MeasureCql|SubjectCql)>"), List.of(), SOURCES, CORE);
+    }
+
+    private static Path[] mainSources() throws IOException {
         try (var directories = Files.list(Path.of(".."))) {
-            directories
+            var modules = directories
                     .flatMap(directory -> Stream.of("main", "commonMain", "jvmMain", "jsMain")
                             .map(sources -> directory.resolve("src").resolve(sources)))
                     .filter(Files::isDirectory)
-                    .forEach(modules::add);
+                    .toArray(Path[]::new);
+            assertTrue(modules.length > 1, "no other modules found");
+            return modules;
         }
-        assertTrue(modules.size() > 1, "no other modules found");
-        assertNoMatch(Pattern.compile("(?i)apply-?scoring|membership-?rules"), List.of(), modules.toArray(Path[]::new));
     }
 
     /** Checks the bodies of objects in the core, which exist once, unlike those of classes. */

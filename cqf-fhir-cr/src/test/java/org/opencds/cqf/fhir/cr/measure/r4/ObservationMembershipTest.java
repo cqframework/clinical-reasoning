@@ -9,7 +9,6 @@ import java.time.ZonedDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
-import org.hl7.fhir.r4.model.Bundle;
 import org.hl7.fhir.r4.model.CodeType;
 import org.hl7.fhir.r4.model.CodeableConcept;
 import org.hl7.fhir.r4.model.Coding;
@@ -23,7 +22,6 @@ import org.hl7.fhir.r4.model.Measure;
 import org.hl7.fhir.r4.model.Measure.MeasureGroupPopulationComponent;
 import org.hl7.fhir.r4.model.MeasureReport;
 import org.hl7.fhir.r4.model.MeasureReport.MeasureReportStatus;
-import org.hl7.fhir.r4.model.Parameters;
 import org.hl7.fhir.r4.model.Patient;
 import org.hl7.fhir.r4.model.Period;
 import org.hl7.fhir.r4.model.Reference;
@@ -32,7 +30,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.opencds.cqf.fhir.cql.EvaluationSettings;
 import org.opencds.cqf.fhir.cr.measure.MeasureEvaluationOptions;
-import org.opencds.cqf.fhir.cr.measure.common.MeasurePeriodValidator;
+import org.opencds.cqf.fhir.cr.measure.MeasureRequest;
+import org.opencds.cqf.fhir.cr.measure.MeasureService;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureReference;
 import org.opencds.cqf.fhir.utility.repository.InMemoryFhirRepository;
 
@@ -180,17 +179,19 @@ class ObservationMembershipTest {
         var options = MeasureEvaluationOptions.defaultOptions();
         options.setEvaluationSettings(EvaluationSettings.getDefault());
         options.setEnsureSearchParameters(false);
-        var service = new R4MultiMeasureService(repository, options, "http://localhost", new MeasurePeriodValidator());
+        var service = new MeasureService<>(new R4MeasureVersion(), repository, options);
         var references = List.of(measureIds).stream()
                 .<MeasureReference>map(id -> new MeasureReference.ById(new IdType("Measure", id)))
                 .toList();
         var start = ZonedDateTime.of(2024, 1, 1, 0, 0, 0, 0, ZoneOffset.UTC);
-        var result = service.evaluate(
-                references, start, start.plusMonths(11), "population", null, new Parameters(), null, null);
+        var request = MeasureRequest.forMeasures(references)
+                .period(start, start.plusMonths(11))
+                .reportType("population")
+                .build();
 
         var reports = new TreeMap<String, MeasureReport>();
-        for (var entry : ((Bundle) result.getParameterFirstRep().getResource()).getEntry()) {
-            var report = (MeasureReport) entry.getResource();
+        for (var scored : service.evaluate(request)) {
+            var report = scored.report();
             reports.put(report.getMeasure().substring((BASE + "Measure/").length()), report);
         }
         return reports;

@@ -1,17 +1,29 @@
 package org.opencds.cqf.fhir.cr.measure.pipeline
 
 import kotlin.jvm.JvmStatic
-import org.opencds.cqf.fhir.cr.measure.common.CompositeEvaluationResultsPerMeasure
 import org.opencds.cqf.fhir.cr.measure.common.FhirModel
 import org.opencds.cqf.fhir.cr.measure.common.PopulationBasisValidator
+import org.opencds.cqf.fhir.cr.measure.common.SubjectCql
 
 /**
- * Measure evaluation as a flow of rows. A batch of members goes in, and every member is evaluated
- * against every measure of the plan, one member at a time:
+ * Measure evaluation from end to end. `MeasureService` in the module `cqf-fhir-cr` connects it to
+ * the operations of a server. A batch of members goes in, and every member is evaluated against
+ * every measure of the plan, one member at a time:
  * ```
- * members ─ evaluate ─ rows ─┬─ individuals ─────────── score ─ report for each member and measure
- *                            └─ aggregate ─ (merge) ─── score ─ report for each measure
+ *               one member's turn
+ *           ┌───────────┴────────────┐
+ * members ─ CQL ─ membership ─ functions ─ rows ─┬─ individuals ─────────── score ─ report for each member and measure
+ *                                                └─ aggregate ─ (merge) ─── score ─ report for each measure
  * ```
+ * 1. **CQL**: [MemberResults] gives each member a turn, in which a
+ *    [MeasureSession][org.opencds.cqf.fhir.cr.measure.common.MeasureSession] evaluates the CQL of
+ *    all measures at once.
+ * 2. **Membership, functions, rows**: [MemberEvaluator.evaluate] decides which items count, calls
+ *    the functions for those, and makes a [MeasureResult]. That ends the turn, and no CQL value
+ *    gets further.
+ * 3. **Aggregate**: [MeasureAccumulator] has the totals of rows, or of other totals.
+ * 4. **Score**: [MeasureScorer] makes a [ScoredMeasure] of totals.
+ * 5. **Report**: `MeasureReports`, also in `cqf-fhir-cr`, has it written in a FHIR version.
  *
  * An individual report leaves the flow early, with only its member's rows. All other reports need
  * the rows of every member, but only as totals, and nothing is kept of a member once its rows have
@@ -45,7 +57,7 @@ class MeasurePipeline(
 
     /** Evaluates every measure for each member in turn. */
     fun evaluate(members: MemberResults, rows: RowConsumer) {
-        members.forEach { subjectId, cqlResults -> rows.accept(toRows(subjectId, cqlResults)) }
+        members.forEach(::toRows, rows::accept)
     }
 
     /**
@@ -88,17 +100,13 @@ class MeasurePipeline(
         return totals
     }
 
-    private fun toRows(
-        subjectId: String?,
-        cqlResults: CompositeEvaluationResultsPerMeasure,
-    ): SubjectResult =
+    /** One member's turn: its CQL results become rows, and nothing else is kept of them. */
+    private fun toRows(cql: SubjectCql): SubjectResult =
         SubjectResult(
-            subjectId,
-            plan.measures.map { measure ->
-                val errors = cqlResults.errorsFor(measure)
-                val results = subjectId?.let { cqlResults.resultsFor(measure)[it] }
-                if (results == null) MeasureResult(emptyList(), emptyList(), errors, null)
-                else evaluator.evaluate(measure, subjectId, results, errors)
+            cql.subjectId,
+            plan.measures.zip(cql.measures) { measure, results ->
+                if (cql.subjectId == null) MeasureResult.ofErrors(results.errors)
+                else evaluator.evaluate(measure, cql.subjectId, results)
             },
         )
 

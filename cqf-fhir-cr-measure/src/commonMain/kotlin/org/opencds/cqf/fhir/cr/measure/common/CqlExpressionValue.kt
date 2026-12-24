@@ -2,7 +2,6 @@ package org.opencds.cqf.fhir.cr.measure.common
 
 import kotlin.jvm.JvmName
 import kotlin.jvm.JvmStatic
-import org.opencds.cqf.cql.engine.execution.EvaluationResult
 import org.opencds.cqf.cql.engine.execution.ExpressionResult
 import org.opencds.cqf.cql.engine.runtime.Boolean as CqlBoolean
 import org.opencds.cqf.cql.engine.runtime.Value
@@ -36,13 +35,6 @@ private constructor(
     val isEmpty: Boolean
         get() = raw == null || (raw is Iterable<*> && !raw.iterator().hasNext())
 
-    /** The observations of a population's items, if that is what this holds. */
-    fun asObservationAccumulator(): ObservationAccumulator? = raw as? ObservationAccumulator
-
-    /** What a function returned for each of a population's items, if that is what this holds. */
-    fun asFunctionResultAccumulator(): FunctionResultAccumulator? =
-        raw as? FunctionResultAccumulator
-
     /**
      * Normalizes the value to an [Iterable]: null becomes an empty list, an existing iterable is
      * returned as-is, and a scalar is wrapped in a single-element list.
@@ -53,27 +45,6 @@ private constructor(
             is Iterable<*> -> raw
             else -> listOf(raw)
         }
-
-    /**
-     * Resolves a population-criterion value to the population's members: the subject for true,
-     * nothing for false or null, and otherwise the value or its elements.
-     *
-     * @throws CqlExpressionValueException if there is no result for the subject
-     */
-    fun resolveForPopulation(subjectType: String, results: EvaluationResult): Iterable<Any?> {
-        if (!isBoolean) {
-            return asIterable()
-        }
-        if (!isTrue) {
-            return emptyList()
-        }
-        val subject =
-            results[subjectType]
-                ?: throw CqlExpressionValueException(
-                    "expression result is null for subject type: $subjectType"
-                )
-        return listOf(subject.value)
-    }
 
     /** The underlying values as a set that identifies resources by their type and id. */
     fun valueAsSet(): CqlValueSet<Any?> = CqlValueSet(asIterable())

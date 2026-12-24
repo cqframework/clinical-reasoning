@@ -2,13 +2,9 @@ package org.opencds.cqf.fhir.cr.measure.common
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
-import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
-import org.opencds.cqf.cql.engine.execution.EvaluationExpressionRef
-import org.opencds.cqf.cql.engine.execution.EvaluationResult
 import org.opencds.cqf.cql.engine.execution.ExpressionResult
 import org.opencds.cqf.cql.engine.runtime.Value
 
@@ -81,42 +77,5 @@ class CqlExpressionValueTest {
         assertTrue(encounter("2") in set)
         assertEquals(1, wrap(encounter("1")).valueAsSet().size)
         assertTrue(wrap(null).valueAsSet().isEmpty())
-    }
-
-    @Test
-    fun trueIsTheSubject() {
-        val patient = fhir("Patient", "id" to "p1")
-        val results = EvaluationResult()
-        results[EvaluationExpressionRef("Patient")] = ExpressionResult(patient, null)
-
-        fun items(value: Any?) = wrap(cql(value)).resolveForPopulation("Patient", results).toList()
-
-        assertEquals(listOf<Any?>(patient), items(true))
-        assertEquals(emptyList(), items(false))
-        assertEquals(emptyList(), items(null))
-        assertEquals(listOf<Any?>(encounter("1")), items(encounter("1")))
-        assertEquals(listOf<Any?>(encounter("1")), items(listOf(encounter("1"))))
-        val error =
-            assertFailsWith<CqlExpressionValueException> {
-                wrap(cql(true)).resolveForPopulation("Practitioner", results)
-            }
-        assertTrue("Practitioner" in error.message!!)
-    }
-
-    /** They hold lists, but are not lists of results themselves. */
-    @Test
-    fun functionResultsAreNotTakenApart() {
-        val observations = ObservationAccumulator(listOf(ObservationEntry("k", QuantityDef(1.0))))
-        assertSame(observations, wrap(observations).asObservationAccumulator())
-        assertNull(wrap(observations).asFunctionResultAccumulator())
-        assertFalse(wrap(observations).isIterable)
-
-        val values = FunctionResultAccumulator(listOf(FunctionResultEntry("k", cql("stratum"))))
-        assertSame(values, wrap(values).asFunctionResultAccumulator())
-        assertNull(wrap(values).asObservationAccumulator())
-        assertFalse(wrap(values).isIterable)
-
-        assertNull(wrap(null).asObservationAccumulator())
-        assertNull(wrap(cql(listOf(1))).asFunctionResultAccumulator())
     }
 }

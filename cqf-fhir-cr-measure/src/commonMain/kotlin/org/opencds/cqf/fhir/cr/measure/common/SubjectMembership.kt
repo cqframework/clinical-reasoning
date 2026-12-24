@@ -16,8 +16,8 @@ import org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType.NUMERATOREXC
  * Whoever wants what CQL returned takes the CQL results, which are the stage before this one.
  *
  * Classifying reads only this subject's CQL results and changes nothing else, so its cost does not
- * depend on the size of the cohort, and it can run during CQL evaluation to decide which items the
- * observation functions are needed for.
+ * depend on the size of the cohort. It comes before the observation functions, and decides which
+ * items they are needed for.
  */
 internal class SubjectMembership private constructor(val items: List<Item>) {
 
@@ -41,9 +41,9 @@ internal class SubjectMembership private constructor(val items: List<Item>) {
         population?.let { itemsByPopulation[it.type] }
 
     /**
-     * The criteria items whose observations will count, or null when none will. An observation
-     * counts when its item is still in the population it observes and is not in that population's
-     * exclusion.
+     * The criteria items whose observations count, in the order that CQL returned them. An
+     * observation counts when its item is still in the population it observes and is not in that
+     * population's exclusion.
      *
      * All of a subject's observations are kept or dropped together where evaluation does so: when
      * any criteria item has been removed from the population, and, for ratio measures, when any is
@@ -56,7 +56,7 @@ internal class SubjectMembership private constructor(val items: List<Item>) {
         group: GroupDef,
         population: PopulationDef,
         criteriaItems: Iterable<Any?>,
-    ): List<Any?>? {
+    ): List<Any?> {
         val ratio = group.measureScoring != MeasureScoring.CONTINUOUSVARIABLE
         val observed = if (ratio) population.type else MEASUREPOPULATION
         val kept = itemsByPopulation[observed]
@@ -65,18 +65,21 @@ internal class SubjectMembership private constructor(val items: List<Item>) {
         val toObserve = ArrayList<Any?>()
         for (item in criteriaItems) {
             if (kept == null || !kept.containsValue(item)) {
-                return null
+                return emptyList()
             }
             if (excluded == null || !excluded.containsValue(item)) {
                 toObserve += item
             } else if (ratio) {
-                return null
+                return emptyList()
             }
         }
-        return toObserve.ifEmpty { null }
+        return toObserve
     }
 
     companion object {
+        /** For a subject about whom nothing could be decided, so that nothing counts. */
+        val NONE = SubjectMembership(emptyList())
+
         fun classify(
             group: GroupDef,
             subjectType: String,
@@ -174,19 +177,24 @@ internal class SubjectMembership private constructor(val items: List<Item>) {
         ): CqlExpressionValueSet {
             val items = CqlExpressionValueSet()
             val value = results[population?.expression] ?: return items
-            for (item in value.criteriaItems(subjectType, results)) {
+            for (item in criteriaItems(subjectType, value, results)) {
                 items += CqlExpressionValue.ofRaw(value.expressionName, item, null)
             }
             return items
         }
 
-        private fun CqlExpressionValue.criteriaItems(
+        /**
+         * The population members a criteria result stands for: the subject itself for true, nothing
+         * for false or null, and otherwise the value or its elements.
+         */
+        fun criteriaItems(
             subjectType: String,
+            value: CqlExpressionValue,
             results: CqlEvaluationResult,
         ): Iterable<Any?> =
             when {
-                !isBoolean -> asIterable()
-                isTrue ->
+                !value.isBoolean -> value.asIterable()
+                value.isTrue ->
                     listOf(
                         checkNotNull(results[subjectType]) {
                                 "No result for the subject context: $subjectType"

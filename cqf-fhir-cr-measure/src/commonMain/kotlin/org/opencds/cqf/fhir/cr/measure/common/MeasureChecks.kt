@@ -69,6 +69,7 @@ class MeasureChecks(model: FhirModel) {
                 }
                 checkObservations(measure, group)
                 if (library != null) {
+                    checkPopulations(group, library)
                     checkFunctions(measure, group, library)
                     checkTypes(measure, group, library)
                 }
@@ -186,6 +187,26 @@ class MeasureChecks(model: FhirModel) {
                     "Only NON_SUBJECT_VALUE stratifiers (non-boolean population basis with component criteria) " +
                     "should use CQL function definitions."
             )
+        }
+    }
+
+    /** Otherwise nobody would count in such a population, which looks like a result. */
+    private fun checkPopulations(group: GroupDef, library: Library) {
+        for (population in group.populations) {
+            if (population.type == MEASUREOBSERVATION) {
+                continue
+            }
+            val expression = population.expression
+            if (expression.isNullOrBlank()) {
+                throw MeasureValidationException(
+                    "Population '${population.type.toCode()}' has no criteria expression"
+                )
+            }
+            if (findExpression(expression, library) == null) {
+                throw MeasureValidationException(
+                    "Population '${population.type.toCode()}' uses the expression '$expression', which its library does not define"
+                )
+            }
         }
     }
 

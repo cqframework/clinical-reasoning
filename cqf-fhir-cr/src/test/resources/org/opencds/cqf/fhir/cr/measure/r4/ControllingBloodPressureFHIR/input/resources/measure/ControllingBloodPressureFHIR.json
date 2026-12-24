@@ -127,7 +127,7 @@
       "description": "Patients in hospice or long term care, or with advanced illness or frailty, pregnancy, or end-stage renal disease (ERSD)",
       "criteria": {
         "language": "text/cql",
-        "expression": "Denominator Exclusion"
+        "expression": "Denominator Exclusions"
       }
     } ],
     "stratifier": [ {

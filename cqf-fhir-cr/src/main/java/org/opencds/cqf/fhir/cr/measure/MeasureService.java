@@ -75,7 +75,7 @@ public final class MeasureService<M extends IBaseResource, R extends IBaseResour
             EngineFactoryProvider engines) {
         this.version = Objects.requireNonNull(version);
         this.repository = Objects.requireNonNull(repository);
-        this.options = options == null ? MeasureEvaluationOptions.defaultOptions() : options;
+        this.options = Objects.requireNonNull(options, "options");
         this.engines = engines;
     }
 

@@ -9,6 +9,7 @@ import java.time.LocalDate;
 import java.time.Month;
 import java.time.ZoneId;
 import java.util.Date;
+import java.util.List;
 import org.hl7.fhir.r4.model.MeasureReport.MeasureReportStatus;
 import org.junit.jupiter.api.Test;
 import org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType;
@@ -17,6 +18,17 @@ import org.opencds.cqf.fhir.cr.measure.r4.MultiMeasure.Given;
 @SuppressWarnings({"java:S2699"})
 class MultiMeasureServiceTest {
     private static final Given GIVEN_REPO = MultiMeasure.given().repositoryFor("MinimalMeasureEvaluation");
+    private static final List<String> ALL_PATIENTS = List.of(
+            "female-1914",
+            "female-1931",
+            "female-1944",
+            "female-1988",
+            "female-1988-2",
+            "female-2021",
+            "male-1931",
+            "male-1944",
+            "male-1988",
+            "male-2022");
     private static final Given GIVEN_STRATIFIER_REPO = MultiMeasure.given().repositoryFor("MeasureStratifierTest");
 
     @Test
@@ -383,10 +395,6 @@ class MultiMeasureServiceTest {
                 .population(MeasurePopulationType.DENOMINATOR)
                 .hasCount(1)
                 .up()
-                .population(MeasurePopulationType.NUMERATOR)
-                .hasCount(1)
-                .up()
-                // TODO: Add score assertion in subsequent measure scoring refactoring PR
                 .up()
                 .up()
                 // how the report shows it
@@ -412,6 +420,25 @@ class MultiMeasureServiceTest {
                 .hasContainedOperationOutcome()
                 .hasContainedOperationOutcomeMsg("Patient/female-1988-2")
                 .hasContainedOperationOutcomeMsg("Invalid Interval");
+
+        // Together, the individual reports count the same as the population report does
+        int numerators = 0;
+        for (var patient : ALL_PATIENTS) {
+            var numerator = when
+                    .then()
+                    .measureReport(
+                            "http://example.com/Measure/MinimalProportionNoBasisSingleGroup", "Patient/" + patient)
+                    .report()
+                    .getGroupFirstRep()
+                    .getPopulation()
+                    .stream()
+                    .filter(population -> "numerator"
+                            .equals(population.getCode().getCodingFirstRep().getCode()))
+                    .findFirst()
+                    .orElseThrow();
+            numerators += numerator.getCount();
+        }
+        assertEquals(7, numerators);
     }
 
     @Test

@@ -34,8 +34,9 @@ class MeasureServiceStepsTest {
                 List.of(repository.read(Measure.class, new IdType("Measure", "MinimalCohortBooleanBasisSingleGroup")));
 
         var plan = service.plan(measures, null, null);
-        var members = MemberResults.evaluatedBy(service.open(plan, engine), List.of(SUBJECT_ID));
-        var reports = service.reports(measures, plan, evalType, engine).all(members);
+        var session = service.open(plan, engine);
+        var members = MemberResults.evaluatedBy(session, List.of(SUBJECT_ID));
+        var reports = service.reports(measures, plan, evalType, session).all(members);
 
         assertEquals(1, reports.size());
         var report = reports.get(0).report();
@@ -57,9 +58,9 @@ class MeasureServiceStepsTest {
 
         var plan = service.plan(measures, null, null);
         var seen = new ArrayList<SubjectCql>();
-        var members = MemberResults.evaluatedBy(service.open(plan, engine), List.of(SUBJECT_ID))
-                .onEach(seen::add);
-        service.reports(measures, plan, MeasureEvalType.POPULATION, engine).all(members);
+        var session = service.open(plan, engine);
+        var members = MemberResults.evaluatedBy(session, List.of(SUBJECT_ID)).onEach(seen::add);
+        service.reports(measures, plan, MeasureEvalType.POPULATION, session).all(members);
 
         assertEquals(1, seen.size());
         assertEquals(SUBJECT_ID, seen.get(0).subjectId());

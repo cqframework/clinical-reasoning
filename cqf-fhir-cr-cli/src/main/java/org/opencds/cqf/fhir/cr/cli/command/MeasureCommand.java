@@ -113,7 +113,7 @@ public class MeasureCommand implements Callable<Integer> {
         var period = start == null || end == null ? null : DateHelper.buildMeasurementPeriodInterval(start, end);
         var plan = service.plan(measures, period, new Parameters());
         var session = service.open(plan, engine);
-        var reports = service.reports(measures, plan, MeasureEvalType.SUBJECT, engine);
+        var reports = service.reports(measures, plan, MeasureEvalType.SUBJECT, session);
 
         var measureResults = subjectContexts
                 .map(sc -> {

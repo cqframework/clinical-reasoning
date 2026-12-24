@@ -37,13 +37,16 @@ final class FunctionEvaluationHandler {
 
     private final CqlEngine engine;
     private final VersionedIdentifier libraryIdentifier;
+    private final Map<String, Value> parameters;
 
     // The same for every subject, so resolved once
     private final Map<String, ExpressionDef> expressionDefs = new HashMap<>();
 
-    FunctionEvaluationHandler(CqlEngine engine, VersionedIdentifier libraryIdentifier) {
+    /** @param parameters to change to before a call, if the engine may have others by then */
+    FunctionEvaluationHandler(CqlEngine engine, VersionedIdentifier libraryIdentifier, Map<String, Value> parameters) {
         this.engine = engine;
         this.libraryIdentifier = libraryIdentifier;
+        this.parameters = parameters;
     }
 
     boolean canResolveLibrary() {
@@ -134,6 +137,7 @@ final class FunctionEvaluationHandler {
             builder.expressions(functionRef);
             return Unit.INSTANCE;
         });
+        params.setParameters(parameters);
         // Another time would change Now(), and make the engine drop what it has cached for this subject
         params.setEvaluationDateTime(engine.getState().getEvaluationZonedDateTime());
         return engine.evaluate(params.build()).getOnlyResultOrThrow().get(functionRef);

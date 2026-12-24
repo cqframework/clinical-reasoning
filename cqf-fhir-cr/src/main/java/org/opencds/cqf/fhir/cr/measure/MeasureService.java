@@ -9,11 +9,11 @@ import com.google.common.annotations.VisibleForTesting;
 import jakarta.annotation.Nullable;
 import java.io.Serializable;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.function.Supplier;
 import org.hl7.fhir.instance.model.api.IBaseParameters;
 import org.hl7.fhir.instance.model.api.IBaseResource;
 import org.hl7.fhir.instance.model.api.IPrimitiveType;
@@ -25,7 +25,6 @@ import org.opencds.cqf.fhir.cql.RepositoryEngineFactoryProvider;
 import org.opencds.cqf.fhir.cr.measure.common.CqlPlan;
 import org.opencds.cqf.fhir.cr.measure.common.CqlPlan.PlannedMeasure;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureEvalType;
-import org.opencds.cqf.fhir.cr.measure.common.MeasureProcessorTimeUtils;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureReportType;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureSession;
 import org.opencds.cqf.fhir.cr.measure.pipeline.EvaluationPlan;
@@ -115,7 +114,7 @@ public final class MeasureService<M extends IBaseResource, R extends IBaseResour
                 .getSubjects(repository, request.members())
                 .toList();
         logger.debug("Evaluating {} measures for {} subjects", measures.size(), subjects.size());
-        return new Batch<>(MemberResults.evaluatedBy(session, subjects), reports(measures, plan, evalType, engine));
+        return new Batch<>(MemberResults.evaluatedBy(session, subjects), reports(measures, plan, evalType, session));
     }
 
     /**
@@ -151,26 +150,27 @@ public final class MeasureService<M extends IBaseResource, R extends IBaseResour
      * of the same plan.
      *
      * @param measures those that the plan was made from
-     * @param engine that of the session, which knows the default period
+     * @param session of the plan, which knows the default period of each measure
      */
-    public MeasureReports<M, R> reports(List<M> measures, CqlPlan plan, MeasureEvalType evalType, CqlEngine engine) {
-        var period = plan.period() == null ? null : plan.period().toInterval();
+    public MeasureReports<M, R> reports(
+            List<M> measures, CqlPlan plan, MeasureEvalType evalType, MeasureSession session) {
         return reports(
                 measures,
                 new EvaluationPlan(plan, evalType, options.getSupportingEvidenceMode()),
-                () -> MeasureProcessorTimeUtils.getDefaultMeasurementPeriod(period, engine));
+                session.reportPeriods());
     }
 
     /** Reports from CQL that was evaluated earlier, for members that are {@link MemberResults#of made of} it. */
     public MeasureReports<M, R> reports(List<M> measures, @Nullable Interval period, MeasureEvalType evalType) {
         var plan = new EvaluationPlan(version.define(measures), evalType, options.getSupportingEvidenceMode());
-        return reports(measures, plan, () -> period);
+        return reports(measures, plan, Collections.nCopies(measures.size(), period));
     }
 
-    private MeasureReports<M, R> reports(List<M> measures, EvaluationPlan plan, Supplier<Interval> period) {
+    private MeasureReports<M, R> reports(List<M> measures, EvaluationPlan plan, List<Interval> periods) {
         var pipeline = new MeasurePipeline(
                 repository.fhirContext(), plan, version.populationBasisValidator(), version.evidenceEncoder());
-        return new MeasureReports<>(measures, pipeline, version.reportBuilder(), reportTypeOf(plan.evalType()), period);
+        return new MeasureReports<>(
+                measures, pipeline, version.reportBuilder(), reportTypeOf(plan.evalType()), periods);
     }
 
     private static MeasureReportType reportTypeOf(MeasureEvalType evalType) {

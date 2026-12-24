@@ -2,6 +2,7 @@ package org.opencds.cqf.fhir.cr.measure.common;
 
 import ca.uhn.fhir.rest.server.exceptions.InternalErrorException;
 import ca.uhn.fhir.rest.server.exceptions.InvalidRequestException;
+import jakarta.annotation.Nullable;
 import java.time.ZonedDateTime;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -16,6 +17,8 @@ import org.apache.commons.lang3.tuple.Pair;
 import org.hl7.elm.r1.VersionedIdentifier;
 import org.opencds.cqf.cql.engine.execution.CqlEngine;
 import org.opencds.cqf.cql.engine.execution.EvaluationResults;
+import org.opencds.cqf.cql.engine.runtime.Interval;
+import org.opencds.cqf.cql.engine.runtime.Value;
 import org.opencds.cqf.fhir.cql.Engines;
 import org.opencds.cqf.fhir.cql.LibraryEngine;
 import org.opencds.cqf.fhir.cql.engine.parameters.CqlFhirParametersConverter;
@@ -43,7 +46,10 @@ public final class MeasureSession {
     private final Set<VersionedIdentifier> libraries = new LinkedHashSet<>();
     private final ZonedDateTime evaluationDateTime;
 
-    private final Map<String, Object> parameters;
+    @Nullable
+    private final Interval requestedPeriod;
+
+    private final LibraryPeriods periods;
     private final MeasureLibraryPreValidator preValidator;
     private final CqlFhirParametersConverter parametersConverter;
 
@@ -72,15 +78,37 @@ public final class MeasureSession {
         this.preValidator = new MeasureLibraryPreValidator(engine);
         this.parametersConverter = Engines.getCqlFhirParametersConverter(
                 libraryEngine.getRepository().fhirContext());
-        this.parameters = new HashMap<>(parameters);
-        MeasureProcessorTimeUtils.resolveMeasurementPeriodIntoParameters(
-                plan.period() == null ? null : plan.period().toInterval(),
+        this.requestedPeriod = plan.period() == null ? null : plan.period().toInterval();
+        this.periods = new LibraryPeriods(
+                requestedPeriod,
                 engine,
                 List.copyOf(libraries),
                 plan.definitions().stream()
                         .map(measure -> Objects.requireNonNullElse(measure.url(), "Unknown Measure URL"))
                         .toList(),
-                this.parameters);
+                parameters);
+    }
+
+    /**
+     * The period of each measure's report, in the order of the plan: what was asked for, or else the
+     * default of the measure's own CQL, which can be null.
+     */
+    public List<Interval> reportPeriods() {
+        return measures.stream()
+                .map(measure -> requestedPeriod != null ? requestedPeriod : defaultPeriod(measure.library()))
+                .toList();
+    }
+
+    @Nullable
+    private Interval defaultPeriod(VersionedIdentifier library) {
+        var period = periods.periodOf(library);
+        return period != null
+                        && parametersConverter
+                                        .toCqlParameters(Map.of("period", period))
+                                        .get("period")
+                                instanceof Interval interval
+                ? interval
+                : null;
     }
 
     /**
@@ -143,7 +171,7 @@ public final class MeasureSession {
     }
 
     private void bindMeasures(VersionedIdentifier library) {
-        var functions = new FunctionEvaluationHandler(engine, library);
+        var functions = new FunctionEvaluationHandler(engine, library, functionParameters(library));
         if (!functions.canResolveLibrary()) {
             // Evaluating it says why
             return;
@@ -162,6 +190,21 @@ public final class MeasureSession {
                 logger.error(message, e);
             }
         }
+    }
+
+    /**
+     * What a function has to be called with. If the libraries are in several groups, those of another one
+     * may have been evaluated since.
+     */
+    private Map<String, Value> functionParameters(VersionedIdentifier library) {
+        if (periods.groups().size() == 1) {
+            return Map.of();
+        }
+        return periods.groups().stream()
+                .filter(group -> group.libraries().contains(library))
+                .findFirst()
+                .map(group -> parametersConverter.toCqlParameters(group.parameters()))
+                .orElseThrow();
     }
 
     // All libraries are evaluated within one subject context, because the engine drops its cached
@@ -193,6 +236,21 @@ public final class MeasureSession {
     private Map<VersionedIdentifier, MeasureCql> evaluateLibraries(
             String subjectId, List<VersionedIdentifier> libraryIds) {
         var byLibrary = new HashMap<VersionedIdentifier, MeasureCql>();
+        for (var group : periods.groups()) {
+            var libraries =
+                    group.libraries().stream().filter(libraryIds::contains).toList();
+            if (!libraries.isEmpty()) {
+                evaluateGroup(subjectId, libraries, group.parameters(), byLibrary);
+            }
+        }
+        return byLibrary;
+    }
+
+    private void evaluateGroup(
+            String subjectId,
+            List<VersionedIdentifier> libraryIds,
+            Map<String, Object> parameters,
+            Map<VersionedIdentifier, MeasureCql> byLibrary) {
         try {
             var results = libraryEngine.getEvaluationResult(
                     libraryIds,
@@ -210,7 +268,6 @@ public final class MeasureSession {
             var failed = MeasureCql.failed(errorOf(subjectId, e));
             libraryIds.forEach(library -> byLibrary.put(library, failed));
         }
-        return byLibrary;
     }
 
     private MeasureCql resultsOf(VersionedIdentifier library, String subjectId, EvaluationResults results) {

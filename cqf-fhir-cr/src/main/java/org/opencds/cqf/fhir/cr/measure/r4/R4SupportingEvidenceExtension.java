@@ -187,7 +187,7 @@ public class R4SupportingEvidenceExtension {
             return ValueKind.NORMAL;
         }
 
-        if (wrapper.isMap()) {
+        if (value instanceof Map<?, ?>) {
             return wrapper.isEmpty() ? ValueKind.EMPTY_LIST : ValueKind.NORMAL;
         }
 
@@ -245,9 +245,8 @@ public class R4SupportingEvidenceExtension {
         }
 
         // Optional: flatten map values (if you still want)
-        var asMap = wrapper.asMap();
-        if (asMap.isPresent()) {
-            for (Object v : asMap.get().values()) {
+        if (value instanceof Map<?, ?> map) {
+            for (Object v : map.values()) {
                 collectLeavesInto(v, out, depth + 1);
             }
             return;

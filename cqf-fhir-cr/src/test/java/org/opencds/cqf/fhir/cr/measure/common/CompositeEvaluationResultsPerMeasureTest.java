@@ -16,9 +16,7 @@ import java.util.Set;
 import org.hl7.fhir.r4.model.DateTimeType;
 import org.hl7.fhir.r4.model.DateType;
 import org.hl7.fhir.r4.model.Encounter;
-import org.hl7.fhir.r4.model.IdType;
 import org.hl7.fhir.r4.model.Patient;
-import org.hl7.fhir.r4.model.ResourceType;
 import org.junit.jupiter.api.Test;
 import org.opencds.cqf.cql.engine.debug.DebugResult;
 import org.opencds.cqf.cql.engine.execution.EvaluationExpressionRef;
@@ -34,10 +32,8 @@ class CompositeEvaluationResultsPerMeasureTest {
     @Test
     void gettersContainExpectedData() {
         // Arrange
-        var measureDef1 = MeasureDef.fromIdAndUrl(
-                new IdType(ResourceType.Measure.name(), "measureOne"), "http://example.com/Measure/one");
-        var measureDef2 = MeasureDef.fromIdAndUrl(
-                new IdType(ResourceType.Measure.name(), "measureTwo"), "http://example.com/Measure/two");
+        var measureDef1 = MeasureDef.fromIdAndUrl("Measure/measureOne", "http://example.com/Measure/one");
+        var measureDef2 = MeasureDef.fromIdAndUrl("Measure/measureTwo", "http://example.com/Measure/two");
 
         // Create a non-empty EvaluationResult without depending on ExpressionResult constructors
         EvaluationResult er = new EvaluationResult();
@@ -72,8 +68,7 @@ class CompositeEvaluationResultsPerMeasureTest {
 
     @Test
     void gettersReturnImmutableViews() {
-        var measureDef1 = MeasureDef.fromIdAndUrl(
-                new IdType(ResourceType.Measure.name(), "measureimmutable"), "http://example.com/Measure/immutable");
+        var measureDef1 = MeasureDef.fromIdAndUrl("Measure/measureimmutable", "http://example.com/Measure/immutable");
 
         var er = new CqlEvaluationResult();
         er.addExpressionResult(CqlExpressionValue.ofRaw("s", null, null));
@@ -114,8 +109,7 @@ class CompositeEvaluationResultsPerMeasureTest {
     @Test
     void testToStringWithResultsOnly() {
         // Arrange
-        var measureDef = MeasureDef.fromIdAndUrl(
-                new IdType(ResourceType.Measure.name(), "measure123"), "http://example.com/Measure/test");
+        var measureDef = MeasureDef.fromIdAndUrl("Measure/measure123", "http://example.com/Measure/test");
 
         // Create a patient resource with ID
         var patient = modelResolver.toCqlValue(new Patient().setId("Patient/patient-1"), false, false);
@@ -148,8 +142,7 @@ class CompositeEvaluationResultsPerMeasureTest {
     @Test
     void testToStringWithErrorsOnly() {
         // Arrange
-        var measureDef = MeasureDef.fromIdAndUrl(
-                new IdType(ResourceType.Measure.name(), "measure456"), "http://example.com/Measure/error-test");
+        var measureDef = MeasureDef.fromIdAndUrl("Measure/measure456", "http://example.com/Measure/error-test");
 
         CompositeEvaluationResultsPerMeasure.Builder builder = CompositeEvaluationResultsPerMeasure.builder();
         builder.addError(
@@ -177,9 +170,8 @@ class CompositeEvaluationResultsPerMeasureTest {
     @Test
     void testToStringWithResultsAndErrors() {
         // Arrange
-        var measureDef1 = MeasureDef.fromIdAndUrl(
-                new IdType(ResourceType.Measure.name(), "measure789"), "http://example.com/Measure/combo");
-        var measureDef2 = MeasureDef.fromIdAndUrl(new IdType(ResourceType.Measure.name(), "measure-null-url"), null);
+        var measureDef1 = MeasureDef.fromIdAndUrl("Measure/measure789", "http://example.com/Measure/combo");
+        var measureDef2 = MeasureDef.fromIdAndUrl("Measure/measure-null-url", null);
 
         // Create resources
         var patient = modelResolver.toCqlValue(new Patient().setId("Patient/patient-2"), false, false);
@@ -231,8 +223,7 @@ class CompositeEvaluationResultsPerMeasureTest {
     @Test
     void testToStringWithDateValues() {
         // Arrange
-        var measureDef = MeasureDef.fromIdAndUrl(
-                new IdType(ResourceType.Measure.name(), "measure-dates"), "http://example.com/Measure/dates");
+        var measureDef = MeasureDef.fromIdAndUrl("Measure/measure-dates", "http://example.com/Measure/dates");
 
         // Create EvaluationResult with date values
         EvaluationResult er = new EvaluationResult();
@@ -266,8 +257,7 @@ class CompositeEvaluationResultsPerMeasureTest {
     @Test
     void testToStringWithCollectionValues() {
         // Arrange
-        var measureDef = MeasureDef.fromIdAndUrl(
-                new IdType(ResourceType.Measure.name(), "measure-list"), "http://example.com/Measure/collections");
+        var measureDef = MeasureDef.fromIdAndUrl("Measure/measure-list", "http://example.com/Measure/collections");
 
         // Create resources
         var patient1 = modelResolver.toCqlValue(new Patient().setId("Patient/patient-1"), false, false);
@@ -298,8 +288,7 @@ class CompositeEvaluationResultsPerMeasureTest {
 
     @Test
     void mergePreservesDebugResult() {
-        var measureDef = MeasureDef.fromIdAndUrl(
-                new IdType(ResourceType.Measure.name(), "measureDebug"), "http://example.com/Measure/debug");
+        var measureDef = MeasureDef.fromIdAndUrl("Measure/measureDebug", "http://example.com/Measure/debug");
 
         EvaluationResult er = new EvaluationResult();
         er.set(
@@ -310,8 +299,8 @@ class CompositeEvaluationResultsPerMeasureTest {
         er.setDebugResult(debugResult);
 
         var observationResult = new CqlEvaluationResult();
-        observationResult.setExpressionResults(List.of(
-                CqlExpressionValue.ofRaw("obs1", new org.opencds.cqf.cql.engine.runtime.Integer(42), Set.of())));
+        observationResult.addExpressionResult(
+                CqlExpressionValue.ofRaw("obs1", new org.opencds.cqf.cql.engine.runtime.Integer(42), Set.of()));
 
         var builder = CompositeEvaluationResultsPerMeasure.builder();
         builder.addResult(measureDef, "patient-1", er, List.of(observationResult));
@@ -328,8 +317,7 @@ class CompositeEvaluationResultsPerMeasureTest {
 
     @Test
     void mergePreservesTrace() {
-        var measureDef = MeasureDef.fromIdAndUrl(
-                new IdType(ResourceType.Measure.name(), "measureTrace"), "http://example.com/Measure/trace");
+        var measureDef = MeasureDef.fromIdAndUrl("Measure/measureTrace", "http://example.com/Measure/trace");
 
         EvaluationResult er = new EvaluationResult();
         er.set(
@@ -352,8 +340,7 @@ class CompositeEvaluationResultsPerMeasureTest {
 
     @Test
     void mergeWithNoDebugInfoLeavesFieldsNull() {
-        var measureDef = MeasureDef.fromIdAndUrl(
-                new IdType(ResourceType.Measure.name(), "measureNoDebug"), "http://example.com/Measure/nodebug");
+        var measureDef = MeasureDef.fromIdAndUrl("Measure/measureNoDebug", "http://example.com/Measure/nodebug");
 
         EvaluationResult er = new EvaluationResult();
         er.set(

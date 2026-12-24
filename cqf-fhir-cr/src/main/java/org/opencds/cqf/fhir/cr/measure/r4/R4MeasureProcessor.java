@@ -33,12 +33,15 @@ import org.opencds.cqf.fhir.cr.measure.common.CompositeEvaluationResultsPerMeasu
 import org.opencds.cqf.fhir.cr.measure.common.CqlEvaluationResult;
 import org.opencds.cqf.fhir.cr.measure.common.CqlPlan;
 import org.opencds.cqf.fhir.cr.measure.common.CqlPlan.PlannedMeasure;
+import org.opencds.cqf.fhir.cr.measure.common.HapiFhirModel;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureDef;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureEvalType;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureProcessorTimeUtils;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureReference;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureReportType;
+import org.opencds.cqf.fhir.cr.measure.common.MeasureRequests;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureSession;
+import org.opencds.cqf.fhir.cr.measure.common.MeasureSessions;
 import org.opencds.cqf.fhir.cr.measure.common.SupportingEvidenceMode;
 import org.opencds.cqf.fhir.cr.measure.pipeline.EvaluationPlan;
 import org.opencds.cqf.fhir.cr.measure.pipeline.MeasurePipeline;
@@ -112,7 +115,7 @@ public class R4MeasureProcessor {
         checkMeasureLibrary(measure);
         return firstReport(
                 measure,
-                MeasureEvalType.getEvalType(null, reportType, subjectIds),
+                MeasureRequests.evalType(reportType, subjectIds),
                 () -> buildMeasurementPeriod(periodStart, periodEnd),
                 subjectIds,
                 CompositeEvaluationResultsPerMeasure.of(new R4MeasureDefBuilder().build(measure), results));
@@ -136,7 +139,7 @@ public class R4MeasureProcessor {
 
         return firstReport(
                 measure,
-                MeasureEvalType.getEvalType(evalType, reportType, subjectIds),
+                evalType == null ? MeasureRequests.evalType(reportType, subjectIds) : evalType,
                 () -> MeasureProcessorTimeUtils.getMeasurementPeriod(periodStart, periodEnd, context),
                 subjectIds,
                 compositeEvaluationResultsPerMeasure);
@@ -173,7 +176,10 @@ public class R4MeasureProcessor {
             List<Measure> measures, EvaluationPlan plan, Supplier<Interval> measurementPeriod) {
         var reportType = r4EvalTypeToReportType(plan.evalType(), measures.get(0));
         var pipeline = new MeasurePipeline(
-                fhirContext, plan, new R4PopulationBasisValidator(), R4SupportingEvidenceExtension::encode);
+                new HapiFhirModel(fhirContext),
+                plan,
+                new R4PopulationBasisValidator(),
+                R4SupportingEvidenceExtension::encode);
         return new MeasureReports<>(measures, pipeline, new R4MeasureReportBuilder(), reportType, measurementPeriod);
     }
 
@@ -295,13 +301,13 @@ public class R4MeasureProcessor {
             var library = getLibraryVersionIdentifier(measures.get(i));
             planned.add(new PlannedMeasure(definitions.get(i), library.getId()));
         }
-        return CqlPlan.of(planned, buildMeasurementPeriod(periodStart, periodEnd), parameters);
+        return MeasureSessions.plan(planned, buildMeasurementPeriod(periodStart, periodEnd), parameters);
     }
 
     /** @param plan from a processor like this one, which can be in another process */
     public MeasureSession open(CqlPlan plan, CqlEngine engine) {
         var libraryEngine = new LibraryEngine(repository, measureEvaluationOptions.getEvaluationSettings());
-        return new MeasureSession(plan, engine, libraryEngine, resolveParameterMap((Parameters) plan.parameters()));
+        return MeasureSessions.open(plan, engine, libraryEngine, resolveParameterMap((Parameters) plan.parameters()));
     }
 
     /** A plan, and the session that was last opened for it. */
@@ -363,7 +369,7 @@ public class R4MeasureProcessor {
                 periodEnd);
 
         // populate results from Library $evaluate
-        return preparedContext.sessionFor(context).evaluate(subjects);
+        return MeasureRequests.checked(() -> preparedContext.sessionFor(context).evaluate(subjects));
     }
 
     /**

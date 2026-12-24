@@ -1,0 +1,217 @@
+package org.opencds.cqf.fhir.cr.measure.pipeline
+
+import kotlin.jvm.JvmName
+import org.opencds.cqf.fhir.cr.measure.common.EvaluationError
+import org.opencds.cqf.fhir.cr.measure.common.GroupDef
+import org.opencds.cqf.fhir.cr.measure.common.JvmSerializable
+import org.opencds.cqf.fhir.cr.measure.common.MeasureDef
+import org.opencds.cqf.fhir.cr.measure.common.PopulationDef
+import org.opencds.cqf.fhir.cr.measure.common.StratifierDef
+import org.opencds.cqf.fhir.cr.measure.pipeline.MeasureResult.GroupResult
+import org.opencds.cqf.fhir.cr.measure.pipeline.MeasureResult.Members
+import org.opencds.cqf.fhir.cr.measure.pipeline.MeasureResult.SdeResource
+import org.opencds.cqf.fhir.cr.measure.pipeline.MeasureResult.SdeRow
+import org.opencds.cqf.fhir.cr.measure.pipeline.MeasureResult.StratifierResult
+import org.opencds.cqf.fhir.cr.measure.pipeline.MeasureResult.StratumPopulationRow
+import org.opencds.cqf.fhir.cr.measure.pipeline.MeasureResult.StratumValue
+
+/**
+ * Totals for one measure over any number of members. A cohort can be split, each part accumulated
+ * separately, and the parts merged in any order: the totals are the same as for the whole.
+ *
+ * One member's rows are totals too, of a cohort of one.
+ *
+ * Its size depends on the number of strata and distinct supplemental data values and not on the
+ * number of members, except for subject lists, medians, and criteria stratifiers with a non-boolean
+ * basis.
+ */
+class MeasureAccumulator(@get:JvmName("definition") val definition: MeasureDef) : JvmSerializable {
+
+    internal val groups: List<GroupTotals> = definition.groups.map(::GroupTotals)
+
+    /** By value key, for each supplemental data element. */
+    internal val sdes: List<MutableMap<String, SdeTotal>> = definition.sdes.map { LinkedHashMap() }
+
+    internal var details: IndividualDetails? = null
+        private set
+
+    private val allErrors = ArrayList<EvaluationError>()
+
+    @get:JvmName("errors")
+    val errors: List<EvaluationError>
+        get() = allErrors
+
+    fun add(result: MeasureResult): MeasureAccumulator {
+        result.groups.forEachIndexed { i, group -> groups[i].add(group) }
+        result.sdes.forEach { addSde(it.sde, it.valueKey, SdeTotal(it)) }
+        allErrors += result.errors
+        addDetails(result.details)
+        return this
+    }
+
+    private fun addSde(sde: Int, key: String, total: SdeTotal) {
+        val values = sdes[sde]
+        values[key] = values[key]?.plus(total) ?: total
+    }
+
+    private fun addDetails(other: IndividualDetails?) {
+        if (other != null) {
+            check(details == null) { "An individual report has only one member" }
+            details = other
+        }
+    }
+
+    /** Adds the other's totals to this one. The other must not be used afterwards. */
+    fun merge(other: MeasureAccumulator): MeasureAccumulator {
+        require(definition == other.definition) {
+            "Totals of ${other.definition} cannot be merged into those of $definition"
+        }
+        groups.forEachIndexed { i, group -> group.merge(other.groups[i]) }
+        other.sdes.forEachIndexed { sde, values ->
+            values.forEach { (key, total) -> addSde(sde, key, total) }
+        }
+        allErrors += other.allErrors
+        addDetails(other.details)
+        return this
+    }
+
+    /** Totals for one population, of a group or a stratum. */
+    internal class PopulationTotals(population: PopulationDef) : JvmSerializable {
+        var count = 0
+            private set
+
+        var observationCount = 0
+            private set
+
+        val observations = ObservationTotals(population.aggregateMethod)
+        val subjects = LinkedHashSet<String>()
+        val resources = ArrayList<String>()
+        private val criteriaItems = HashSet<String>()
+
+        /** The number of distinct criteria items, which can be the same for several members. */
+        val distinctCriteriaItems: Int
+            get() = criteriaItems.size
+
+        fun addCount(added: Int) {
+            count += added
+        }
+
+        fun observe(observed: MeasureResult.ObservedValue) {
+            observations.add(observed)
+            observationCount++
+        }
+
+        fun add(row: StratumPopulationRow) {
+            count += row.count
+            criteriaItems += row.criteriaItems
+            row.observations.forEach(observations::add)
+            add(row.members)
+        }
+
+        fun add(members: Members) {
+            subjects += members.subjects
+            resources += members.resources
+        }
+
+        fun merge(other: PopulationTotals) {
+            count += other.count
+            criteriaItems += other.criteriaItems
+            observations.merge(other.observations)
+            observationCount += other.observationCount
+            subjects += other.subjects
+            resources += other.resources
+        }
+    }
+
+    internal class GroupTotals(private val group: GroupDef) : JvmSerializable {
+        val populations: List<PopulationTotals> = group.populations.map(::PopulationTotals)
+        val stratifiers: List<StratifierTotals> =
+            group.stratifiers.map { StratifierTotals(group, it) }
+
+        fun add(result: GroupResult) {
+            populations.forEachIndexed { i, totals ->
+                val type = group.populations[i].type
+                var counted = result.items.count { type in it.populations }
+                for (row in result.observations) {
+                    if (row.population == i) {
+                        totals.observe(row.observed)
+                        counted++
+                    }
+                }
+                totals.addCount(if (group.isBooleanBasis) minOf(counted, 1) else counted)
+            }
+            result.members.forEachIndexed { i, members -> populations[i].add(members) }
+            result.stratifiers.forEachIndexed { i, stratifier -> stratifiers[i].add(stratifier) }
+        }
+
+        fun merge(other: GroupTotals) {
+            merge(populations, other.populations)
+            stratifiers.forEachIndexed { i, stratifier -> stratifier.merge(other.stratifiers[i]) }
+        }
+    }
+
+    internal class StratifierTotals(private val group: GroupDef, stratifier: StratifierDef) :
+        JvmSerializable {
+        private var anyPerItem = false
+
+        // Once any member has values per item, members that have none are left out of the
+        // stratifier.
+        // That is only known when all members have been added, so their strata are kept apart.
+        private val perItem = LinkedHashMap<Set<StratumValue>, List<PopulationTotals>>()
+        private val perSubject = LinkedHashMap<Set<StratumValue>, List<PopulationTotals>>()
+
+        val strata: Map<Set<StratumValue>, List<PopulationTotals>>
+            get() = if (anyPerItem) perItem else perSubject
+
+        init {
+            if (stratifier.isCriteriaStratifier) {
+                // Always has its one stratum, even if no member is in it
+                stratum(perSubject, emptySet())
+            }
+        }
+
+        private fun stratum(
+            strata: MutableMap<Set<StratumValue>, List<PopulationTotals>>,
+            values: Set<StratumValue>,
+        ): List<PopulationTotals> =
+            strata.getOrPut(values) { group.populations.map(::PopulationTotals) }
+
+        fun add(result: StratifierResult) {
+            anyPerItem = anyPerItem || result.perItem
+            for (row in result.strata) {
+                stratum(if (result.perItem) perItem else perSubject, row.values).forEachIndexed {
+                    i,
+                    totals ->
+                    totals.add(row.populations[i])
+                }
+            }
+        }
+
+        fun merge(other: StratifierTotals) {
+            anyPerItem = anyPerItem || other.anyPerItem
+            other.perItem.forEach { (values, totals) -> merge(stratum(perItem, values), totals) }
+            other.perSubject.forEach { (values, totals) ->
+                merge(stratum(perSubject, values), totals)
+            }
+        }
+    }
+
+    internal data class SdeTotal(
+        val display: String?,
+        val count: Long,
+        val resource: SdeResource?,
+    ) : JvmSerializable {
+        constructor(row: SdeRow) : this(row.display, row.count, row.resource)
+
+        fun plus(other: SdeTotal): SdeTotal {
+            // A resource that any member's criteria used is referred to and not contained
+            val merged = if (resource?.json == null) resource else other.resource
+            return SdeTotal(display, count + other.count, merged)
+        }
+    }
+
+    private companion object {
+        fun merge(into: List<PopulationTotals>, from: List<PopulationTotals>) =
+            into.forEachIndexed { i, totals -> totals.merge(from[i]) }
+    }
+}

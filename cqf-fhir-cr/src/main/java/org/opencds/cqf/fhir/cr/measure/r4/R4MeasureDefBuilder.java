@@ -41,6 +41,7 @@ import org.opencds.cqf.fhir.cr.measure.common.InvalidMeasureDefinitionException;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureDef;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureDefBuilder;
 import org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType;
+import org.opencds.cqf.fhir.cr.measure.common.MeasureRequests;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureScoring;
 import org.opencds.cqf.fhir.cr.measure.common.PopulationDef;
 import org.opencds.cqf.fhir.cr.measure.common.SdeDef;
@@ -74,7 +75,11 @@ public class R4MeasureDefBuilder implements MeasureDefBuilder<Measure> {
 
         return new MeasureDef(
                 // We don't need either the version of the "Measure" qualifier here
-                measure.getIdElement(), measure.getUrl(), measure.getVersion(), groups, getSdeDefs(measure));
+                measure.getIdElement().toUnqualifiedVersionless().getValue(),
+                measure.getUrl(),
+                measure.getVersion(),
+                groups,
+                getSdeDefs(measure));
     }
 
     private GroupDef buildGroupDef(
@@ -135,13 +140,13 @@ public class R4MeasureDefBuilder implements MeasureDefBuilder<Measure> {
                 throw new InvalidRequestException("Extension does not contain valueExpression");
             }
 
-            supportingEvidenceDefs.add(new SupportingEvidenceDef(
+            supportingEvidenceDefs.add(MeasureRequests.checked(() -> new SupportingEvidenceDef(
                     expressionValue.getExpression(),
                     EXT_SUPPORTING_EVIDENCE_URL,
                     expressionValue.getDescription(),
                     expressionValue.getName(),
                     expressionValue.getLanguage(),
-                    extractConceptDefFromExpression(expressionValue)));
+                    extractConceptDefFromExpression(expressionValue))));
         }
 
         return supportingEvidenceDefs;

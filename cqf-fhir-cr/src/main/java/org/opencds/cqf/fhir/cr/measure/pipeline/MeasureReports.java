@@ -7,6 +7,7 @@ import java.util.function.Supplier;
 import org.opencds.cqf.cql.engine.runtime.Interval;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureReportBuilder;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureReportType;
+import org.opencds.cqf.fhir.cr.measure.common.MeasureRequests;
 
 /**
  * Takes members through a {@link MeasurePipeline} and has the results written as reports of a FHIR
@@ -46,14 +47,19 @@ public final class MeasureReports<M, R> {
      */
     public List<ScoredReport<R>> all(MemberResults members) {
         var reports = new ArrayList<ScoredReport<R>>();
-        pipeline.run(members, (subjectId, scored) -> reports.addAll(write(subjectId, scored)));
-        return reports;
+        return MeasureRequests.checked(() -> {
+            pipeline.run(members, (subjectId, scored) -> reports.addAll(write(subjectId, scored)));
+            return reports;
+        });
     }
 
     /** The first report, or one that is about nobody if there are no members. */
     public ScoredReport<R> first(MemberResults members) {
         var reports = all(members);
-        return reports.isEmpty() ? write(null, pipeline.total(members)).get(0) : reports.get(0);
+        return reports.isEmpty()
+                ? MeasureRequests.checked(() -> write(null, pipeline.total(members)))
+                        .get(0)
+                : reports.get(0);
     }
 
     private List<ScoredReport<R>> write(@Nullable String subjectId, List<ScoredMeasure> scored) {

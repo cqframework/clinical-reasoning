@@ -322,7 +322,7 @@ Each layer has one job at one level of abstraction. If you need "and" to describ
 - May use extended domain representations for internal concerns (e.g., CQL evaluation results, stratification state)
 - Contains no version-specific FHIR imports
 - Throws domain exceptions, never HTTP exceptions
-- Lives in `common/` packages
+- Lives in `common/` packages, and for measure evaluation in the module `cqf-fhir-cr-measure`
 
 **5. FHIR Translation - Outbound (Denormalization)**
 
@@ -351,7 +351,7 @@ The `$evaluate-measure` operation demonstrates how these layers apply concretely
 
 #### Measure Evaluation Pipeline
 
-Measure evaluation is a flow of data in one direction, in `org.opencds.cqf.fhir.cr.measure.pipeline`:
+Measure evaluation is a flow of data in one direction. The stages from the definition to the score are the module `cqf-fhir-cr-measure`, and `cqf-fhir-cr` has both ends:
 
 ```
 Measure ─ def builder ─> MeasureDef                                       (FHIR version → neutral)
@@ -366,6 +366,7 @@ ScoredMeasure ─ report builder ─> MeasureReport                           (n
 - **An individual report is an early exit.** Its rows are scored without those of other members. All other reports need totals over the rows. Nothing else is kept of a member, so memory does not grow with the CQL results of the whole cohort.
 - **Definitions do not change.** `MeasureDef` and its parts describe the measure and never hold results.
 - **Only the ends know a FHIR version.** Membership, strata, totals and scores are the same for all versions. Report builders write down a `ScoredMeasure` and calculate nothing.
+- **The core has no FHIR library.** `cqf-fhir-cr-measure` is common Kotlin, for the JVM and JavaScript, and only depends on the CQL engine. It reads FHIR values as CQL returns them. What takes a library, such as writing a resource as JSON, is behind `FhirModel`, which `HapiFhirModel` implements.
 - **No CQL value or FHIR resource crosses a stage.** Rows and totals are serializable, so a cohort can be divided between processes and the totals merged in any order.
 
 | Type | Role |
@@ -381,7 +382,9 @@ An `EvaluationError` has the stage, the member if it concerns only one, and the 
 
 CQL evaluates each population's criteria on its own. How populations relate, such as that only items in the denominator count in the numerator, is decided after that by `SubjectMembership`, and always as the measure's scoring requires. There is no option to turn this off. To see intermediate results, take the CQL results, which are the stage before it, or have expressions reported with the supporting evidence extension.
 
-`ArchitectureTest` fails the build when a definition gets mutable state, the core depends on a FHIR version, or a report builder depends on evaluation. `SplitInvarianceTest` checks that merged parts give the same report as the whole.
+`ArchitectureTest` fails the build when a definition gets mutable state, the core depends on a FHIR version or library, or a report builder depends on evaluation. `SplitInvarianceTest` checks that merged parts give the same report as the whole.
+
+How members are counted and scored is tested in `cqf-fhir-cr-measure`, on the JVM and on Node.js, with CQL values that the tests write themselves. Measures with real CQL and FHIR resources are tested in `cqf-fhir-cr`, where `FhirValuesContractTest` checks that the hand-written values are like those that CQL evaluation makes. Run the former with `./gradlew :cqf-fhir-cr-measure:allTests`. After a change to its npm dependencies, run `./gradlew kotlinUpgradeYarnLock` and commit `kotlin-js-store/yarn.lock`.
 
 #### Error Architecture
 

@@ -17,12 +17,14 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.opencds.cqf.fhir.cql.Engines;
 import org.opencds.cqf.fhir.cr.measure.MeasureEvaluationOptions;
+import org.opencds.cqf.fhir.cr.measure.common.HapiFhirModel;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureEvalType;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureReportType;
 import org.opencds.cqf.fhir.cr.measure.common.SupportingEvidenceMode;
 import org.opencds.cqf.fhir.cr.measure.pipeline.EvaluationPlan;
 import org.opencds.cqf.fhir.cr.measure.pipeline.EvidenceEncoder;
 import org.opencds.cqf.fhir.cr.measure.pipeline.MeasureAccumulator;
+import org.opencds.cqf.fhir.cr.measure.pipeline.MeasureCollectors;
 import org.opencds.cqf.fhir.cr.measure.pipeline.MeasurePipeline;
 import org.opencds.cqf.fhir.cr.measure.pipeline.MeasureScorer;
 import org.opencds.cqf.fhir.cr.measure.pipeline.MemberResults;
@@ -102,11 +104,12 @@ class SplitInvarianceTest {
     }
 
     private static MeasureAccumulator total(EvaluationPlan plan, List<SubjectResult> results) {
-        return results.stream().collect(MeasurePipeline.toAccumulators(plan)).get(0);
+        return results.stream().collect(MeasureCollectors.toAccumulators(plan)).get(0);
     }
 
     private static MeasurePipeline pipeline(EvaluationPlan plan) {
-        return new MeasurePipeline(FHIR_CONTEXT, plan, new R4PopulationBasisValidator(), EvidenceEncoder.NONE);
+        return new MeasurePipeline(
+                new HapiFhirModel(FHIR_CONTEXT), plan, new R4PopulationBasisValidator(), EvidenceEncoder.NONE);
     }
 
     private static MeasureReport report(EvaluationPlan plan, Measure measure, MeasureAccumulator totals) {

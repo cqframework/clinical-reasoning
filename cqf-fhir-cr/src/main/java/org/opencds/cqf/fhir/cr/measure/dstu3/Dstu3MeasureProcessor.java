@@ -23,12 +23,13 @@ import org.opencds.cqf.fhir.cql.EngineFactoryProvider;
 import org.opencds.cqf.fhir.cql.LibraryEngine;
 import org.opencds.cqf.fhir.cql.RepositoryEngineFactoryProvider;
 import org.opencds.cqf.fhir.cr.measure.MeasureEvaluationOptions;
-import org.opencds.cqf.fhir.cr.measure.common.CqlPlan;
 import org.opencds.cqf.fhir.cr.measure.common.CqlPlan.PlannedMeasure;
+import org.opencds.cqf.fhir.cr.measure.common.HapiFhirModel;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureEvalType;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureProcessorTimeUtils;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureReportType;
-import org.opencds.cqf.fhir.cr.measure.common.MeasureSession;
+import org.opencds.cqf.fhir.cr.measure.common.MeasureRequests;
+import org.opencds.cqf.fhir.cr.measure.common.MeasureSessions;
 import org.opencds.cqf.fhir.cr.measure.common.SubjectProvider;
 import org.opencds.cqf.fhir.cr.measure.pipeline.EvaluationPlan;
 import org.opencds.cqf.fhir.cr.measure.pipeline.EvidenceEncoder;
@@ -120,23 +121,23 @@ public class Dstu3MeasureProcessor {
                     this.repository, new InMemoryFhirRepository(this.repository.fhirContext(), additionalData));
         }
         var subjects = subjectProvider.getSubjects(actualRepo, subjectIds).toList();
-        var evalType = getMeasureEvalType(reportType, subjects);
+        var evalType = MeasureRequests.evalType(reportType, subjects);
         var context = engines.engineFactory(
                         this.repository, this.measureEvaluationOptions.getEvaluationSettings(), additionalData)
                 .engineFor(null);
 
         var measureDef = new Dstu3MeasureDefBuilder().build(measure);
-        var cqlPlan = CqlPlan.of(
+        var cqlPlan = MeasureSessions.plan(
                 List.of(new PlannedMeasure(
                         measureDef, getLibraryVersionIdentifier(measure).getId())),
                 measurementPeriodParams,
                 parameters);
-        var session = new MeasureSession(
+        var session = MeasureSessions.open(
                 cqlPlan, context, getLibraryEngine(), parameters == null ? Map.of() : resolveParameterMap(parameters));
 
         var plan = new EvaluationPlan(cqlPlan, evalType, measureEvaluationOptions.getSupportingEvidenceMode());
-        var pipeline =
-                new MeasurePipeline(fhirContext, plan, new Dstu3PopulationBasisValidator(), EvidenceEncoder.NONE);
+        var pipeline = new MeasurePipeline(
+                new HapiFhirModel(fhirContext), plan, new Dstu3PopulationBasisValidator(), EvidenceEncoder.NONE);
 
         var reports = new MeasureReports<>(
                 List.of(measure),
@@ -165,14 +166,6 @@ public class Dstu3MeasureProcessor {
         var library = this.repository.read(Library.class, reference.getReferenceElement());
 
         return new VersionedIdentifier().withId(library.getName()).withVersion(library.getVersion());
-    }
-
-    private MeasureEvalType getMeasureEvalType(String reportType, List<String> subjectIds) {
-        return MeasureEvalType.fromCode(reportType)
-                .orElse(
-                        subjectIds == null || subjectIds.isEmpty() || subjectIds.get(0) == null
-                                ? MeasureEvalType.POPULATION
-                                : MeasureEvalType.SUBJECT);
     }
 
     private void checkMeasureLibrary(Measure measure) {

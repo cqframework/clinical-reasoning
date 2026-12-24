@@ -20,8 +20,6 @@ import org.cqframework.cql.cql2elm.model.CompiledLibrary;
 import org.hl7.elm.r1.Library;
 import org.hl7.elm.r1.ValueSetDef;
 import org.hl7.elm.r1.VersionedIdentifier;
-import org.hl7.fhir.r4.model.IdType;
-import org.hl7.fhir.r4.model.ResourceType;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -82,7 +80,7 @@ class MeasureLibraryPreValidatorTest {
     @Test
     void cleanLibrary_withNoValueSets_passes() {
         var details = detailsFor(LIB_A, MEASURE_DEF_A);
-        when(libraryManager.resolveLibrary(eq(LIB_A), anyList())).thenReturn(compiledWithoutValueSets());
+        when(libraryManager.resolveLibrary(eq(LIB_A), anyList(), any())).thenReturn(compiledWithoutValueSets());
         var resultsBuilder = CompositeEvaluationResultsPerMeasure.builder();
 
         var failed = subject.validate(details, resultsBuilder);
@@ -97,7 +95,7 @@ class MeasureLibraryPreValidatorTest {
         var details = detailsFor(LIB_A, MEASURE_DEF_A);
         var compileError = new CqlSemanticException(
                 "symbol foo not defined", null, CqlCompilerException.ErrorSeverity.Error, null);
-        when(libraryManager.resolveLibrary(eq(LIB_A), anyList())).thenAnswer(inv -> {
+        when(libraryManager.resolveLibrary(eq(LIB_A), anyList(), any())).thenAnswer(inv -> {
             List<CqlCompilerException> errors = inv.getArgument(1);
             errors.add(compileError);
             return compiledWithoutValueSets();
@@ -119,7 +117,7 @@ class MeasureLibraryPreValidatorTest {
         var warning =
                 new CqlSemanticException("deprecated function", null, CqlCompilerException.ErrorSeverity.Warning, null);
         var info = new CqlSemanticException("info note", null, CqlCompilerException.ErrorSeverity.Info, null);
-        when(libraryManager.resolveLibrary(eq(LIB_A), anyList())).thenAnswer(inv -> {
+        when(libraryManager.resolveLibrary(eq(LIB_A), anyList(), any())).thenAnswer(inv -> {
             List<CqlCompilerException> errors = inv.getArgument(1);
             errors.add(warning);
             errors.add(info);
@@ -136,7 +134,7 @@ class MeasureLibraryPreValidatorTest {
     @Test
     void unresolvableValueSet_flagsLibraryAndRecordsError() {
         var details = detailsFor(LIB_A, MEASURE_DEF_A);
-        when(libraryManager.resolveLibrary(eq(LIB_A), anyList()))
+        when(libraryManager.resolveLibrary(eq(LIB_A), anyList(), any()))
                 .thenReturn(compiledWithValueSets("http://example.com/ValueSet/missing"));
         when(terminologyProvider.expand(any(ValueSetInfo.class)))
                 .thenThrow(
@@ -155,7 +153,7 @@ class MeasureLibraryPreValidatorTest {
     @Test
     void resolveLibraryThrowing_fallsThroughToRuntime() {
         var details = detailsFor(LIB_A, MEASURE_DEF_A);
-        when(libraryManager.resolveLibrary(eq(LIB_A), anyList()))
+        when(libraryManager.resolveLibrary(eq(LIB_A), anyList(), any()))
                 .thenThrow(new IllegalStateException("hard library-resolution failure"));
         var resultsBuilder = CompositeEvaluationResultsPerMeasure.builder();
 
@@ -169,7 +167,7 @@ class MeasureLibraryPreValidatorTest {
     @Test
     void firstValueSetFailure_shortCircuitsRemainingChecks() {
         var details = detailsFor(LIB_A, MEASURE_DEF_A);
-        when(libraryManager.resolveLibrary(eq(LIB_A), anyList()))
+        when(libraryManager.resolveLibrary(eq(LIB_A), anyList(), any()))
                 .thenReturn(compiledWithValueSets(
                         "http://example.com/ValueSet/missing-1", "http://example.com/ValueSet/missing-2"));
         when(terminologyProvider.expand(any(ValueSetInfo.class)))
@@ -195,7 +193,7 @@ class MeasureLibraryPreValidatorTest {
         library.setValueSets(valueSets);
         var compiled = new CompiledLibrary();
         compiled.setLibrary(library);
-        when(libraryManager.resolveLibrary(eq(LIB_A), anyList())).thenReturn(compiled);
+        when(libraryManager.resolveLibrary(eq(LIB_A), anyList(), any())).thenReturn(compiled);
         var resultsBuilder = CompositeEvaluationResultsPerMeasure.builder();
 
         var failed = subject.validate(details, resultsBuilder);
@@ -209,10 +207,10 @@ class MeasureLibraryPreValidatorTest {
     void multipleLibraries_isolation_onlyFailingOneFlagged() {
         var details =
                 Map.of(LIB_A, List.of(MEASURE_DEF_A), LIB_B, List.of(MEASURE_DEF_B), LIB_C, List.of(MEASURE_DEF_C));
-        when(libraryManager.resolveLibrary(eq(LIB_A), anyList())).thenReturn(compiledWithoutValueSets());
-        when(libraryManager.resolveLibrary(eq(LIB_B), anyList()))
+        when(libraryManager.resolveLibrary(eq(LIB_A), anyList(), any())).thenReturn(compiledWithoutValueSets());
+        when(libraryManager.resolveLibrary(eq(LIB_B), anyList(), any()))
                 .thenReturn(compiledWithValueSets("http://example.com/ValueSet/b-missing"));
-        when(libraryManager.resolveLibrary(eq(LIB_C), anyList())).thenReturn(compiledWithoutValueSets());
+        when(libraryManager.resolveLibrary(eq(LIB_C), anyList(), any())).thenReturn(compiledWithoutValueSets());
         when(terminologyProvider.expand(any(ValueSetInfo.class)))
                 .thenThrow(new IllegalArgumentException(
                         "Unable to locate ValueSet http://example.com/ValueSet/b-missing"));
@@ -236,7 +234,7 @@ class MeasureLibraryPreValidatorTest {
     }
 
     private static MeasureDef measureDef(String id) {
-        return MeasureDef.fromIdAndUrl(new IdType(ResourceType.Measure.name(), id), "http://example.com/Measure/" + id);
+        return MeasureDef.fromIdAndUrl("Measure/" + id, "http://example.com/Measure/" + id);
     }
 
     private static CompiledLibrary compiledWithoutValueSets() {

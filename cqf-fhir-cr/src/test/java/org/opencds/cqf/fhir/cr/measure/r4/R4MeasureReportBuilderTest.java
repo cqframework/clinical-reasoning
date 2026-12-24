@@ -17,7 +17,6 @@ import org.hl7.fhir.r4.model.CodeableConcept;
 import org.hl7.fhir.r4.model.Coding;
 import org.hl7.fhir.r4.model.DecimalType;
 import org.hl7.fhir.r4.model.Element;
-import org.hl7.fhir.r4.model.IdType;
 import org.hl7.fhir.r4.model.ListResource;
 import org.hl7.fhir.r4.model.Measure;
 import org.hl7.fhir.r4.model.MeasureReport;
@@ -65,7 +64,7 @@ class R4MeasureReportBuilderTest {
 
     private MeasureReport build(MeasureReportType type, Group... groups) {
         var definition = new MeasureDef(
-                new IdType("Measure", "m"),
+                "Measure/m",
                 measure.getUrl(),
                 null,
                 Arrays.stream(groups).map(Group::def).toList(),

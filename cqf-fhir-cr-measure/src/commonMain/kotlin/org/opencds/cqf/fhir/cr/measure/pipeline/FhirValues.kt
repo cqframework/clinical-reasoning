@@ -1,0 +1,106 @@
+package org.opencds.cqf.fhir.cr.measure.pipeline
+
+import org.opencds.cqf.cql.engine.runtime.Boolean as CqlBoolean
+import org.opencds.cqf.cql.engine.runtime.ClassInstance
+import org.opencds.cqf.cql.engine.runtime.Code
+import org.opencds.cqf.cql.engine.runtime.Decimal
+import org.opencds.cqf.cql.engine.runtime.Integer
+import org.opencds.cqf.cql.engine.runtime.Long as CqlLong
+import org.opencds.cqf.cql.engine.runtime.String as CqlString
+import org.opencds.cqf.fhir.cr.measure.common.FhirModel
+import org.opencds.cqf.fhir.cr.measure.common.MeasureValidationException
+import org.opencds.cqf.fhir.cr.measure.common.firstOf
+import org.opencds.cqf.fhir.cr.measure.common.isFhirPrimitive
+import org.opencds.cqf.fhir.cr.measure.common.isFhirType
+import org.opencds.cqf.fhir.cr.measure.common.primitiveText
+import org.opencds.cqf.fhir.cr.measure.common.reference
+import org.opencds.cqf.fhir.cr.measure.common.textOf
+import org.opencds.cqf.fhir.cr.measure.common.typeName
+
+/**
+ * Reduces CQL results to the keys and text that rows hold. After this nothing in the pipeline
+ * depends on the FHIR version, until a report is rendered.
+ */
+class FhirValues(private val model: FhirModel) {
+
+    /**
+     * A value as strata and supplemental data show it.
+     *
+     * @param key the same for values that count as equal
+     * @param resource set when the value is a resource
+     */
+    data class Described(val key: String, val text: String?, val resource: ClassInstance?)
+
+    fun describe(value: Any?): Described =
+        Described(key(value), text(value), (value as? ClassInstance)?.takeIf(model::isResource))
+
+    /**
+     * What an item of a population is counted by: the reference of a resource, and otherwise the
+     * value as text.
+     */
+    internal fun itemKey(item: Any?): String? =
+        (item as? ClassInstance)?.reference ?: item?.toString()
+
+    /** Whether [itemKey] of the value identifies it wherever it occurs. */
+    internal fun hasId(value: Any?): Boolean = (value as? ClassInstance)?.reference != null
+
+    internal fun isResource(value: Any?): Boolean =
+        value is ClassInstance && model.isResource(value)
+
+    internal fun toJson(resource: ClassInstance): String = model.toJson(resource)
+
+    private fun key(value: Any?): String =
+        when {
+            value is Code -> "code-${value.code}"
+            value !is ClassInstance -> plainText(value)
+            // ASSUMPTION: a stratifier or supplemental data element doesn't have different systems
+            // with
+            // the same code
+            value.isFhirType("Coding") -> "coding-${value.textOf("code")}"
+            value.isFhirType("CodeableConcept") -> "codeable-concept-${codeOfConcept(value)}"
+            value.isFhirPrimitive -> "primitive-${value.primitiveText}"
+            else ->
+                text(value)
+                    // Not the value itself, whose text can be long
+                    ?: throw MeasureValidationException(
+                        "found a null key for a value of type: ${value.typeName}"
+                    )
+        }
+
+    private fun text(value: Any?): String? =
+        when {
+            value is Code -> value.code
+            value is Iterable<*> && value.iterator().hasNext() ->
+                value.take(MAX_LISTED_VALUES).joinToString(",") { text(it).toString() }
+            value !is ClassInstance -> plainText(value)
+            value.isFhirType("Coding") -> value.textOf("code")
+            value.isFhirType("CodeableConcept") -> codeOfConcept(value)
+            value.isFhirType("Identifier") -> value.textOf("value")
+            value.isFhirPrimitive -> value.primitiveText
+            model.isResource(value) -> value.reference
+            else -> value.toString()
+        }
+
+    /**
+     * CQL's own text form of a value adds formatting, such as the quotes around a string. Members
+     * with a null, or an empty list, are in a stratum of their own.
+     */
+    private fun plainText(value: Any?): String =
+        when (value) {
+            null -> "null"
+            is CqlString -> value.value
+            is CqlBoolean -> value.value.toString()
+            is Integer -> value.value.toString()
+            is CqlLong -> value.value.toString()
+            is Decimal -> value.value.toString()
+            is Iterable<*> -> if (value.iterator().hasNext()) value.toString() else "empty"
+            else -> value.toString()
+        }
+
+    private fun codeOfConcept(concept: ClassInstance): String? =
+        (concept.firstOf("coding") as? ClassInstance)?.textOf("code")
+
+    private companion object {
+        const val MAX_LISTED_VALUES = 5
+    }
+}

@@ -3,6 +3,7 @@ package org.opencds.cqf.fhir.cr.measure.pipeline;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -94,6 +95,36 @@ class FhirValuesContractTest {
         var described = version.values().describe(version.cql(value));
         assertEquals(key, described.getKey());
         assertEquals(text, described.getText());
+    }
+
+    /** What stratifiers can return besides codes and primitives. Equal values are in one stratum. */
+    @Test
+    void elementsAreGroupedByContentAndShownShort() {
+        var low = new org.hl7.fhir.r4.model.Quantity()
+                .setValue(new BigDecimal("5.0"))
+                .setUnit("mg");
+        var high = new org.hl7.fhir.r4.model.Quantity().setValue(10).setCode("mg");
+        assertElement("5.0 mg", low, low.copy());
+        assertElement("10 mg", high, high.copy());
+        assertElement(
+                "5.0 mg - 10 mg",
+                new org.hl7.fhir.r4.model.Range().setLow(low).setHigh(high),
+                new org.hl7.fhir.r4.model.Range().setLow(low).setHigh(high));
+        assertElement(
+                "Location/1",
+                new org.hl7.fhir.r4.model.Reference("Location/1"),
+                new org.hl7.fhir.r4.model.Reference("Location/1"));
+
+        var otherSystem = low.copy().setSystem("http://example.com");
+        assertNotEquals(
+                R4.values().describe(R4.cql(low)).getKey(),
+                R4.values().describe(R4.cql(otherSystem)).getKey());
+    }
+
+    private static void assertElement(String text, IBase value, IBase equal) {
+        var described = R4.values().describe(R4.cql(value));
+        assertEquals(text, described.getText());
+        assertEquals(described.getKey(), R4.values().describe(R4.cql(equal)).getKey());
     }
 
     static Stream<Arguments> cqlValues() {

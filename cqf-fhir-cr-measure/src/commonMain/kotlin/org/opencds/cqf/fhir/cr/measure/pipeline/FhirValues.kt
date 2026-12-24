@@ -59,6 +59,8 @@ class FhirValues(private val model: FhirModel) {
             value.isFhirType("Coding") -> "coding-${value.textOf("code")}"
             value.isFhirType("CodeableConcept") -> "codeable-concept-${codeOfConcept(value)}"
             value.isFhirPrimitive -> "primitive-${value.primitiveText}"
+            // Everything in it, because its text leaves out what rarely differs
+            value.typeName in SHORTENED_TYPES -> value.toString()
             else ->
                 text(value)
                     // Not the value itself, whose text can be long
@@ -78,7 +80,7 @@ class FhirValues(private val model: FhirModel) {
             value.isFhirType("Identifier") -> value.textOf("value")
             value.isFhirPrimitive -> value.primitiveText
             model.isResource(value) -> value.reference
-            else -> value.toString()
+            else -> textOfElement(value) ?: value.toString()
         }
 
     /**
@@ -97,10 +99,37 @@ class FhirValues(private val model: FhirModel) {
             else -> value.toString()
         }
 
+    /** For the other types that stratifiers can return, or null if it has nothing to show. */
+    private fun textOfElement(value: ClassInstance): String? =
+        when {
+            value.isFhirType("Quantity") -> quantity(value)
+            value.isFhirType("Range") -> {
+                val low = (value["low"] as? ClassInstance)?.let(::quantity)
+                val high = (value["high"] as? ClassInstance)?.let(::quantity)
+                if (low == null && high == null) null
+                else "${low.orEmpty()} - ${high.orEmpty()}".trim()
+            }
+            value.isFhirType("Reference") -> value.textOf("reference") ?: value.textOf("display")
+            else -> null
+        }
+
+    /** Such as `>= 5.0 mg`. */
+    private fun quantity(value: ClassInstance): String? =
+        value.textOf("value")?.let { number ->
+            listOfNotNull(
+                    value.textOf("comparator"),
+                    number,
+                    value.textOf("unit") ?: value.textOf("code"),
+                )
+                .joinToString(" ")
+        }
+
     private fun codeOfConcept(concept: ClassInstance): String? =
         (concept.firstOf("coding") as? ClassInstance)?.textOf("code")
 
     private companion object {
         const val MAX_LISTED_VALUES = 5
+
+        val SHORTENED_TYPES = setOf("Quantity", "Range", "Reference")
     }
 }

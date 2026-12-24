@@ -37,6 +37,7 @@ import org.opencds.cqf.fhir.cr.measure.common.PopulationBasisValidator;
 import org.opencds.cqf.fhir.cr.measure.common.PopulationDef;
 import org.opencds.cqf.fhir.cr.measure.common.QuantityDef;
 import org.opencds.cqf.fhir.cr.measure.common.SubjectMembership;
+import org.opencds.cqf.fhir.cr.measure.common.SupportingEvidenceDef;
 import org.opencds.cqf.fhir.cr.measure.common.SupportingEvidenceMode;
 import org.opencds.cqf.fhir.cr.measure.pipeline.IndividualDetails.ComplianceDates;
 import org.opencds.cqf.fhir.cr.measure.pipeline.IndividualDetails.PopulationDetails;
@@ -45,6 +46,7 @@ import org.opencds.cqf.fhir.cr.measure.pipeline.MeasureResult.ItemRow;
 import org.opencds.cqf.fhir.cr.measure.pipeline.MeasureResult.Members;
 import org.opencds.cqf.fhir.cr.measure.pipeline.MeasureResult.ObservationRow;
 import org.opencds.cqf.fhir.cr.measure.pipeline.MeasureResult.ObservedValue;
+import org.opencds.cqf.fhir.cr.measure.pipeline.MeasureResult.StratifierResult;
 
 /**
  * Evaluates one member against one group. It holds CQL values, and lives only until the member's
@@ -256,7 +258,7 @@ final class GroupEvaluation {
         return plan.listsMembers() ? new Members(Set.of(subjectId), List.copyOf(resources)) : Members.NONE;
     }
 
-    GroupResult rows() {
+    GroupResult rows(MemberErrors errors) {
         if (!valid) {
             return new GroupResult(List.of(), List.of(), List.of(), List.of());
         }
@@ -264,7 +266,10 @@ final class GroupEvaluation {
         return new GroupResult(
                 itemRows(),
                 observationRows(),
-                group.stratifiers().stream().map(stratification::stratify).toList(),
+                group.stratifiers().stream()
+                        .map(stratifier -> errors.orElse(
+                                new StratifierResult(false, List.of()), () -> stratification.stratify(stratifier)))
+                        .toList(),
                 plan.listsMembers()
                         ? group.populations().stream().map(this::membersOf).toList()
                         : List.of());
@@ -308,21 +313,25 @@ final class GroupEvaluation {
                 .toList());
     }
 
-    List<PopulationDetails> details() {
+    List<PopulationDetails> details(MemberErrors errors) {
         return group.populations().stream()
                 .map(population -> new PopulationDetails(
                         evaluatedReferences(population),
                         // The list has a null for each result that cannot be shown
                         population.getSupportingEvidenceDefs().stream()
-                                .map(evidence -> {
-                                    var result = results.get(evidence.getExpression());
-                                    return plan.evidenceMode() == SupportingEvidenceMode.OFF
-                                            ? null
-                                            : evidenceEncoder.encode(evidence, result == null ? null : result.raw());
-                                })
+                                .map(evidence -> errors.orElse(null, () -> encode(evidence)))
                                 .toList(),
                         population.type() == DATEOFCOMPLIANCE ? complianceDates : null))
                 .toList();
+    }
+
+    @Nullable
+    private String encode(SupportingEvidenceDef evidence) {
+        if (plan.evidenceMode() == SupportingEvidenceMode.OFF) {
+            return null;
+        }
+        var result = results.get(evidence.getExpression());
+        return evidenceEncoder.encode(evidence, result == null ? null : result.raw());
     }
 
     /** The resources that CQL used to decide who is in the population. */

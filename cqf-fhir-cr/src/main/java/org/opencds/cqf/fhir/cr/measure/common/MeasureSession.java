@@ -167,10 +167,8 @@ public final class MeasureSession {
                 addLibraryResults(libraryId, subjectId, subject.getLeft(), results, resultsBuilder);
             }
         } catch (Exception e) {
-            // If there's any error we didn't anticipate, catch it here:
-            var error = EXCEPTION_FOR_SUBJECT_ID_MESSAGE_TEMPLATE.formatted(subjectId, e.getMessage());
-            resultsBuilder.addErrors(details.getAllMeasureDefs(), error);
-            logger.error(error, e);
+            // Nothing could be evaluated, so this concerns every measure
+            addError(details.getAllMeasureDefs(), subjectId, e, resultsBuilder);
         } finally {
             engine.getState().exitContext(isEnteredContext);
         }
@@ -183,35 +181,48 @@ public final class MeasureSession {
             EvaluationResults results,
             CompositeEvaluationResultsPerMeasure.Builder resultsBuilder) {
 
+        var measureDefs = details.getMeasureDefsForLibrary(libraryId);
         if (!results.containsResultsFor(libraryId) && !results.containsExceptionsFor(libraryId)) {
-            throw new InternalErrorException(
-                    "Evaluation result in versionless search not found for identifier with ID: %s"
-                            .formatted(libraryId.getId()));
+            addError(
+                    measureDefs,
+                    subjectId,
+                    new InternalErrorException(
+                            "Evaluation result in versionless search not found for identifier with ID: %s"
+                                    .formatted(libraryId.getId())),
+                    resultsBuilder);
+            return;
         }
 
-        var measureDefs = details.getMeasureDefsForLibrary(libraryId);
         var result = results.getResultFor(libraryId);
         var exception = results.getExceptionFor(libraryId);
-
-        // Skip functions when the library itself failed for this subject. They would fail on the missing
-        // expression results, which hides the underlying cause and, by escaping to the caller's catch,
-        // records the error against measures of other libraries.
-        final Map<MeasureDef, List<CqlEvaluationResult>> functionResults = exception == null
-                ? functionHandlers
-                        .computeIfAbsent(libraryId, id -> new FunctionEvaluationHandler(engine, id, measureDefs))
-                        .cqlFunctionEvaluation(result, subjectType)
-                : Map.of();
-
-        for (MeasureDef measureDef : measureDefs) {
-            resultsBuilder.addResult(
-                    measureDef, subjectId, result, functionResults.getOrDefault(measureDef, List.of()));
-        }
-
         if (exception != null) {
-            var error = EXCEPTION_FOR_SUBJECT_ID_MESSAGE_TEMPLATE.formatted(subjectId, exception.getMessage());
-            resultsBuilder.addErrors(measureDefs, error);
-            logger.error(error, exception);
+            // Functions would fail on the missing expression results, which hides the underlying cause
+            measureDefs.forEach(measureDef -> resultsBuilder.addResult(measureDef, subjectId, result, List.of()));
+            addError(measureDefs, subjectId, exception, resultsBuilder);
+            return;
         }
+
+        var functions = functionHandlers.computeIfAbsent(libraryId, id -> new FunctionEvaluationHandler(engine, id));
+        functions.startSubject();
+        for (MeasureDef measureDef : measureDefs) {
+            // What is wrong with one measure does not concern the others, even in the same library
+            try {
+                resultsBuilder.addResult(
+                        measureDef, subjectId, result, functions.evaluate(measureDef, result, subjectType));
+            } catch (Exception e) {
+                addError(List.of(measureDef), subjectId, e, resultsBuilder);
+            }
+        }
+    }
+
+    private static void addError(
+            List<MeasureDef> measureDefs,
+            String subjectId,
+            Throwable exception,
+            CompositeEvaluationResultsPerMeasure.Builder resultsBuilder) {
+        var error = EXCEPTION_FOR_SUBJECT_ID_MESSAGE_TEMPLATE.formatted(subjectId, exception.getMessage());
+        resultsBuilder.addErrors(measureDefs, error);
+        logger.error(error, exception);
     }
 
     static Pair<String, String> getSubjectTypeAndId(String subjectId) {

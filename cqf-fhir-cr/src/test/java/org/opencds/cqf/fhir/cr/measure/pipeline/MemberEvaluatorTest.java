@@ -19,6 +19,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import org.hl7.fhir.r4.model.Encounter;
+import org.hl7.fhir.r4.model.Identifier;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.opencds.cqf.fhir.cr.measure.common.ContinuousVariableObservationAggregateMethod;
@@ -371,5 +372,38 @@ class MemberEvaluatorTest {
             assertEquals(1, scored.errors().size());
             assertEquals(0, count(scored, INITIALPOPULATION));
         }
+    }
+
+    /** An identifier without a value cannot be told apart from others, in a stratum or as data. */
+    @Test
+    void whatFailsForOneMemberConcernsNothingElse() {
+        var measure = new TestMeasure(MeasureScoring.COHORT, "boolean")
+                .populations(INITIALPOPULATION)
+                .stratifier("Id")
+                .sde("Data")
+                .sde("Other data");
+        measure.member("1")
+                .in(INITIALPOPULATION)
+                .returned("Id", new Identifier())
+                .returned("Data", new Identifier())
+                .returned("Other data", "a")
+                .and("2")
+                .in(INITIALPOPULATION)
+                .returned("Id", new Identifier().setValue("x"))
+                .returned("Data", new Identifier().setValue("x"))
+                .returned("Other data", "a");
+
+        var scored = measure.score(MeasureEvalType.POPULATION);
+        assertEquals(1, scored.errors().size(), scored.errors().toString());
+        assertTrue(scored.errors().get(0).contains("Patient/1"));
+        var group = scored.groups().get(0);
+        assertEquals(2, group.populations().get(0).count());
+        assertEquals(1, group.stratifiers().get(0).strata().size());
+        assertEquals(1, scored.sdes().get(0).values().get(0).count());
+        assertEquals(2, scored.sdes().get(1).values().get(0).count());
+
+        var individuals = measure.all(MeasureEvalType.SUBJECT);
+        assertEquals(1, individuals.get(0).errors().size());
+        assertEquals(List.of(), individuals.get(1).errors());
     }
 }

@@ -1,5 +1,8 @@
 package org.opencds.cqf.fhir.cr.measure.r4;
 
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.util.List;
 import org.hl7.fhir.r4.model.MeasureReport.MeasureReportStatus;
 import org.junit.jupiter.api.Test;
 import org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType;
@@ -73,5 +76,32 @@ class MultiMeasureIsolationTest {
                 .population(MeasurePopulationType.INITIALPOPULATION)
                 .up()
                 .firstStratifier();
+    }
+
+    /** The broken measure uses the same library as C, and A has its own. */
+    @Test
+    void oneInvalidMeasureDoesNotPoisonSiblings() {
+        var then = GIVEN_REPO
+                .when()
+                .measureId("MultiMeasureCleanA")
+                .measureId("MultiMeasureBrokenStratifier")
+                .measureId("MultiMeasureCleanC")
+                .periodStart("2024-01-01")
+                .periodEnd("2024-12-31")
+                .reportType("population")
+                .evaluate()
+                .then()
+                .hasMeasureReportCount(3);
+
+        then.measureReport("http://example.com/Measure/MultiMeasureBrokenStratifier")
+                .hasMeasureReportStatus(MeasureReportStatus.ERROR)
+                .hasContainedOperationOutcomeMsg("No Such Function");
+        for (var clean : List.of("MultiMeasureCleanA", "MultiMeasureCleanC")) {
+            var report = then.measureReport("http://example.com/Measure/" + clean)
+                    .hasMeasureReportStatus(MeasureReportStatus.COMPLETE)
+                    .hasContainedResourceCount(0)
+                    .report();
+            assertTrue(report.getGroupFirstRep().getPopulationFirstRep().getCount() > 0, clean);
+        }
     }
 }

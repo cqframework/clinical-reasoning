@@ -3,8 +3,8 @@ package org.opencds.cqf.fhir.cr.measure.common;
 import ca.uhn.fhir.rest.server.exceptions.InternalErrorException;
 import ca.uhn.fhir.rest.server.exceptions.InvalidRequestException;
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
@@ -12,6 +12,10 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import kotlin.Unit;
+import org.cqframework.cql.cql2elm.tracking.Trackable;
+import org.hl7.cql.model.ChoiceType;
+import org.hl7.cql.model.DataType;
+import org.hl7.cql.model.SimpleType;
 import org.hl7.elm.r1.ExpressionDef;
 import org.hl7.elm.r1.FunctionDef;
 import org.hl7.elm.r1.Library;
@@ -41,76 +45,46 @@ public class FunctionEvaluationHandler {
 
     private final CqlEngine engine;
     private final VersionedIdentifier libraryIdentifier;
-    private final List<MeasureDef> measureDefs;
 
     // The same for every subject, so resolved once
     private final Map<String, ExpressionDef> expressionDefs = new HashMap<>();
-    private boolean stratifiersValidated = false;
+    private final Set<MeasureDef> validatedMeasures = new HashSet<>();
 
     // Function name -> argument -> result, for the current subject only
     private final Map<String, Map<Object, ExpressionResult>> functionResults = new HashMap<>();
 
-    /**
-     * Bound to one library and the measures that use it, for use with any number of subjects in turn.
-     *
-     */
-    FunctionEvaluationHandler(CqlEngine engine, VersionedIdentifier libraryIdentifier, List<MeasureDef> measureDefs) {
+    /** Bound to one library, for use with any number of subjects in turn. */
+    FunctionEvaluationHandler(CqlEngine engine, VersionedIdentifier libraryIdentifier) {
         this.engine = engine;
         this.libraryIdentifier = libraryIdentifier;
-        this.measureDefs = measureDefs;
     }
 
-    // Unfortunately, we need this try/catch ceremony until we figure out a better way to check that
-    // a CQL statement refers to an expression and NOT a function.  Calling the CQL evaluate API
-    // to catch an Exception as a positive verification is the wrong approach.
-    // See the validateNotFunction method of this class.
-    /**
-     * @return function results for each measure that has any. They are kept apart because measures can
-     *     give their results the same names while keeping different items.
-     */
-    Map<MeasureDef, List<CqlEvaluationResult>> cqlFunctionEvaluation(
-            EvaluationResult evaluationResult, String subjectTypePart) {
+    /** Forgets the previous subject's function results. */
+    void startSubject() {
         functionResults.clear();
+    }
 
-        // Validate all stratifier expression types before processing. Only success is remembered, so
-        // an invalid measure reports its error for every subject.
-        if (!stratifiersValidated) {
-            for (MeasureDef measureDef : measureDefs) {
-                for (GroupDef groupDef : measureDef.groups()) {
-                    validateStratifierExpressionTypes(measureDef.url(), groupDef);
-                }
+    /**
+     * @return function results for the measure. They are kept apart from those of other measures,
+     *     which can give their results the same names while keeping different items.
+     */
+    List<CqlEvaluationResult> evaluate(
+            MeasureDef measureDef, EvaluationResult evaluationResult, String subjectTypePart) {
+        // Only success is remembered, so an invalid measure reports its error for every subject
+        if (!validatedMeasures.contains(measureDef)) {
+            for (GroupDef groupDef : measureDef.groups()) {
+                validateStratifierExpressionTypes(measureDef.url(), groupDef);
             }
-            stratifiersValidated = true;
+            validatedMeasures.add(measureDef);
         }
 
-        // MeasureDefs where functions need to evaluate
-        final List<MeasureDef> measureDefsWithFunctions = measureDefs.stream()
-                // if measure contains measure-observation, otherwise short circuit
-                .filter(measureDef -> hasMeasureObservation(measureDef) || hasNonSubValueStratifier(measureDef))
-                .toList();
-
-        if (measureDefsWithFunctions.isEmpty()) {
-            // Don't need to do anything if there are no functions to process
-            return Map.of();
+        final List<CqlEvaluationResult> results = new ArrayList<>();
+        for (GroupDef groupDef : measureDef.groups()) {
+            results.addAll(evaluateMeasureObservations(evaluationResult, subjectTypePart, groupDef, measureDef));
+            results.addAll(
+                    evaluateNonSubjectValueStratifiers(evaluationResult, subjectTypePart, groupDef, measureDef.url()));
         }
-
-        final Map<MeasureDef, List<CqlEvaluationResult>> resultsByMeasure = new HashMap<>();
-
-        // one Library may be linked to multiple Measures
-        for (MeasureDef measureDefWithFunctions : measureDefsWithFunctions) {
-            final List<CqlEvaluationResult> finalResults =
-                    resultsByMeasure.computeIfAbsent(measureDefWithFunctions, k -> new ArrayList<>());
-
-            // get function for measure-observation from populationDef
-            for (GroupDef groupDef : measureDefWithFunctions.groups()) {
-                finalResults.addAll(evaluateMeasureObservations(
-                        evaluationResult, subjectTypePart, groupDef, measureDefWithFunctions));
-                finalResults.addAll(evaluateNonSubjectValueStratifiers(
-                        evaluationResult, subjectTypePart, groupDef, measureDefWithFunctions.url()));
-            }
-        }
-
-        return resultsByMeasure;
+        return results;
     }
 
     private List<CqlEvaluationResult> evaluateMeasureObservations(
@@ -258,6 +232,10 @@ public class FunctionEvaluationHandler {
                         .itemsToObserve(groupDef, criteriaPopulation, criteriaItems)
                 : criteriaItems;
         if (resultsIter == null) {
+            // The function is not needed, and no result will show that it is invalid
+            if (criteriaItems.iterator().hasNext()) {
+                validateDeclaredResult(resolveObservationFunction(observationExpression, groupDef.isBooleanBasis()));
+            }
             return new CqlEvaluationResult();
         }
 
@@ -477,6 +455,17 @@ public class FunctionEvaluationHandler {
             List<Value> functionArguments,
             String exceptionMessageIfNotFunction) {
 
+        resolveObservationFunction(functionExpression, isBooleanBasis);
+
+        final ExpressionResult expressionResult =
+                executeCqlFunction(functionExpression, functionArguments, exceptionMessageIfNotFunction);
+
+        validateObservationResult(functionArguments, expressionResult.getValue());
+
+        return expressionResult;
+    }
+
+    private FunctionDef resolveObservationFunction(String functionExpression, boolean isBooleanBasis) {
         if (!(resolveExpressionRef(functionExpression) instanceof FunctionDef functionDef)) {
             throw new InvalidRequestException(
                     "Measure observation %s does not reference a function definition".formatted(functionExpression));
@@ -492,13 +481,25 @@ public class FunctionEvaluationHandler {
                                 .formatted(functionExpression));
             }
         }
+        return functionDef;
+    }
 
-        final ExpressionResult expressionResult =
-                executeCqlFunction(functionExpression, functionArguments, exceptionMessageIfNotFunction);
+    /** Only finds what cannot be right, because results can be more specific than what is declared. */
+    private static void validateDeclaredResult(FunctionDef function) {
+        var declared = Trackable.INSTANCE.getResultType(function);
+        if (declared != null && !canBeObservation(declared)) {
+            throw new InvalidRequestException(
+                    "continuous variable observation CQL \"%s\" function result must be of type String or Integer but is declared as: %s"
+                            .formatted(function.getName(), declared));
+        }
+    }
 
-        validateObservationResult(functionArguments, expressionResult.getValue());
-
-        return expressionResult;
+    private static boolean canBeObservation(DataType type) {
+        if (type instanceof ChoiceType choice) {
+            return choice.getTypes().stream().anyMatch(FunctionEvaluationHandler::canBeObservation);
+        }
+        return type instanceof SimpleType simple
+                && Set.of("System.Any", "System.String", "System.Integer").contains(simple.getName());
     }
 
     private ExpressionResult evaluateNonSubValueStratifiersFunction(
@@ -614,36 +615,6 @@ public class FunctionEvaluationHandler {
                                             ? EvaluationResultFormatter.printValues(functionArguments)
                                             : EvaluationResultFormatter.printValue(functionArguments.get(0))));
         }
-    }
-
-    /**
-     * Checks if a MeasureDef has at least one PopulationDef of type MEASUREOBSERVATION
-     * across all of its groups.
-     *
-     * @param measureDef the MeasureDef to check
-     * @return true if any PopulationDef in any GroupDef is MEASUREOBSERVATION
-     */
-    private static boolean hasMeasureObservation(MeasureDef measureDef) {
-        if (measureDef == null || measureDef.groups() == null) {
-            return false;
-        }
-
-        return measureDef.groups().stream()
-                .filter(group -> group.populations() != null)
-                .flatMap(group -> group.populations().stream())
-                .anyMatch(pop -> pop.type() == MeasurePopulationType.MEASUREOBSERVATION);
-    }
-
-    private static boolean hasNonSubValueStratifier(MeasureDef measureDef) {
-        if (measureDef == null || measureDef.groups() == null) {
-            return false;
-        }
-
-        return measureDef.groups().stream()
-                .map(GroupDef::stratifiers)
-                .filter(Objects::nonNull)
-                .flatMap(Collection::stream)
-                .anyMatch(StratifierDef::isNonSubjectValueStratifier);
     }
 
     private static CqlEvaluationResult buildEvaluationResult(

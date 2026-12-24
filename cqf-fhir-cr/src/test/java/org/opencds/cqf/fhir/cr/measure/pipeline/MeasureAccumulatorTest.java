@@ -1,6 +1,7 @@
 package org.opencds.cqf.fhir.cr.measure.pipeline;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.util.EnumSet;
 import java.util.List;
@@ -67,5 +68,12 @@ class MeasureAccumulatorTest {
                 List.of(),
                 List.of(),
                 null);
+    }
+
+    @Test
+    void totalsOfAnotherMeasureCannotBeMerged() {
+        var totals = new MeasureAccumulator(definition);
+        var others = new MeasureAccumulator(MeasureDef.fromIdAndUrl(definition.idType(), "http://example.com/other"));
+        assertThrows(IllegalArgumentException.class, () -> totals.merge(others));
     }
 }

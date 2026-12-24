@@ -81,6 +81,23 @@ class MeasureEvaluationFreshInstancesTest {
                 .report();
     }
 
+    /** An individual report is about one member, so it never has the totals of the group. */
+    @Test
+    void individualReportForAGroupIsOfItsFirstMember() {
+        GIVEN_SINGLE
+                .when()
+                .measureId("ProportionResourceAllPopulations")
+                .reportType("subject")
+                .subject("Group/group-patients-1")
+                .evaluate()
+                .then()
+                .hasReportType("Individual")
+                .hasSubjectReference("Patient/patient-1")
+                .firstGroup()
+                .population(MeasurePopulationType.INITIALPOPULATION)
+                .hasCount(1);
+    }
+
     @Test
     void proportionResourceWithReportTypeParameterPractitionerGroup() {
         // Patients with generalPractitioner.reference matching member of group
@@ -394,6 +411,19 @@ class MeasureEvaluationFreshInstancesTest {
                 .hasContainedOperationOutcome()
                 .hasContainedOperationOutcomeMsg(
                         "continuous variable observation CQL \"MeasureObservation\" function result must be of type String or Integer but was: Encounter/male-1988-encounter-1");
+    }
+
+    /** Without a period every item is excluded, so the function is never evaluated. */
+    @Test
+    void invalidObservationFunctionIsReportedEvenIfNothingIsObserved() {
+        GIVEN_MULTI
+                .when()
+                .measureId("MinimalContinuousVariableResourceBasisSingleGroupINVALID")
+                .reportType("population")
+                .evaluate()
+                .then()
+                .getFirstMeasureReport()
+                .hasContainedOperationOutcomeMsg("must be of type String or Integer but is declared as");
     }
 
     @Test

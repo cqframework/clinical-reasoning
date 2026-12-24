@@ -144,7 +144,11 @@ final class FhirValues {
             key = isScalar(value) ? scalarText(value) : value.toString();
         }
         if (key == null) {
-            throw new InvalidRequestException("found a null key for the wrapped value: %s".formatted(value));
+            // Not the value itself, whose text can be different each time
+            var type = value instanceof IBase element
+                    ? element.fhirType()
+                    : value.getClass().getSimpleName();
+            throw new InvalidRequestException("found a null key for a value of type: %s".formatted(type));
         }
         return key;
     }

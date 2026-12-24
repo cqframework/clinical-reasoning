@@ -127,7 +127,8 @@ public final class GroupDef implements Serializable {
     }
 
     private Map<MeasurePopulationType, List<PopulationDef>> index(List<PopulationDef> populations) {
-        return populations.stream().collect(Collectors.groupingBy(PopulationDef::type));
+        return Map.copyOf(populations.stream()
+                .collect(Collectors.groupingBy(PopulationDef::type, Collectors.toUnmodifiableList())));
     }
 
     public MeasureScoring measureScoring() {

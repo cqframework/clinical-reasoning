@@ -70,6 +70,10 @@ public final class MeasureAccumulator implements Serializable {
 
     /** Adds the other's totals to this one. The other must not be used afterwards. */
     public MeasureAccumulator merge(MeasureAccumulator other) {
+        if (!definition.equals(other.definition)) {
+            throw new IllegalArgumentException(
+                    "Totals of %s cannot be merged into those of %s".formatted(other.definition, definition));
+        }
         for (int i = 0; i < groups.size(); i++) {
             groups.get(i).merge(other.groups.get(i));
         }

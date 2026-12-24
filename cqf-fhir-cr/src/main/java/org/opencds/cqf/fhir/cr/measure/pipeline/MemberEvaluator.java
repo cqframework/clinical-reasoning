@@ -23,13 +23,9 @@ import org.opencds.cqf.fhir.cr.measure.common.SupportingEvidenceValueFilter;
 import org.opencds.cqf.fhir.cr.measure.pipeline.FhirValues.Described;
 import org.opencds.cqf.fhir.cr.measure.pipeline.MeasureResult.SdeResource;
 import org.opencds.cqf.fhir.cr.measure.pipeline.MeasureResult.SdeRow;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 /** Turns one member's CQL results for a measure into rows. Nothing is kept from one member to the next. */
 final class MemberEvaluator {
-
-    private static final Logger logger = LoggerFactory.getLogger(MemberEvaluator.class);
 
     private final FhirValues values;
     private final PopulationBasisValidator validator;
@@ -52,12 +48,13 @@ final class MemberEvaluator {
      * @param cqlErrors what went wrong while evaluating the CQL
      */
     MeasureResult evaluate(MeasureDef measure, String subjectId, CqlEvaluationResult results, List<String> cqlErrors) {
-        var errors = new ArrayList<>(cqlErrors);
+        var errors = new MemberErrors(subjectId, cqlErrors);
         var sdeResults = new ArrayList<CqlExpressionValue>();
         var groups = measure.groups().stream()
                 .map(group -> new GroupEvaluation(plan, values, evidenceEncoder, group, subjectId, results))
                 .toList();
-        try {
+        // What was evaluated before a failure still counts
+        errors.record(() -> {
             for (var sde : measure.sdes()) {
                 var result = results.get(sde.expression());
                 if (result == null) {
@@ -68,28 +65,23 @@ final class MemberEvaluator {
             for (var group : groups) {
                 group.evaluate(measure, validator);
             }
-        } catch (Exception e) {
-            // What was evaluated before the failure still counts
-            var error = "Exception for subjectId: %s, Message: %s".formatted(subjectId, e.getMessage());
-            errors.add(error);
-            logger.error(error, e);
-        }
+        });
 
-        return new MeasureResult(
-                groups.stream().map(GroupEvaluation::rows).toList(),
-                sdeRows(sdeResults, groups),
-                List.copyOf(errors),
-                plan.isIndividual()
-                        ? new IndividualDetails(
-                                groups.stream().map(GroupEvaluation::details).toList(),
-                                measure.sdes().stream()
-                                        .map(sde -> GroupEvaluation.references(results.get(sde.expression())))
-                                        .toList(),
-                                undeclaredEvidence(measure, results))
-                        : null);
+        var groupRows = groups.stream().map(group -> group.rows(errors)).toList();
+        var sdeRows = sdeRows(sdeResults, groups, errors);
+        var details = plan.isIndividual()
+                ? new IndividualDetails(
+                        groups.stream().map(group -> group.details(errors)).toList(),
+                        measure.sdes().stream()
+                                .map(sde -> GroupEvaluation.references(results.get(sde.expression())))
+                                .toList(),
+                        errors.orElse(new TreeMap<>(), () -> undeclaredEvidence(measure, results)))
+                : null;
+        return new MeasureResult(groupRows, sdeRows, errors.messages(), details);
     }
 
-    private List<SdeRow> sdeRows(List<CqlExpressionValue> sdeResults, List<GroupEvaluation> groups) {
+    private List<SdeRow> sdeRows(
+            List<CqlExpressionValue> sdeResults, List<GroupEvaluation> groups, MemberErrors errors) {
         if (sdeResults.isEmpty()) {
             return List.of();
         }
@@ -100,19 +92,24 @@ final class MemberEvaluator {
         var rows = new ArrayList<SdeRow>();
         for (int i = 0; i < sdeResults.size(); i++) {
             evaluated.addAll(GroupEvaluation.references(sdeResults.get(i)));
-            var valuesByKey = new LinkedHashMap<String, Described>();
-            var counts = new LinkedHashMap<String, Long>();
-            for (Object value : sdeResults.get(i).nonNullValues()) {
-                var described = values.describe(value);
-                valuesByKey.putIfAbsent(described.key(), described);
-                counts.merge(described.key(), 1L, Long::sum);
-            }
-            for (var value : valuesByKey.values()) {
-                rows.add(new SdeRow(
-                        i, value.key(), value.text(), counts.get(value.key()), sdeResource(value, evaluated)));
-            }
+            int sde = i;
+            rows.addAll(errors.orElse(List.of(), () -> rowsOf(sde, sdeResults.get(sde), evaluated)));
         }
         return rows;
+    }
+
+    private List<SdeRow> rowsOf(int sde, CqlExpressionValue result, Set<String> evaluated) {
+        var valuesByKey = new LinkedHashMap<String, Described>();
+        var counts = new LinkedHashMap<String, Long>();
+        for (Object value : result.nonNullValues()) {
+            var described = values.describe(value);
+            valuesByKey.putIfAbsent(described.key(), described);
+            counts.merge(described.key(), 1L, Long::sum);
+        }
+        return valuesByKey.values().stream()
+                .map(value -> new SdeRow(
+                        sde, value.key(), value.text(), counts.get(value.key()), sdeResource(value, evaluated)))
+                .toList();
     }
 
     @Nullable

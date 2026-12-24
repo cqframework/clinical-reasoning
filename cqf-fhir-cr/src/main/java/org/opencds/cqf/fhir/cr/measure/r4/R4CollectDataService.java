@@ -87,8 +87,9 @@ public class R4CollectDataService {
                 : DateHelper.buildMeasurementPeriodInterval(periodStart, periodEnd);
         var measures = List.of(repository.read(Measure.class, measureId));
         var plan = measureService.plan(measures, period, null);
-        var members = MemberResults.evaluatedBy(measureService.open(plan, context), subjects);
-        var reports = measureService.reports(measures, plan, MeasureEvalType.SUBJECT, context);
+        var session = measureService.open(plan, context);
+        var members = MemberResults.evaluatedBy(session, subjects);
+        var reports = measureService.reports(measures, plan, MeasureEvalType.SUBJECT, session);
 
         if (subjects.isEmpty()) {
             addReport(reports.first(members).report(), "no-subjectId", parameters);

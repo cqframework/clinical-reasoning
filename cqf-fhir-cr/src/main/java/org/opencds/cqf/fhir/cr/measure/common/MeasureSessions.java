@@ -4,7 +4,7 @@ import jakarta.annotation.Nullable;
 import java.io.Serializable;
 import java.time.OffsetDateTime;
 import java.time.ZonedDateTime;
-import java.util.HashMap;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -15,6 +15,7 @@ import org.opencds.cqf.cql.engine.runtime.Interval;
 import org.opencds.cqf.cql.engine.runtime.Precision;
 import org.opencds.cqf.fhir.cql.Engines;
 import org.opencds.cqf.fhir.cql.LibraryEngine;
+import org.opencds.cqf.fhir.cql.engine.parameters.CqlFhirParametersConverter;
 import org.opencds.cqf.fhir.cr.measure.common.CqlPlan.PlannedMeasure;
 import org.opencds.cqf.fhir.cr.measure.common.CqlPlan.PlannedPeriod;
 
@@ -42,25 +43,51 @@ public final class MeasureSessions {
      */
     public static MeasureSession open(
             CqlPlan plan, CqlEngine engine, LibraryEngine libraryEngine, Map<String, Object> parameters) {
-        var allParameters = new HashMap<>(parameters);
-        MeasureProcessorTimeUtils.resolveMeasurementPeriodIntoParameters(
-                periodOf(plan),
+        var requested = periodOf(plan);
+        var libraries = plan.measures().stream()
+                .map(measure -> new VersionedIdentifier().withId(measure.library()))
+                .toList();
+        var periods = new LibraryPeriods(
+                requested,
                 engine,
-                plan.libraries().stream()
-                        .map(library -> new VersionedIdentifier().withId(library))
-                        .toList(),
+                libraries.stream().distinct().toList(),
                 plan.definitions().stream()
                         .map(measure -> Objects.requireNonNullElse(measure.url(), "Unknown Measure URL"))
                         .toList(),
-                allParameters);
+                parameters);
         var evaluationDateTime = ZonedDateTime.parse(plan.evaluationDateTime());
         var converter = Engines.getCqlFhirParametersConverter(
                 libraryEngine.getRepository().fhirContext());
-        return new MeasureSession(
-                plan,
-                engine,
-                (libraries, subjectId) -> libraryEngine.getEvaluationResult(
-                        libraries, subjectId, null, allParameters, null, null, converter, evaluationDateTime, engine));
+        var isOnlyGroup = periods.groups().size() == 1;
+        var groups = periods.groups().stream()
+                .map(group -> new LibraryGroup(
+                        group.libraries(),
+                        isOnlyGroup ? Map.of() : converter.toCqlParameters(group.parameters()),
+                        (evaluated, subjectId) -> libraryEngine.getEvaluationResult(
+                                evaluated,
+                                subjectId,
+                                null,
+                                group.parameters(),
+                                null,
+                                null,
+                                converter,
+                                evaluationDateTime,
+                                engine)))
+                .toList();
+        var reportPeriods = new ArrayList<Interval>();
+        for (var library : libraries) {
+            reportPeriods.add(requested != null ? requested : toInterval(periods.periodOf(library), converter));
+        }
+        return new MeasureSession(plan, engine, reportPeriods, groups);
+    }
+
+    @Nullable
+    private static Interval toInterval(@Nullable Object period, CqlFhirParametersConverter converter) {
+        return period != null
+                        && converter.toCqlParameters(Map.of("period", period)).get("period")
+                                instanceof Interval interval
+                ? interval
+                : null;
     }
 
     private static PlannedPeriod toPlanned(Interval interval) {

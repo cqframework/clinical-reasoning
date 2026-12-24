@@ -13,7 +13,9 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import kotlin.Unit;
 import org.cqframework.cql.cql2elm.CqlCompilerException;
 import org.cqframework.cql.cql2elm.CqlSemanticException;
@@ -185,7 +187,11 @@ class MeasureLibraryPreValidatorTest {
                         "Unable to locate ValueSet http://example.com/ValueSet/b-missing"));
 
         // Without subjects there is only what concerns none of them
-        var session = new MeasureSession(plan, engine, (libraries, subjectId) -> fail());
+        var session = new MeasureSession(
+                plan,
+                engine,
+                Collections.nCopies(3, null),
+                List.of(new LibraryGroup(List.of(LIB_A, LIB_B, LIB_C), Map.of(), (libraries, subjectId) -> fail())));
 
         var seen = new ArrayList<SubjectCql>();
         session.evaluateEach(

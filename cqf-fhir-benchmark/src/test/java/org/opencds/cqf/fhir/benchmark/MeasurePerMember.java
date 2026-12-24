@@ -129,9 +129,10 @@ public class MeasurePerMember {
             CqlPlan plan,
             List<String> subjects,
             CqlEngine engine) {
+        var session = service.open(plan, engine);
         return service
-                .reports(measures, plan, MeasureEvalType.SUBJECT, engine)
-                .all(MemberResults.evaluatedBy(service.open(plan, engine), subjects))
+                .reports(measures, plan, MeasureEvalType.SUBJECT, session)
+                .all(MemberResults.evaluatedBy(session, subjects))
                 .stream()
                 .map(ScoredReport::report)
                 .toList();

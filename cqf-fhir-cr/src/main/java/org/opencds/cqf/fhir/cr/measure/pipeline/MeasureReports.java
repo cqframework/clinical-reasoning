@@ -3,7 +3,6 @@ package org.opencds.cqf.fhir.cr.measure.pipeline;
 import jakarta.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.function.Supplier;
 import org.opencds.cqf.cql.engine.runtime.Interval;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureReportBuilder;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureReportType;
@@ -22,23 +21,23 @@ public final class MeasureReports<M, R> {
     private final MeasurePipeline pipeline;
     private final MeasureReportBuilder<M, R> builder;
     private final MeasureReportType reportType;
-    private final Supplier<Interval> measurementPeriod;
+    private final List<Interval> periods;
 
     /**
      * @param measures in the order of the pipeline's plan
-     * @param measurementPeriod only asked for after evaluation, because a default period comes from CQL
+     * @param periods for each measure, null where it has none
      */
     public MeasureReports(
             List<M> measures,
             MeasurePipeline pipeline,
             MeasureReportBuilder<M, R> builder,
             MeasureReportType reportType,
-            Supplier<Interval> measurementPeriod) {
+            List<Interval> periods) {
         this.measures = measures;
         this.pipeline = pipeline;
         this.builder = builder;
         this.reportType = reportType;
-        this.measurementPeriod = measurementPeriod;
+        this.periods = periods;
     }
 
     /**
@@ -62,12 +61,26 @@ public final class MeasureReports<M, R> {
                 : reports.get(0);
     }
 
+    /**
+     * What some of the members add up to, for each measure. Use this with {@link #ofTotals} to divide a
+     * cohort between processes: each sends back its totals, which are {@link MeasureAccumulator#merge
+     * merged}, and the reports are written once.
+     */
+    public List<MeasureAccumulator> totals(MemberResults members) {
+        return pipeline.aggregate(members);
+    }
+
+    /** One report for each measure, about all the members that are in the totals. */
+    public List<ScoredReport<R>> ofTotals(List<MeasureAccumulator> totals) {
+        return write(null, totals.stream().map(MeasureScorer::score).toList());
+    }
+
     private List<ScoredReport<R>> write(@Nullable String subjectId, List<ScoredMeasure> scored) {
-        var period = measurementPeriod.get();
         var reports = new ArrayList<ScoredReport<R>>();
         for (int i = 0; i < measures.size(); i++) {
             reports.add(new ScoredReport<>(
-                    scored.get(i), builder.build(measures.get(i), scored.get(i), reportType, period, subjectId)));
+                    scored.get(i),
+                    builder.build(measures.get(i), scored.get(i), reportType, periods.get(i), subjectId)));
         }
         return reports;
     }

@@ -21,10 +21,13 @@ private val logger = KotlinLogging.logger {}
  * Checks and calls the functions that measures apply to a subject's items: observations, and
  * stratifiers that give each item a value of its own. Bound to one library, for any number of
  * subjects.
+ *
+ * @param parameters to change to before a call, if the engine may have others by then
  */
 internal class FunctionEvaluationHandler(
     private val engine: CqlEngine,
     private val library: VersionedIdentifier,
+    private val parameters: Map<String, Value?>,
 ) {
     // The same for every subject, so resolved once
     private val expressionDefs = HashMap<String, ExpressionDef>()
@@ -157,6 +160,7 @@ internal class FunctionEvaluationHandler(
         return engine
             .evaluate {
                 library(library) { expressions(ref) }
+                parameters = this@FunctionEvaluationHandler.parameters
                 // Another time would change Now(), and make the engine drop what it has cached for
                 // this subject
                 evaluationDateTime = engine.state.evaluationZonedDateTime

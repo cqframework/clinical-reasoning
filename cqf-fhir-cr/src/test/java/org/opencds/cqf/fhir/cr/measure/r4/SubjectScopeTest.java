@@ -122,8 +122,9 @@ class SubjectScopeTest {
         var engine = Engines.forRepository(repository);
         var measures = List.of(measure);
         var plan = service.plan(measures, null, null);
-        var report = service.reports(measures, plan, type, engine)
-                .first(MemberResults.evaluatedBy(service.open(plan, engine), subjects))
+        var session = service.open(plan, engine);
+        var report = service.reports(measures, plan, type, session)
+                .first(MemberResults.evaluatedBy(session, subjects))
                 .report();
         assertEquals(List.of(), report.getContained(), "errors");
         return report;

@@ -4,6 +4,8 @@ import io.github.oshai.kotlinlogging.KotlinLogging
 import org.hl7.elm.r1.VersionedIdentifier
 import org.opencds.cqf.cql.engine.execution.CqlEngine
 import org.opencds.cqf.cql.engine.execution.EvaluationResults
+import org.opencds.cqf.cql.engine.runtime.Interval
+import org.opencds.cqf.cql.engine.runtime.Value
 import org.opencds.cqf.fhir.cr.measure.common.EvaluationError.Stage
 
 private val logger = KotlinLogging.logger {}
@@ -12,6 +14,18 @@ private val logger = KotlinLogging.logger {}
 fun interface SubjectEvaluator {
     fun evaluate(libraries: List<VersionedIdentifier>, subjectId: String): EvaluationResults
 }
+
+/**
+ * Libraries that are evaluated at once, because no parameter has to differ between them.
+ *
+ * @param parameters to change back to before a function is called. Empty if this is the only group.
+ * @param evaluator evaluates on the session's engine, with the parameters of this group
+ */
+class LibraryGroup(
+    val libraries: List<VersionedIdentifier>,
+    val parameters: Map<String, Value?>,
+    val evaluator: SubjectEvaluator,
+)
 
 /**
  * Evaluates the CQL of a fixed set of measures on one engine, for any number of subjects.
@@ -24,12 +38,15 @@ fun interface SubjectEvaluator {
  *
  * @param plan names the measures and their libraries
  * @param engine with the subjects' data
- * @param evaluator evaluates on the engine, with the plan's parameters
+ * @param reportPeriods the period of each measure's report, in the order of the plan: what was
+ *   asked for, or else the default of the measure's own CQL, which can be null
+ * @param groups all the libraries of the plan. Usually there is one group.
  */
 class MeasureSession(
     plan: CqlPlan,
     private val engine: CqlEngine,
-    private val evaluator: SubjectEvaluator,
+    val reportPeriods: List<Interval?>,
+    private val groups: List<LibraryGroup>,
 ) {
     private class PlannedMeasure(val definition: MeasureDef, val library: VersionedIdentifier)
 
@@ -99,7 +116,8 @@ class MeasureSession(
     }
 
     private fun bindMeasures(library: VersionedIdentifier): BoundLibrary {
-        val functions = FunctionEvaluationHandler(engine, library)
+        val parameters = groups.first { library in it.libraries }.parameters
+        val functions = FunctionEvaluationHandler(engine, library, parameters)
         if (!functions.canResolveLibrary()) {
             return BoundLibrary(null, emptyMap())
         }
@@ -141,6 +159,17 @@ class MeasureSession(
     private fun evaluateLibraries(
         subjectId: String,
         libraries: List<VersionedIdentifier>,
+    ): Map<VersionedIdentifier, MeasureCql> =
+        groups
+            .map { group -> group to libraries.filter { it in group.libraries } }
+            .filter { (_, included) -> included.isNotEmpty() }
+            .map { (group, included) -> evaluateGroup(subjectId, included, group.evaluator) }
+            .fold(emptyMap()) { all, some -> all + some }
+
+    private fun evaluateGroup(
+        subjectId: String,
+        libraries: List<VersionedIdentifier>,
+        evaluator: SubjectEvaluator,
     ): Map<VersionedIdentifier, MeasureCql> =
         try {
             val results = evaluator.evaluate(libraries, subjectId)

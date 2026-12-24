@@ -6,17 +6,29 @@ import java.util.List;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.stream.Collector;
-import org.opencds.cqf.fhir.cr.measure.common.CompositeEvaluationResultsPerMeasure;
-import org.opencds.cqf.fhir.cr.measure.common.MeasureDef;
 import org.opencds.cqf.fhir.cr.measure.common.PopulationBasisValidator;
+import org.opencds.cqf.fhir.cr.measure.common.SubjectCql;
 
 /**
- * Measure evaluation as a flow of rows. A batch of members goes in, and every member is evaluated
- * against every measure of the plan, one member at a time:
+ * Measure evaluation from end to end. This is the place to start reading. A batch of members goes in,
+ * and every member is evaluated against every measure of the plan, one member at a time:
  * <pre>
- * members ─ evaluate ─ rows ─┬─ individuals ─────────── score ─ report for each member and measure
- *                            └─ aggregate ─ (merge) ─── score ─ report for each measure
+ *               one member's turn
+ *           ┌───────────┴────────────┐
+ * members ─ CQL ─ membership ─ functions ─ rows ─┬─ individuals ─────────── score ─ report for each member and measure
+ *                                                └─ aggregate ─ (merge) ─── score ─ report for each measure
  * </pre>
+ * <ol>
+ *   <li><b>CQL</b>: {@link MemberResults} gives each member a turn, in which a
+ *       {@link org.opencds.cqf.fhir.cr.measure.common.MeasureSession} evaluates the CQL of all measures at
+ *       once.
+ *   <li><b>Membership, functions, rows</b>: {@link MemberEvaluator#evaluate} decides which items count,
+ *       calls the functions for those, and makes a {@link MeasureResult}. That ends the turn, and no CQL
+ *       value gets further.
+ *   <li><b>Aggregate</b>: {@link MeasureAccumulator} has the totals of rows, or of other totals.
+ *   <li><b>Score</b>: {@link MeasureScorer} makes a {@link ScoredMeasure} of totals.
+ *   <li><b>Report</b>: {@link MeasureReports} has it written in a FHIR version.
+ * </ol>
  * An individual report leaves the flow early, with only its member's rows. All other reports need
  * the rows of every member, but only as totals, and nothing is kept of a member once its rows have
  * been added to those. One member, or one measure, is a batch of one.
@@ -41,11 +53,6 @@ public final class MeasurePipeline {
         this.evaluator = new MemberEvaluator(fhirContext, validator, plan, evidenceEncoder);
     }
 
-    /** Evaluates every measure for each member in turn. */
-    public void evaluate(MemberResults members, Consumer<SubjectResult> rows) {
-        members.forEach((subjectId, cqlResults) -> rows.accept(toRows(subjectId, cqlResults)));
-    }
-
     /**
      * Takes the members through to scores, by the way out that the plan's kind of report needs.
      *
@@ -58,6 +65,24 @@ public final class MeasurePipeline {
         } else {
             scored.accept(null, total(members));
         }
+    }
+
+    /** Evaluates every measure for each member in turn. */
+    public void evaluate(MemberResults members, Consumer<SubjectResult> rows) {
+        members.forEach(this::toRows, rows);
+    }
+
+    /** One member's turn: its CQL results become rows, and nothing else is kept of them. */
+    private SubjectResult toRows(SubjectCql cql) {
+        var rows = new ArrayList<MeasureResult>();
+        for (int i = 0; i < plan.measures().size(); i++) {
+            var measure = cql.measures().get(i);
+            rows.add(
+                    cql.subjectId() == null
+                            ? MeasureResult.ofErrors(measure.errors())
+                            : evaluator.evaluate(plan.measures().get(i), cql.subjectId(), measure));
+        }
+        return new SubjectResult(cql.subjectId(), rows);
     }
 
     /** Scores of all the members together, whatever kind of report the plan is for. */
@@ -109,19 +134,5 @@ public final class MeasurePipeline {
         for (int i = 0; i < totals.size(); i++) {
             totals.get(i).add(rows.measures().get(i));
         }
-    }
-
-    private SubjectResult toRows(String subjectId, CompositeEvaluationResultsPerMeasure cqlResults) {
-        var rows = new ArrayList<MeasureResult>();
-        for (MeasureDef measure : plan.measures()) {
-            var errors = cqlResults.errorsFor(measure);
-            var results =
-                    subjectId == null ? null : cqlResults.resultsFor(measure).get(subjectId);
-            rows.add(
-                    results == null
-                            ? MeasureResult.ofErrors(errors)
-                            : evaluator.evaluate(measure, subjectId, results, errors));
-        }
-        return new SubjectResult(subjectId, rows);
     }
 }

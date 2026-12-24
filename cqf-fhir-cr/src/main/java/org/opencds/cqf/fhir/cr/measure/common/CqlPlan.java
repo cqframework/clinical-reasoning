@@ -4,10 +4,7 @@ import jakarta.annotation.Nullable;
 import java.io.Serializable;
 import java.time.OffsetDateTime;
 import java.time.ZonedDateTime;
-import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import org.opencds.cqf.cql.engine.runtime.DateTime;
 import org.opencds.cqf.cql.engine.runtime.Interval;
 import org.opencds.cqf.cql.engine.runtime.Precision;
@@ -48,15 +45,6 @@ public record CqlPlan(
 
     public List<MeasureDef> definitions() {
         return measures.stream().map(PlannedMeasure::definition).toList();
-    }
-
-    /** The measures that use each library. */
-    Map<String, List<MeasureDef>> definitionsByLibrary() {
-        var byLibrary = new LinkedHashMap<String, List<MeasureDef>>();
-        for (var measure : measures) {
-            byLibrary.computeIfAbsent(measure.library(), k -> new ArrayList<>()).add(measure.definition());
-        }
-        return byLibrary;
     }
 
     /** A closed interval, as ISO 8601 date times with an offset. */

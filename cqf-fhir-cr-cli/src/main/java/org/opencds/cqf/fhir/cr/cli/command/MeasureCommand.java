@@ -12,9 +12,7 @@ import java.nio.file.StandardOpenOption;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.ZoneId;
-import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
-import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.Callable;
 import java.util.concurrent.atomic.AtomicLong;
@@ -23,14 +21,14 @@ import org.hl7.fhir.r4.model.IdType;
 import org.hl7.fhir.r4.model.Measure;
 import org.hl7.fhir.r4.model.MeasureReport;
 import org.hl7.fhir.r4.model.Parameters;
-import org.opencds.cqf.cql.engine.execution.CqlEngine;
 import org.opencds.cqf.fhir.cql.EvaluationSettings;
 import org.opencds.cqf.fhir.cr.cli.argument.MeasureCommandArgument;
 import org.opencds.cqf.fhir.cr.cli.command.CqlCommand.SubjectContext;
 import org.opencds.cqf.fhir.cr.cli.command.EngineFactory.EngineBundle;
 import org.opencds.cqf.fhir.cr.measure.MeasureEvaluationOptions;
-import org.opencds.cqf.fhir.cr.measure.common.CompositeEvaluationResultsPerMeasure;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureEvalType;
+import org.opencds.cqf.fhir.cr.measure.common.SubjectCql;
+import org.opencds.cqf.fhir.cr.measure.pipeline.MemberResults;
 import org.opencds.cqf.fhir.cr.measure.r4.R4MeasureProcessor;
 import picocli.CommandLine.ArgGroup;
 import picocli.CommandLine.Command;
@@ -112,14 +110,21 @@ public class MeasureCommand implements Callable<Integer> {
         var subjectContexts =
                 args.cql.parameters.context.stream().map(c -> new SubjectContext(c.contextName, c.contextValue));
 
-        // The same for every subject, so prepare once. Subjects are evaluated as the stream is consumed.
+        // The same for every subject, so done once. Subjects are evaluated as the stream is consumed.
         var measures = List.of(measure);
-        var cqlParameters = new Parameters();
-        var prepared = processor.prepareEvaluateMultiMeasuresWithCqlEngine(measures, start, end, cqlParameters, engine);
+        var plan = processor.plan(measures, start, end, new Parameters());
+        var session = processor.open(plan, engine);
+        var reports = processor.reports(measures, plan, start, end, MeasureEvalType.SUBJECT, engine);
 
         var measureResults = subjectContexts
-                .map(sc -> evaluateMeasureForSubject(
-                        processor, measures, cqlParameters, prepared, start, end, engine, sc, txtOutput))
+                .map(sc -> {
+                    var members = MemberResults.evaluatedBy(session, List.of(sc.subjectId()));
+                    if (txtOutput != null) {
+                        members = members.onEach(cql -> writeCqlResultsToFile(cql, sc.value(), txtOutput));
+                    }
+                    return new SubjectAndReport(
+                            sc.value(), reports.first(members).report());
+                })
                 .map(sr -> {
                     if (reportOutput != null) {
                         var json = bundle.parser().encodeResourceToString(sr.report());
@@ -156,36 +161,6 @@ public class MeasureCommand implements Callable<Integer> {
 
     public record SubjectAndReport(String subjectId, MeasureReport report) {}
 
-    private static SubjectAndReport evaluateMeasureForSubject(
-            R4MeasureProcessor processor,
-            List<Measure> measures,
-            Parameters cqlParameters,
-            R4MeasureProcessor.MultiMeasuresPreparedContext prepared,
-            ZonedDateTime start,
-            ZonedDateTime end,
-            CqlEngine engine,
-            SubjectContext subjectContext,
-            Path txtOutput) {
-
-        // Full subject id (e.g. "Patient/example"), matching the key used in the engine-path results.
-        var subjectId = subjectContext.subjectId();
-        var subjects = Collections.singletonList(subjectId);
-
-        // Let CR compute the CQL AND the stratifier functions (engine path), exactly like the
-        // server/R4CollectDataService does.
-        var composite = processor.preparedEvaluateMultiMeasuresWithCqlEngine(
-                subjects, measures, start, end, cqlParameters, engine, prepared);
-
-        var report = processor.evaluateMeasure(
-                measures.get(0), start, end, "subject", subjects, MeasureEvalType.SUBJECT, engine, composite);
-
-        if (txtOutput != null) {
-            writeCqlResultsToFile(composite, subjectId, subjectContext.value(), txtOutput);
-        }
-
-        return new SubjectAndReport(subjectContext.value(), report);
-    }
-
     @Nonnull
     private static R4MeasureProcessor getR4MeasureProcessor(
             EvaluationSettings evaluationSettings, IRepository repository) {
@@ -212,27 +187,27 @@ public class MeasureCommand implements Callable<Integer> {
     }
 
     /**
-     * Writes the per-subject CQL expression results for the (single) evaluated measure to a
-     * {@code <output-path>/<contextValue>.txt} file. The results come from the engine-path
-     * composite, so in addition to the library's top-level expression results they may now also
-     * include the per-resource stratifier-function results.
+     * Writes a subject's CQL expression results to a {@code <output-path>/<contextValue>.txt} file, as
+     * CQL returned them.
      */
-    private static void writeCqlResultsToFile(
-            CompositeEvaluationResultsPerMeasure composite, String subjectId, String contextValue, Path txtOutput) {
+    private static void writeCqlResultsToFile(SubjectCql cql, String contextValue, Path txtOutput) {
+        if (cql.subjectId() == null) {
+            // Errors that concern every subject, which the report shows
+            return;
+        }
         Path outputPath = txtOutput.resolve(contextValue + ".txt");
         try (OutputStream out = Files.newOutputStream(
                 outputPath,
                 StandardOpenOption.CREATE,
                 StandardOpenOption.TRUNCATE_EXISTING,
                 StandardOpenOption.WRITE)) {
-            for (var subjectResults : composite.getResultsPerMeasure().values()) {
-                var cqlResult = subjectResults.get(subjectId);
-                if (cqlResult != null) {
-                    Utilities.writeResult(cqlResult.getResult(), out);
+            for (var measure : cql.measures()) {
+                if (measure.results() != null) {
+                    Utilities.writeResult(measure.results().getResult(), out);
                 }
             }
         } catch (IOException e) {
-            throw new RuntimeException("Failed to write CQL results for " + subjectId, e);
+            throw new RuntimeException("Failed to write CQL results for " + cql.subjectId(), e);
         }
     }
 }

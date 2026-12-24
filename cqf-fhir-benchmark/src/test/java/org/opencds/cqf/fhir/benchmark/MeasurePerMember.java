@@ -22,8 +22,10 @@ import org.opencds.cqf.fhir.cql.KnowledgeEnvironment;
 import org.opencds.cqf.fhir.cql.SubjectDataSource;
 import org.opencds.cqf.fhir.cql.engine.retrieve.RetrieveCachingDataProvider;
 import org.opencds.cqf.fhir.cr.measure.MeasureEvaluationOptions;
-import org.opencds.cqf.fhir.cr.measure.common.CompositeEvaluationResultsPerMeasure;
+import org.opencds.cqf.fhir.cr.measure.common.CqlPlan;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureEvalType;
+import org.opencds.cqf.fhir.cr.measure.pipeline.MemberResults;
+import org.opencds.cqf.fhir.cr.measure.pipeline.ScoredReport;
 import org.opencds.cqf.fhir.cr.measure.r4.R4MeasureProcessor;
 import org.openjdk.jmh.annotations.Benchmark;
 import org.openjdk.jmh.annotations.BenchmarkMode;
@@ -84,14 +86,8 @@ public class MeasurePerMember {
             for (Measure measure : measures) {
                 var processor = new R4MeasureProcessor(charts.get(i), options);
                 var engine = Engines.forRepository(charts.get(i), options.getEvaluationSettings());
-                var results = processor.evaluateMeasureWithCqlEngine(
-                        subjects,
-                        measure,
-                        SyntheticOptions.PERIOD_START,
-                        SyntheticOptions.PERIOD_END,
-                        new Parameters(),
-                        engine);
-                reports.add(report(processor, measure, subjects, engine, results));
+                reports.addAll(
+                        reports(processor, List.of(measure), plan(processor, List.of(measure)), subjects, engine));
             }
         }
         return reports;
@@ -100,34 +96,22 @@ public class MeasurePerMember {
     /** One plan and one knowledge environment for the run, and one engine for each member. */
     @Benchmark
     public List<MeasureReport> sharedKnowledge() {
-        var parameters = new Parameters();
         var processor = new R4MeasureProcessor(knowledgeRepository, options);
         var settings = options.getEvaluationSettings();
         var knowledge = KnowledgeEnvironment.forRepository(knowledgeRepository, settings);
-        var prepared = processor.prepareEvaluateMultiMeasuresWithCqlEngine(
-                measures,
-                SyntheticOptions.PERIOD_START,
-                SyntheticOptions.PERIOD_END,
-                parameters,
-                engineOver(knowledgeRepository, knowledge, settings));
+        var plan = plan(processor, measures);
 
         var reports = new ArrayList<MeasureReport>();
         for (int i = 0; i < MEMBERS; i++) {
             var subjects = List.of("Patient/" + SyntheticCohort.memberId(i));
-            var engine = engineOver(charts.get(i), knowledge, settings);
-            var results = processor.preparedEvaluateMultiMeasuresWithCqlEngine(
-                    subjects,
-                    measures,
-                    SyntheticOptions.PERIOD_START,
-                    SyntheticOptions.PERIOD_END,
-                    parameters,
-                    engine,
-                    prepared);
-            for (Measure measure : measures) {
-                reports.add(report(processor, measure, subjects, engine, results));
-            }
+            reports.addAll(
+                    reports(processor, measures, plan, subjects, engineOver(charts.get(i), knowledge, settings)));
         }
         return reports;
+    }
+
+    private static CqlPlan plan(R4MeasureProcessor processor, List<Measure> measures) {
+        return processor.plan(measures, SyntheticOptions.PERIOD_START, SyntheticOptions.PERIOD_END, new Parameters());
     }
 
     private static CqlEngine engineOver(IRepository data, KnowledgeEnvironment knowledge, EvaluationSettings settings) {
@@ -136,21 +120,24 @@ public class MeasurePerMember {
         return new CqlEngineFactory(knowledge, source, List.of(RetrieveCachingDataProvider::new)).engineFor(null);
     }
 
-    private static MeasureReport report(
+    private static List<MeasureReport> reports(
             R4MeasureProcessor processor,
-            Measure measure,
+            List<Measure> measures,
+            CqlPlan plan,
             List<String> subjects,
-            CqlEngine engine,
-            CompositeEvaluationResultsPerMeasure results) {
-        return processor.evaluateMeasure(
-                measure,
-                SyntheticOptions.PERIOD_START,
-                SyntheticOptions.PERIOD_END,
-                "subject",
-                subjects,
-                MeasureEvalType.SUBJECT,
-                engine,
-                results);
+            CqlEngine engine) {
+        return processor
+                .reports(
+                        measures,
+                        plan,
+                        SyntheticOptions.PERIOD_START,
+                        SyntheticOptions.PERIOD_END,
+                        MeasureEvalType.SUBJECT,
+                        engine)
+                .all(MemberResults.evaluatedBy(processor.open(plan, engine), subjects))
+                .stream()
+                .map(ScoredReport::report)
+                .toList();
     }
 
     private static List<String> counts(List<MeasureReport> reports) {

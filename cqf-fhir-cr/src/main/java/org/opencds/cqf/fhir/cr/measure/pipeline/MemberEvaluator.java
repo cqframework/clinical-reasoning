@@ -12,13 +12,16 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.stream.Collectors;
+import org.apache.commons.lang3.StringUtils;
 import org.opencds.cqf.fhir.cr.measure.common.CqlEvaluationResult;
 import org.opencds.cqf.fhir.cr.measure.common.CqlExpressionValue;
-import org.opencds.cqf.fhir.cr.measure.common.EvaluationError;
 import org.opencds.cqf.fhir.cr.measure.common.EvaluationError.Stage;
 import org.opencds.cqf.fhir.cr.measure.common.ExpressionResultNotFoundException;
+import org.opencds.cqf.fhir.cr.measure.common.ItemFunctions;
+import org.opencds.cqf.fhir.cr.measure.common.MeasureCql;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureDef;
 import org.opencds.cqf.fhir.cr.measure.common.PopulationBasisValidator;
+import org.opencds.cqf.fhir.cr.measure.common.SubjectMembership;
 import org.opencds.cqf.fhir.cr.measure.common.SupportingEvidenceDef;
 import org.opencds.cqf.fhir.cr.measure.common.SupportingEvidenceMode;
 import org.opencds.cqf.fhir.cr.measure.common.SupportingEvidenceValueFilter;
@@ -46,16 +49,73 @@ final class MemberEvaluator {
     }
 
     /**
+     * One member's turn for one measure, after its CQL. Each step takes what the one before it made.
+     *
      * @param subjectId such as {@code Patient/123}
-     * @param cqlErrors what went wrong while evaluating the CQL
      */
-    MeasureResult evaluate(
-            MeasureDef measure, String subjectId, CqlEvaluationResult results, List<EvaluationError> cqlErrors) {
-        var errors = new MemberErrors(subjectId, cqlErrors);
-        var sdeResults = new ArrayList<CqlExpressionValue>();
-        var groups = measure.groups().stream()
-                .map(group -> new GroupEvaluation(plan, values, evidenceEncoder, group, subjectId, results))
+    MeasureResult evaluate(MeasureDef measure, String subjectId, MeasureCql cql) {
+        if (cql.results() == null) {
+            return MeasureResult.ofErrors(cql.errors());
+        }
+        var member = new Member(subjectId, cql.results(), new MemberErrors(subjectId, cql.errors()));
+
+        List<SubjectMembership> membership = classify(measure, member);
+        List<GroupFunctions> functions = callFunctions(measure, member, membership, cql.functions());
+        if (functions == null) {
+            // Without its observations or strata, the member would be counted wrongly
+            return MeasureResult.ofErrors(member.errors().all());
+        }
+        return toRows(measure, member, membership, functions);
+    }
+
+    private record Member(String subjectId, CqlEvaluationResult results, MemberErrors errors) {
+        String type() {
+            return StringUtils.substringBefore(subjectId, "/");
+        }
+    }
+
+    /** Which items count in which populations, for each group. */
+    private static List<SubjectMembership> classify(MeasureDef measure, Member member) {
+        return measure.groups().stream()
+                .map(group -> member.errors()
+                        .orElse(
+                                SubjectMembership.NONE,
+                                Stage.MEMBERSHIP,
+                                () -> SubjectMembership.classify(group, member.type(), member.results())))
                 .toList();
+    }
+
+    /** @return what functions returned for the items that count, for each group, or null if one failed */
+    @Nullable
+    private static List<GroupFunctions> callFunctions(
+            MeasureDef measure, Member member, List<SubjectMembership> membership, @Nullable ItemFunctions functions) {
+        return member.errors().orElse(null, Stage.CQL, () -> {
+            var returned = new ArrayList<GroupFunctions>();
+            for (int i = 0; i < measure.groups().size(); i++) {
+                returned.add(GroupFunctions.call(
+                        measure.groups().get(i), member.type(), member.results(), membership.get(i), functions));
+            }
+            return returned;
+        });
+    }
+
+    private MeasureResult toRows(
+            MeasureDef measure, Member member, List<SubjectMembership> membership, List<GroupFunctions> functions) {
+        var results = member.results();
+        var errors = member.errors();
+        var sdeResults = new ArrayList<CqlExpressionValue>();
+        var groups = new ArrayList<GroupEvaluation>();
+        for (int i = 0; i < measure.groups().size(); i++) {
+            groups.add(new GroupEvaluation(
+                    plan,
+                    values,
+                    evidenceEncoder,
+                    measure.groups().get(i),
+                    member.subjectId(),
+                    results,
+                    membership.get(i),
+                    functions.get(i)));
+        }
         // What was evaluated before a failure still counts
         boolean hasSdes = errors.record(Stage.SUPPLEMENTAL_DATA, () -> {
             for (var sde : measure.sdes()) {

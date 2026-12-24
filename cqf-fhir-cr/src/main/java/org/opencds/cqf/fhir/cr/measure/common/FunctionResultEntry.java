@@ -3,7 +3,7 @@ package org.opencds.cqf.fhir.cr.measure.common;
 import jakarta.annotation.Nullable;
 
 /**
- * One row of a non-subject-value stratifier function-result accumulator: an input parameter
+ * One row of a non-subject-value stratifier function: an input parameter
  * passed to the stratifier function paired with the heterogeneous CQL value the function returned.
  * <p>
  * Used in place of {@code Map<inputParam, functionOutput>} so the data flow is self-documenting and

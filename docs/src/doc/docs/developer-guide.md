@@ -356,14 +356,16 @@ Measure evaluation is a flow of data in one direction, in `org.opencds.cqf.fhir.
 ```
 Measure ─ def builder ─> MeasureDef                                       (FHIR version → neutral)
 
-members ─ CQL ─> results ─> rows ─┬─ individuals ─────────┬─ score ─> ScoredMeasure
-                                  └─ aggregate (─ merge) ─┘
+members ─ CQL ─> results ─ membership ─ functions ─> rows ─┬─ individuals ─────────┬─ score ─> ScoredMeasure
+          └──────────── one member's turn ──────────────┘  └─ aggregate (─ merge) ─┘
 
 ScoredMeasure ─ report builder ─> MeasureReport                           (neutral → FHIR version)
 ```
 
 - **A batch is the primitive.** Every kind of report, for R4 and DSTU3, takes the same way for a batch of members. One member or one measure is a batch of one, and a single report is the first of a batch.
 - **An individual report is an early exit.** Its rows are scored without those of other members. All other reports need totals over the rows. Nothing else is kept of a member, so memory does not grow with the CQL results of the whole cohort.
+- **A member has one turn.** During it, CQL is evaluated for all measures, membership decides which items count, functions are called for those items, and the result becomes rows. The engine is in the member's context until then, because the functions of a measure can retrieve data. Nothing but rows is left of the turn.
+- **A member is a resource of any type.** `Patient/1` is evaluated in the context `Patient`, and `Encounter/1` in `Encounter`. Expressions about the whole population, in the context `Unfiltered`, are evaluated in the same turn. They need an engine that sees everybody's data, so whoever divides a cohort has to provide for that.
 - **Definitions do not change.** `MeasureDef` and its parts describe the measure and never hold results.
 - **Only the ends know a FHIR version.** Membership, strata, totals and scores are the same for all versions. Report builders write down a `ScoredMeasure` and calculate nothing.
 - **No CQL value or FHIR resource crosses a stage.** Rows and totals are serializable, so a cohort can be divided between processes and the totals merged in any order.
@@ -372,6 +374,7 @@ ScoredMeasure ─ report builder ─> MeasureReport                           (n
 |------|------|
 | `EvaluationPlan`, `CqlPlan` | What to evaluate: the measures, their libraries, the period, the parameters and the kind of report. It is made once, holds only names and values, and can be sent to another process |
 | `MeasureSession` | Evaluates a `CqlPlan` on one engine. It finds what the plan names, and checks each measure before the first member |
+| `SubjectCql`, `MeasureCql` | What CQL returned for one member, and a way to call functions for it. Only of use during the member's turn. `MemberResults.onEach` shows it to an observer |
 | `SubjectResult`, `MeasureResult` | One member's rows: items with the populations they count in, observations, strata, supplemental data and errors |
 | `IndividualDetails` | Evidence and evaluated resources of one member, apart from the rows, for individual reports |
 | `MeasureAccumulator` | Totals for one measure. `merge` combines the totals of parts of a cohort |
@@ -379,7 +382,7 @@ ScoredMeasure ─ report builder ─> MeasureReport                           (n
 
 An `EvaluationError` has the stage, the member if it concerns only one, and the message. What is wrong with a measure is reported once, and leaves the other measures alone. What is wrong for one member leaves the other members alone.
 
-CQL evaluates each population's criteria on its own. How populations relate, such as that only items in the denominator count in the numerator, is decided after that by `SubjectMembership`, and always as the measure's scoring requires. There is no option to turn this off. To see intermediate results, take the CQL results, which are the stage before it, or have expressions reported with the supporting evidence extension.
+CQL evaluates each population's criteria on its own. How populations relate, such as that only items in the denominator count in the numerator, is decided after that by `SubjectMembership`, and always as the measure's scoring requires. There is no option to turn this off. To see intermediate results, observe the CQL results with `MemberResults.onEach`, or have expressions reported with the supporting evidence extension.
 
 `ArchitectureTest` fails the build when a definition gets mutable state, the core depends on a FHIR version, or a report builder depends on evaluation. `SplitInvarianceTest` checks that merged parts give the same report as the whole.
 

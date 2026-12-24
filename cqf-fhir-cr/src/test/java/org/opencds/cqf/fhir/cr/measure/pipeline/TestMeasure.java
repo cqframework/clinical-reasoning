@@ -3,6 +3,7 @@ package org.opencds.cqf.fhir.cr.measure.pipeline;
 import ca.uhn.fhir.context.FhirContext;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -10,22 +11,21 @@ import org.hl7.fhir.r4.model.Encounter;
 import org.hl7.fhir.r4.model.IdType;
 import org.opencds.cqf.fhir.cr.measure.MeasureStratifierType;
 import org.opencds.cqf.fhir.cr.measure.common.CodeDef;
-import org.opencds.cqf.fhir.cr.measure.common.CompositeEvaluationResultsPerMeasure;
 import org.opencds.cqf.fhir.cr.measure.common.ContinuousVariableObservationAggregateMethod;
 import org.opencds.cqf.fhir.cr.measure.common.CqlEvaluationResult;
 import org.opencds.cqf.fhir.cr.measure.common.CqlExpressionValue;
 import org.opencds.cqf.fhir.cr.measure.common.GroupDef;
+import org.opencds.cqf.fhir.cr.measure.common.ItemFunctions;
+import org.opencds.cqf.fhir.cr.measure.common.MeasureCql;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureDef;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureEvalType;
 import org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureScoring;
-import org.opencds.cqf.fhir.cr.measure.common.ObservationAccumulator;
-import org.opencds.cqf.fhir.cr.measure.common.ObservationEntry;
 import org.opencds.cqf.fhir.cr.measure.common.PopulationDef;
-import org.opencds.cqf.fhir.cr.measure.common.QuantityDef;
 import org.opencds.cqf.fhir.cr.measure.common.SdeDef;
 import org.opencds.cqf.fhir.cr.measure.common.StratifierComponentDef;
 import org.opencds.cqf.fhir.cr.measure.common.StratifierDef;
+import org.opencds.cqf.fhir.cr.measure.common.SubjectCql;
 import org.opencds.cqf.fhir.cr.measure.common.SupportingEvidenceMode;
 import org.opencds.cqf.fhir.cr.measure.r4.R4PopulationBasisValidator;
 
@@ -41,7 +41,13 @@ final class TestMeasure {
     private final List<PopulationDef> populations = new ArrayList<>();
     private final List<StratifierDef> stratifiers = new ArrayList<>();
     private final List<SdeDef> sdes = new ArrayList<>();
-    private final Map<String, CqlEvaluationResult> results = new LinkedHashMap<>();
+    private final Map<String, Member> members = new LinkedHashMap<>();
+
+    /** The item of a boolean basis, for {@link Member#observed}. */
+    static final Object WHOLE_MEMBER = "the member";
+
+    /** Each call of a function, with the item. */
+    final List<String> called = new ArrayList<>();
 
     TestMeasure(MeasureScoring scoring, String basis) {
         this.scoring = scoring;
@@ -99,16 +105,54 @@ final class TestMeasure {
 
     /** What CQL returned for one member. */
     final class Member {
-        private final CqlEvaluationResult result = new CqlEvaluationResult();
+        private final List<CqlExpressionValue> results = new ArrayList<>();
+        private final Map<String, Map<Object, Object>> functions = new HashMap<>();
 
         private Member(String id) {
-            results.put("Patient/" + id, result);
+            members.put("Patient/" + id, this);
             returned("Patient", "the subject " + id);
         }
 
         Member returned(String expression, Object value) {
-            result.addExpressionResult(CqlExpressionValue.ofRaw(expression, value, null));
+            results.add(CqlExpressionValue.ofRaw(expression, value, null));
             return this;
+        }
+
+        /** What a function returns, as an item and its value in turn. It fails for any other item. */
+        Member function(String name, Object... itemsAndValues) {
+            var byItem = new LinkedHashMap<Object, Object>();
+            for (int i = 0; i < itemsAndValues.length; i += 2) {
+                byItem.put(keyOf(itemsAndValues[i]), itemsAndValues[i + 1]);
+            }
+            functions.put(name, byItem);
+            return this;
+        }
+
+        private static Object keyOf(Object item) {
+            // Separate instances can be the same resource, as a repository can return them
+            return item instanceof Encounter encounter
+                    ? encounter.getIdElement().getIdPart()
+                    : item;
+        }
+
+        private ItemFunctions functions() {
+            return new ItemFunctions() {
+                @Override
+                public boolean isFunction(String expression) {
+                    return functions.containsKey(expression);
+                }
+
+                @Override
+                public CqlExpressionValue call(String function, Object item) {
+                    var key = item == null ? WHOLE_MEMBER : keyOf(item);
+                    called.add(function + " " + key);
+                    if (!functions.get(function).containsKey(key)) {
+                        throw new IllegalStateException("%s failed for %s".formatted(function, key));
+                    }
+                    return CqlExpressionValue.ofRaw(
+                            function, functions.get(function).get(key), null);
+                }
+            };
         }
 
         Member returned(MeasurePopulationType population, Object value) {
@@ -125,19 +169,14 @@ final class TestMeasure {
             return this;
         }
 
-        /** What the observation function returned for items of a population. */
+        /** What the observation function returns for items of a population. */
         Member observed(MeasurePopulationType population, Map<?, Double> observations) {
-            var name = population.toCode() + "-observe-" + population.toCode();
-            return returned(
-                    name,
-                    new ObservationAccumulator(observations.entrySet().stream()
-                            .map(entry -> new ObservationEntry(entry.getKey(), new QuantityDef(entry.getValue())))
-                            .toList()));
-        }
-
-        /** The item of a boolean basis, for {@link #observed}. */
-        Object subject() {
-            return result.get("Patient").raw();
+            var itemsAndValues = new ArrayList<>();
+            observations.forEach((item, value) -> {
+                itemsAndValues.add(item);
+                itemsAndValues.add(new org.opencds.cqf.cql.engine.runtime.String(value.toString()));
+            });
+            return function("observe-" + population.toCode(), itemsAndValues.toArray());
         }
 
         Member and(String id) {
@@ -178,8 +217,14 @@ final class TestMeasure {
                 FhirContext.forR4Cached(), plan, new R4PopulationBasisValidator(), EvidenceEncoder.NONE);
         var scored = new ArrayList<ScoredMeasure>();
         pipeline.run(
-                MemberResults.of(
-                        CompositeEvaluationResultsPerMeasure.of(definition, results), List.copyOf(results.keySet())),
+                MemberResults.of(members.entrySet().stream()
+                        .map(member -> new SubjectCql(
+                                member.getKey(),
+                                List.of(new MeasureCql(
+                                        new CqlEvaluationResult(member.getValue().results),
+                                        List.of(),
+                                        member.getValue().functions()))))
+                        .toList()),
                 (subjectId, measures) -> scored.addAll(measures));
         return scored;
     }

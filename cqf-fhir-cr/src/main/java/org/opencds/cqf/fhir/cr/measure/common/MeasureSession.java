@@ -5,12 +5,13 @@ import ca.uhn.fhir.rest.server.exceptions.InvalidRequestException;
 import java.time.ZonedDateTime;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-import java.util.function.BiConsumer;
+import java.util.function.Consumer;
+import java.util.function.Function;
 import org.apache.commons.lang3.tuple.Pair;
 import org.hl7.elm.r1.VersionedIdentifier;
 import org.opencds.cqf.cql.engine.execution.CqlEngine;
@@ -37,7 +38,9 @@ public final class MeasureSession {
 
     private final CqlEngine engine;
     private final LibraryEngine libraryEngine;
-    private final Map<VersionedIdentifier, List<MeasureDef>> measuresByLibrary = new LinkedHashMap<>();
+    // In the order of the plan, which can have the same library several times
+    private final List<MeasureInLibrary> measures;
+    private final Set<VersionedIdentifier> libraries = new LinkedHashSet<>();
     private final ZonedDateTime evaluationDateTime;
 
     private final Map<String, Object> parameters;
@@ -47,7 +50,9 @@ public final class MeasureSession {
     // Found out once, because nothing about these depends on the subject
     private final Set<VersionedIdentifier> validLibraries = new HashSet<>();
     private final Map<VersionedIdentifier, FunctionEvaluationHandler> functionHandlers = new HashMap<>();
-    private final Map<MeasureDef, EvaluationError> unusableMeasures = new LinkedHashMap<>();
+    private final Map<MeasureDef, EvaluationError> unusableMeasures = new HashMap<>();
+
+    private record MeasureInLibrary(MeasureDef definition, VersionedIdentifier library) {}
 
     /**
      * Finds what the plan names.
@@ -58,9 +63,11 @@ public final class MeasureSession {
     public MeasureSession(CqlPlan plan, CqlEngine engine, LibraryEngine libraryEngine, Map<String, Object> parameters) {
         this.engine = engine;
         this.libraryEngine = libraryEngine;
-        plan.definitionsByLibrary()
-                .forEach((library, measures) ->
-                        measuresByLibrary.put(new VersionedIdentifier().withId(library), List.copyOf(measures)));
+        this.measures = plan.measures().stream()
+                .map(planned ->
+                        new MeasureInLibrary(planned.definition(), new VersionedIdentifier().withId(planned.library())))
+                .toList();
+        measures.forEach(measure -> libraries.add(measure.library()));
         this.evaluationDateTime = ZonedDateTime.parse(plan.evaluationDateTime());
         this.preValidator = new MeasureLibraryPreValidator(engine);
         this.parametersConverter = Engines.getCqlFhirParametersConverter(
@@ -69,75 +76,46 @@ public final class MeasureSession {
         MeasureProcessorTimeUtils.resolveMeasurementPeriodIntoParameters(
                 plan.period() == null ? null : plan.period().toInterval(),
                 engine,
-                List.copyOf(measuresByLibrary.keySet()),
+                List.copyOf(libraries),
                 plan.definitions().stream()
                         .map(measure -> Objects.requireNonNullElse(measure.url(), "Unknown Measure URL"))
                         .toList(),
                 this.parameters);
     }
 
-    public CqlEngine engine() {
-        return engine;
-    }
-
     /**
-     * Evaluates every measure for each subject in turn.
+     * Gives each subject its turn: evaluates the CQL of every measure, and has the results used while
+     * the engine still is in the subject's context, so that functions can be called.
      *
-     * @param subjectIds subject references, such as {@code Patient/123}
-     * @return the CQL results and errors for each measure
+     * @param subjectIds references to resources of any type, such as {@code Patient/123}
+     * @param use makes something of a subject's results during its turn. Errors that belong to no subject
+     *     come first, without one.
+     * @param used takes what was made of them, when the turn is over
      */
-    public CompositeEvaluationResultsPerMeasure evaluate(List<String> subjectIds) {
-        var resultsBuilder = CompositeEvaluationResultsPerMeasure.builder();
-        var libraryIds = bind(resultsBuilder);
-        if (libraryIds.isEmpty()) {
-            return resultsBuilder.build();
+    public <R> void evaluateEach(Iterable<String> subjectIds, Function<SubjectCql, R> use, Consumer<R> used) {
+        var bound = bind();
+        if (bound.stream().anyMatch(measure -> !measure.errors().isEmpty())) {
+            used.accept(use.apply(new SubjectCql(null, bound)));
         }
-
-        final long start = System.currentTimeMillis();
-        for (int i = 0; i < subjectIds.size(); i++) {
-            var subjectId = subjectIds.get(i);
-            if (subjectId == null) {
-                throw new InternalErrorException("SubjectId is required in order to calculate.");
-            }
-            if (i % SUBJECT_LOG_INTERVAL == 0) {
-                logger.debug("Evaluating {} libraries for subject {}/{}", libraryIds.size(), i + 1, subjectIds.size());
-            }
-            evaluateSubject(subjectId, libraryIds, resultsBuilder);
-        }
-        logger.debug(
-                "Evaluated {} libraries for {} subjects in {}ms",
-                libraryIds.size(),
-                subjectIds.size(),
-                System.currentTimeMillis() - start);
-        return resultsBuilder.build();
-    }
-
-    /**
-     * Evaluates every measure for each subject in turn, passing on each subject's results before
-     * evaluating the next. Errors that belong to no subject come first, with a null subject.
-     */
-    public void evaluateEach(
-            Iterable<String> subjectIds, BiConsumer<String, CompositeEvaluationResultsPerMeasure> results) {
-        var builder = CompositeEvaluationResultsPerMeasure.builder();
-        var libraryIds = bind(builder);
-        var bindErrors = builder.build();
-        if (!bindErrors.getErrorsPerMeasure().isEmpty()) {
-            results.accept(null, bindErrors);
-        }
+        var usable = measures.stream()
+                .filter(this::isUsable)
+                .map(MeasureInLibrary::library)
+                .distinct()
+                .toList();
         int evaluated = 0;
         for (String subjectId : subjectIds) {
             if (subjectId == null) {
                 throw new InternalErrorException("SubjectId is required in order to calculate.");
             }
             if (++evaluated % SUBJECT_LOG_INTERVAL == 0) {
-                logger.debug("Evaluating libraries for subject {}", evaluated);
+                logger.debug("Evaluating {} libraries for subject {}", usable.size(), evaluated);
             }
-            var subjectResults = CompositeEvaluationResultsPerMeasure.builder();
-            if (!libraryIds.isEmpty()) {
-                evaluateSubject(subjectId, libraryIds, subjectResults);
-            }
-            results.accept(subjectId, subjectResults.build());
+            used.accept(evaluate(subjectId, usable, use));
         }
+    }
+
+    private boolean isUsable(MeasureInLibrary measure) {
+        return validLibraries.contains(measure.library()) && !unusableMeasures.containsKey(measure.definition());
     }
 
     /**
@@ -145,38 +123,42 @@ public final class MeasureSession {
      * error recorded and is left out, which keeps the original diagnostic. A library's failure is not
      * remembered, because it may be passing, such as an unreachable terminology server.
      *
-     * @return the libraries to evaluate
+     * @return what is wrong with each measure
      */
-    private List<VersionedIdentifier> bind(CompositeEvaluationResultsPerMeasure.Builder resultsBuilder) {
-        if (!validLibraries.containsAll(measuresByLibrary.keySet())) {
-            var failed = preValidator.validate(measuresByLibrary, resultsBuilder);
-            measuresByLibrary.keySet().stream()
-                    .filter(id -> !failed.contains(id) && validLibraries.add(id))
-                    .forEach(this::bindMeasures);
+    private List<MeasureCql> bind() {
+        var unchecked = libraries.stream()
+                .filter(library -> !validLibraries.contains(library))
+                .toList();
+        var failed = preValidator.validate(unchecked);
+        for (var library : unchecked) {
+            if (!failed.containsKey(library)) {
+                validLibraries.add(library);
+                bindMeasures(library);
+            }
         }
-        unusableMeasures.forEach(resultsBuilder::addError);
-        return validLibraries.isEmpty()
-                ? List.of()
-                : measuresByLibrary.entrySet().stream()
-                        .filter(library -> validLibraries.contains(library.getKey()))
-                        .filter(library -> !unusableMeasures.keySet().containsAll(library.getValue()))
-                        .map(Map.Entry::getKey)
-                        .toList();
+        return measures.stream()
+                .map(measure -> failed.getOrDefault(measure.library(), unusableMeasures.get(measure.definition())))
+                .map(error -> error == null ? MeasureCql.NONE : MeasureCql.failed(error))
+                .toList();
     }
 
-    private void bindMeasures(VersionedIdentifier libraryId) {
-        var functions = new FunctionEvaluationHandler(engine, libraryId);
+    private void bindMeasures(VersionedIdentifier library) {
+        var functions = new FunctionEvaluationHandler(engine, library);
         if (!functions.canResolveLibrary()) {
             // Evaluating it says why
             return;
         }
-        functionHandlers.put(libraryId, functions);
-        for (var measure : measuresByLibrary.get(libraryId)) {
+        functionHandlers.put(library, functions);
+        for (var measure : measures) {
+            if (!measure.library().equals(library)) {
+                continue;
+            }
+            var definition = measure.definition();
             try {
-                functions.bind(measure);
+                functions.bind(definition);
             } catch (Exception e) {
-                var message = "Exception for measure: %s, Message: %s".formatted(measure.url(), e.getMessage());
-                unusableMeasures.put(measure, new EvaluationError(Stage.BIND, null, message));
+                var message = "Exception for measure: %s, Message: %s".formatted(definition.url(), e.getMessage());
+                unusableMeasures.put(definition, new EvaluationError(Stage.BIND, null, message));
                 logger.error(message, e);
             }
         }
@@ -184,15 +166,34 @@ public final class MeasureSession {
 
     // All libraries are evaluated within one subject context, because the engine drops its cached
     // expression results when the subject changes.
-    private void evaluateSubject(
-            String subjectId,
-            List<VersionedIdentifier> libraryIds,
-            CompositeEvaluationResultsPerMeasure.Builder resultsBuilder) {
-
+    private <R> R evaluate(String subjectId, List<VersionedIdentifier> usable, Function<SubjectCql, R> use) {
+        if (usable.isEmpty()) {
+            return use.apply(resultsOf(subjectId, Map.of()));
+        }
         var subject = getSubjectTypeAndId(subjectId);
-        boolean isEnteredContext = false;
+        boolean isEnteredContext = engine.getState().enterContext(subject.getLeft(), subject.getRight());
         try {
-            isEnteredContext = engine.getState().enterContext(subject.getLeft(), subject.getRight());
+            return use.apply(resultsOf(subjectId, evaluateLibraries(subjectId, usable)));
+        } finally {
+            engine.getState().exitContext(isEnteredContext);
+        }
+    }
+
+    private SubjectCql resultsOf(String subjectId, Map<VersionedIdentifier, MeasureCql> byLibrary) {
+        return new SubjectCql(
+                subjectId,
+                measures.stream()
+                        .map(measure -> isUsable(measure)
+                                ? byLibrary.getOrDefault(measure.library(), MeasureCql.NONE)
+                                : MeasureCql.NONE)
+                        .toList());
+    }
+
+    /** @return what each library returned, for all the measures that use it */
+    private Map<VersionedIdentifier, MeasureCql> evaluateLibraries(
+            String subjectId, List<VersionedIdentifier> libraryIds) {
+        var byLibrary = new HashMap<VersionedIdentifier, MeasureCql>();
+        try {
             var results = libraryEngine.getEvaluationResult(
                     libraryIds,
                     subjectId,
@@ -203,79 +204,38 @@ public final class MeasureSession {
                     parametersConverter,
                     evaluationDateTime,
                     engine);
-
-            for (var libraryId : libraryIds) {
-                addLibraryResults(libraryId, subjectId, subject.getLeft(), results, resultsBuilder);
-            }
+            libraryIds.forEach(library -> byLibrary.put(library, resultsOf(library, subjectId, results)));
         } catch (Exception e) {
             // Nothing could be evaluated, so this concerns every measure
-            addError(
-                    usable(measuresByLibrary.values().stream()
-                            .flatMap(List::stream)
-                            .toList()),
-                    subjectId,
-                    e,
-                    resultsBuilder);
-        } finally {
-            engine.getState().exitContext(isEnteredContext);
+            var failed = MeasureCql.failed(errorOf(subjectId, e));
+            libraryIds.forEach(library -> byLibrary.put(library, failed));
         }
+        return byLibrary;
     }
 
-    private void addLibraryResults(
-            VersionedIdentifier libraryId,
-            String subjectId,
-            String subjectType,
-            EvaluationResults results,
-            CompositeEvaluationResultsPerMeasure.Builder resultsBuilder) {
-
-        var measureDefs = usable(measuresByLibrary.get(libraryId));
-        if (!results.containsResultsFor(libraryId) && !results.containsExceptionsFor(libraryId)) {
-            addError(
-                    measureDefs,
+    private MeasureCql resultsOf(VersionedIdentifier library, String subjectId, EvaluationResults results) {
+        var result = results.getResultFor(library);
+        var exception = results.getExceptionFor(library);
+        if (result == null && exception == null) {
+            return MeasureCql.failed(errorOf(
                     subjectId,
                     new InternalErrorException(
                             "Evaluation result in versionless search not found for identifier with ID: %s"
-                                    .formatted(libraryId.getId())),
-                    resultsBuilder);
-            return;
+                                    .formatted(library.getId()))));
         }
-
-        var result = results.getResultFor(libraryId);
-        var exception = results.getExceptionFor(libraryId);
+        var cql = result == null || result.getExpressionResults().isEmpty() ? null : new CqlEvaluationResult(result);
         if (exception != null) {
             // Functions would fail on the missing expression results, which hides the underlying cause
-            measureDefs.forEach(measureDef -> resultsBuilder.addResult(measureDef, subjectId, result, List.of()));
-            addError(measureDefs, subjectId, exception, resultsBuilder);
-            return;
+            return new MeasureCql(cql, List.of(errorOf(subjectId, exception)), null);
         }
-
-        var functions = functionHandlers.get(libraryId);
-        functions.startSubject();
-        for (MeasureDef measureDef : measureDefs) {
-            // What is wrong with one measure does not concern the others, even in the same library
-            try {
-                resultsBuilder.addResult(
-                        measureDef, subjectId, result, functions.evaluate(measureDef, result, subjectType));
-            } catch (Exception e) {
-                addError(List.of(measureDef), subjectId, e, resultsBuilder);
-            }
-        }
+        var functions = functionHandlers.get(library);
+        return new MeasureCql(cql, List.of(), functions == null ? null : functions.forSubject());
     }
 
-    private static void addError(
-            List<MeasureDef> measureDefs,
-            String subjectId,
-            Throwable exception,
-            CompositeEvaluationResultsPerMeasure.Builder resultsBuilder) {
+    private static EvaluationError errorOf(String subjectId, Throwable exception) {
         var error = new EvaluationError(Stage.CQL, subjectId, String.valueOf(exception.getMessage()));
-        measureDefs.forEach(measureDef -> resultsBuilder.addError(measureDef, error));
         logger.error(error.text(), exception);
-    }
-
-    private List<MeasureDef> usable(List<MeasureDef> measureDefs) {
-        return measureDefs.stream()
-                .filter(measureDef -> !unusableMeasures.containsKey(measureDef))
-                .toList();
+        return error;
     }
 
     static Pair<String, String> getSubjectTypeAndId(String subjectId) {

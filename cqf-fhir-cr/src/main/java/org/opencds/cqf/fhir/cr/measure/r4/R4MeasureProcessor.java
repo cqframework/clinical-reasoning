@@ -11,15 +11,14 @@ import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.function.Supplier;
 import org.hl7.elm.r1.VersionedIdentifier;
-import org.hl7.fhir.instance.model.api.IIdType;
 import org.hl7.fhir.instance.model.api.IPrimitiveType;
 import org.hl7.fhir.r4.model.Bundle;
-import org.hl7.fhir.r4.model.IdType;
 import org.hl7.fhir.r4.model.Library;
 import org.hl7.fhir.r4.model.Measure;
 import org.hl7.fhir.r4.model.MeasureReport;
@@ -29,32 +28,27 @@ import org.opencds.cqf.cql.engine.runtime.Interval;
 import org.opencds.cqf.fhir.cql.LibraryEngine;
 import org.opencds.cqf.fhir.cql.VersionedIdentifiers;
 import org.opencds.cqf.fhir.cr.measure.MeasureEvaluationOptions;
-import org.opencds.cqf.fhir.cr.measure.common.CompositeEvaluationResultsPerMeasure;
 import org.opencds.cqf.fhir.cr.measure.common.CqlEvaluationResult;
 import org.opencds.cqf.fhir.cr.measure.common.CqlPlan;
 import org.opencds.cqf.fhir.cr.measure.common.CqlPlan.PlannedMeasure;
+import org.opencds.cqf.fhir.cr.measure.common.MeasureCql;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureDef;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureEvalType;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureProcessorTimeUtils;
-import org.opencds.cqf.fhir.cr.measure.common.MeasureReference;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureReportType;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureSession;
+import org.opencds.cqf.fhir.cr.measure.common.SubjectCql;
 import org.opencds.cqf.fhir.cr.measure.common.SupportingEvidenceMode;
 import org.opencds.cqf.fhir.cr.measure.pipeline.EvaluationPlan;
 import org.opencds.cqf.fhir.cr.measure.pipeline.MeasurePipeline;
 import org.opencds.cqf.fhir.cr.measure.pipeline.MeasureReports;
 import org.opencds.cqf.fhir.cr.measure.pipeline.MemberResults;
 import org.opencds.cqf.fhir.cr.measure.r4.utils.R4DateHelper;
-import org.opencds.cqf.fhir.cr.measure.r4.utils.R4MeasureServiceUtils;
 import org.opencds.cqf.fhir.utility.model.FhirModelResolverCache;
 import org.opencds.cqf.fhir.utility.search.Searches;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 @SuppressWarnings("UnstableApiUsage")
 public class R4MeasureProcessor {
-    private static final Logger log = LoggerFactory.getLogger(R4MeasureProcessor.class);
-
     private final IRepository repository;
     private final MeasureEvaluationOptions measureEvaluationOptions;
     private final FhirContext fhirContext = FhirContext.forR4Cached();
@@ -76,26 +70,6 @@ public class R4MeasureProcessor {
         return measureEvaluationOptions.getSupportingEvidenceMode();
     }
 
-    public MeasureReport evaluateMeasure(
-            MeasureReference measure,
-            @Nullable ZonedDateTime periodStart,
-            @Nullable ZonedDateTime periodEnd,
-            String reportType,
-            List<String> subjectIds,
-            MeasureEvalType evalType,
-            CqlEngine context,
-            CompositeEvaluationResultsPerMeasure compositeEvaluationResultsPerMeasure) {
-        return this.evaluateMeasure(
-                resolveMeasure(measure),
-                periodStart,
-                periodEnd,
-                reportType,
-                subjectIds,
-                evalType,
-                context,
-                compositeEvaluationResultsPerMeasure);
-    }
-
     /**
      * Makes a report from CQL results that were calculated earlier.
      *
@@ -110,53 +84,28 @@ public class R4MeasureProcessor {
             @Nonnull Map<String, CqlEvaluationResult> results) {
 
         checkMeasureLibrary(measure);
-        return firstReport(
-                measure,
-                MeasureEvalType.getEvalType(null, reportType, subjectIds),
-                () -> buildMeasurementPeriod(periodStart, periodEnd),
-                subjectIds,
-                CompositeEvaluationResultsPerMeasure.of(new R4MeasureDefBuilder().build(measure), results));
-    }
-
-    /**
-     * Makes a report from CQL results that were calculated earlier.
-     *
-     * @param reportType the kind of report, unless evalType says it
-     * @param compositeEvaluationResultsPerMeasure results that include those of this measure
-     */
-    public MeasureReport evaluateMeasure(
-            Measure measure,
-            @Nullable ZonedDateTime periodStart,
-            @Nullable ZonedDateTime periodEnd,
-            String reportType,
-            List<String> subjectIds,
-            MeasureEvalType evalType,
-            CqlEngine context,
-            CompositeEvaluationResultsPerMeasure compositeEvaluationResultsPerMeasure) {
-
-        return firstReport(
-                measure,
-                MeasureEvalType.getEvalType(evalType, reportType, subjectIds),
-                () -> MeasureProcessorTimeUtils.getMeasurementPeriod(periodStart, periodEnd, context),
-                subjectIds,
-                compositeEvaluationResultsPerMeasure);
-    }
-
-    private MeasureReport firstReport(
-            Measure measure,
-            MeasureEvalType evalType,
-            Supplier<Interval> measurementPeriod,
-            List<String> subjectIds,
-            CompositeEvaluationResultsPerMeasure results) {
         var measures = List.of(measure);
-        var plan = new EvaluationPlan(definitionsOf(measures), evalType, supportingEvidenceMode());
-        return reports(measures, plan, measurementPeriod)
-                .first(MemberResults.of(results, subjectIds))
+        var plan = new EvaluationPlan(
+                definitionsOf(measures),
+                MeasureEvalType.getEvalType(null, reportType, subjectIds),
+                supportingEvidenceMode());
+        // Whoever has no results still is one of the subjects
+        var subjects = new LinkedHashSet<>(subjectIds);
+        subjects.addAll(results.keySet());
+        return reports(measures, plan, () -> buildMeasurementPeriod(periodStart, periodEnd))
+                .first(MemberResults.of(subjects.stream()
+                        .map(subject -> new SubjectCql(subject, List.of(MeasureCql.ofResults(results.get(subject)))))
+                        .toList()))
                 .report();
     }
 
-    /** Reports on several measures, for any batch of subjects. */
-    MeasureReports<Measure, MeasureReport> reports(
+    /**
+     * Reports on several measures, for any batch of subjects. The subjects come from a session that was
+     * {@link #open opened} for the same plan.
+     *
+     * @param measures those that the plan was made from
+     */
+    public MeasureReports<Measure, MeasureReport> reports(
             List<Measure> measures,
             CqlPlan plan,
             @Nullable ZonedDateTime periodStart,
@@ -181,95 +130,6 @@ public class R4MeasureProcessor {
         return measures.stream()
                 .map(measure -> new R4MeasureDefBuilder().build(measure))
                 .toList();
-    }
-
-    public CompositeEvaluationResultsPerMeasure evaluateMeasureWithCqlEngine(
-            List<String> subjects,
-            MeasureReference measureRef,
-            @Nullable ZonedDateTime periodStart,
-            @Nullable ZonedDateTime periodEnd,
-            Parameters parameters,
-            CqlEngine context) {
-
-        return evaluateMultiMeasuresWithCqlEngine(
-                subjects, List.of(resolveMeasure(measureRef)), periodStart, periodEnd, parameters, context);
-    }
-
-    private Measure resolveMeasure(MeasureReference ref) {
-        var utils = new R4MeasureServiceUtils(this.repository);
-        if (ref instanceof MeasureReference.ById byId) {
-            return utils.resolveById((IdType) byId.id());
-        } else if (ref instanceof MeasureReference.ByIdentifier byIdent) {
-            return utils.resolveByIdentifier(byIdent.identifier());
-        } else if (ref instanceof MeasureReference.ByCanonicalUrl byUrl) {
-            return utils.resolveByUrl(byUrl.url());
-        }
-        throw new IllegalArgumentException("Unknown MeasureReference type: " + ref.getClass());
-    }
-
-    public CompositeEvaluationResultsPerMeasure evaluateMeasureIdWithCqlEngine(
-            List<String> subjects,
-            IIdType measureId,
-            @Nullable ZonedDateTime periodStart,
-            @Nullable ZonedDateTime periodEnd,
-            Parameters parameters,
-            CqlEngine context) {
-
-        return evaluateMultiMeasuresWithCqlEngine(
-                subjects,
-                List.of(R4MeasureServiceUtils.resolveById(measureId, repository)),
-                periodStart,
-                periodEnd,
-                parameters,
-                context);
-    }
-
-    public CompositeEvaluationResultsPerMeasure evaluateMeasureWithCqlEngine(
-            List<String> subjects,
-            Measure measure,
-            @Nullable ZonedDateTime periodStart,
-            @Nullable ZonedDateTime periodEnd,
-            Parameters parameters,
-            CqlEngine context) {
-
-        return evaluateMultiMeasuresWithCqlEngine(
-                subjects, List.of(measure), periodStart, periodEnd, parameters, context);
-    }
-
-    public CompositeEvaluationResultsPerMeasure evaluateMultiMeasureIdsWithCqlEngine(
-            List<String> subjects,
-            List<IdType> measureIds,
-            @Nullable ZonedDateTime periodStart,
-            @Nullable ZonedDateTime periodEnd,
-            Parameters parameters,
-            CqlEngine context) {
-        return evaluateMultiMeasuresWithCqlEngine(
-                subjects,
-                measureIds.stream()
-                        .map(IIdType::toUnqualifiedVersionless)
-                        .map(id -> R4MeasureServiceUtils.resolveById(id, repository))
-                        .toList(),
-                periodStart,
-                periodEnd,
-                parameters,
-                context);
-    }
-
-    /**
-     * Does the work that does not depend on the subject. Prepare once and pass the result to
-     * {@link #preparedEvaluateMultiMeasuresWithCqlEngine} for each batch of subjects.
-     */
-    public MultiMeasuresPreparedContext prepareEvaluateMultiMeasuresWithCqlEngine(
-            List<Measure> measures,
-            @Nullable ZonedDateTime periodStart,
-            @Nullable ZonedDateTime periodEnd,
-            Parameters parameters,
-            CqlEngine context) {
-
-        var prepared = new MultiMeasuresPreparedContext(plan(measures, periodStart, periodEnd, parameters));
-        // Now rather than with the first subject, so that a wrong measurement period is reported here
-        prepared.sessionFor(context);
-        return prepared;
     }
 
     /** Finds the measures' libraries, and says what to evaluate for each subject. */
@@ -302,68 +162,6 @@ public class R4MeasureProcessor {
     public MeasureSession open(CqlPlan plan, CqlEngine engine) {
         var libraryEngine = new LibraryEngine(repository, measureEvaluationOptions.getEvaluationSettings());
         return new MeasureSession(plan, engine, libraryEngine, resolveParameterMap((Parameters) plan.parameters()));
-    }
-
-    /** A plan, and the session that was last opened for it. */
-    public class MultiMeasuresPreparedContext {
-        private final CqlPlan plan;
-        private MeasureSession session;
-
-        private MultiMeasuresPreparedContext(CqlPlan plan) {
-            this.plan = plan;
-        }
-
-        public CqlPlan plan() {
-            return plan;
-        }
-
-        /** The session for this engine, kept so that evaluating subjects one call at a time stays cheap. */
-        MeasureSession sessionFor(CqlEngine engine) {
-            if (session == null || session.engine() != engine) {
-                session = open(plan, engine);
-            }
-            return session;
-        }
-    }
-
-    public CompositeEvaluationResultsPerMeasure evaluateMultiMeasuresWithCqlEngine(
-            List<String> subjects,
-            List<Measure> measures,
-            @Nullable ZonedDateTime periodStart,
-            @Nullable ZonedDateTime periodEnd,
-            Parameters parameters,
-            CqlEngine context) {
-
-        var preparedContext =
-                prepareEvaluateMultiMeasuresWithCqlEngine(measures, periodStart, periodEnd, parameters, context);
-        return preparedEvaluateMultiMeasuresWithCqlEngine(
-                subjects, measures, periodStart, periodEnd, parameters, context, preparedContext);
-    }
-
-    public CompositeEvaluationResultsPerMeasure preparedEvaluateMultiMeasuresWithCqlEngine(
-            List<String> subjects,
-            List<Measure> measures,
-            @Nullable ZonedDateTime periodStart,
-            @Nullable ZonedDateTime periodEnd,
-            Parameters parameters,
-            CqlEngine context,
-            MultiMeasuresPreparedContext preparedContext) {
-
-        log.info(
-                "Evaluating CQL for SINGLE/MULITPLE: {} measure(s): {}, subjectCount: {}, periodStart: {}, periodEnd: {}",
-                measures.size() > 1 ? "MULTIPLE" : "SINGLE",
-                measures.stream()
-                        .map(m -> "%s (id=%s)"
-                                .formatted(
-                                        m.getUrl() != null ? m.getUrl() : "unknown-url",
-                                        m.getIdPart() != null ? m.getIdPart() : "unknown-id"))
-                        .toList(),
-                subjects.size(),
-                periodStart,
-                periodEnd);
-
-        // populate results from Library $evaluate
-        return preparedContext.sessionFor(context).evaluate(subjects);
     }
 
     /**

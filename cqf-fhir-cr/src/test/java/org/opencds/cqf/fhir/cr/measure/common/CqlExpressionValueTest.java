@@ -6,7 +6,6 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.math.BigDecimal;
@@ -24,8 +23,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
-import org.opencds.cqf.cql.engine.execution.EvaluationExpressionRef;
-import org.opencds.cqf.cql.engine.execution.EvaluationResult;
 import org.opencds.cqf.cql.engine.execution.ExpressionResult;
 import org.opencds.cqf.cql.engine.fhir.model.FhirModelResolver;
 import org.opencds.cqf.cql.engine.fhir.model.R4FhirModelResolver;
@@ -187,82 +184,6 @@ class CqlExpressionValueTest {
         assertSame(source, CqlExpressionValue.ofRaw(null, source, null).asIterableOrNull());
     }
 
-    // -- resolveForPopulation ----------------------------------------------------
-
-    @Test
-    void resolveForPopulation_nullValueReturnsEmpty() {
-        EvaluationResult evaluationResult = new EvaluationResult();
-
-        Iterable<Object> result =
-                CqlExpressionValue.ofRaw(null, null, null).resolveForPopulation("Patient", evaluationResult);
-
-        assertEquals(List.of(), toList(result));
-    }
-
-    @Test
-    void resolveForPopulation_falseReturnsEmpty() {
-        EvaluationResult evaluationResult = new EvaluationResult();
-        var patient = modelResolver.toCqlValue(new Patient(), false, false);
-        evaluationResult.set(new EvaluationExpressionRef("Patient"), new ExpressionResult(patient, Set.of()));
-
-        Iterable<Object> result = CqlExpressionValue.ofRaw(null, new Boolean(false), null)
-                .resolveForPopulation("Patient", evaluationResult);
-
-        assertEquals(List.of(), toList(result));
-    }
-
-    @Test
-    void resolveForPopulation_trueLooksUpSubjectContextValue() {
-        var patient = modelResolver.toCqlValue(new Patient().setId("p1"), false, false);
-        var evaluationResult = new EvaluationResult();
-        evaluationResult.set(new EvaluationExpressionRef("Patient"), new ExpressionResult(patient, Set.of()));
-
-        Iterable<Object> result = CqlExpressionValue.ofRaw(null, new Boolean(true), null)
-                .resolveForPopulation("Patient", evaluationResult);
-
-        List<Object> resolved = toList(result);
-        assertEquals(1, resolved.size());
-        assertSame(patient, resolved.get(0));
-    }
-
-    @Test
-    void resolveForPopulation_trueButNoSubjectResultThrows() {
-        EvaluationResult evaluationResult = new EvaluationResult();
-
-        final CqlExpressionValue cqlExpressionValue = CqlExpressionValue.ofRaw(null, new Boolean(true), null);
-
-        CqlExpressionValueException ex = assertThrows(
-                CqlExpressionValueException.class,
-                () -> cqlExpressionValue.resolveForPopulation("Patient", evaluationResult));
-
-        assertTrue(ex.getMessage().contains("Patient"));
-    }
-
-    @Test
-    void resolveForPopulation_iterableReturnedAsIs() {
-        Patient p1 = new Patient();
-        p1.setId("p1");
-        Patient p2 = new Patient();
-        p2.setId("p2");
-        List<Object> source = List.of(p1, p2);
-
-        Iterable<Object> result =
-                CqlExpressionValue.ofRaw(null, source, null).resolveForPopulation("Patient", new EvaluationResult());
-
-        assertSame(source, result);
-    }
-
-    @Test
-    void resolveForPopulation_scalarWrappedInSingletonList() {
-        Encounter encounter = new Encounter();
-        encounter.setId("e1");
-
-        Iterable<Object> result =
-                CqlExpressionValue.ofRaw(null, encounter, null).resolveForPopulation("Patient", new EvaluationResult());
-
-        assertEquals(List.of(encounter), toList(result));
-    }
-
     // -- isMap / asMap -----------------------------------------------------------
 
     @Test
@@ -309,98 +230,6 @@ class CqlExpressionValueTest {
 
         assertTrue(opt.isPresent());
         assertTrue(opt.get().isEmpty());
-    }
-
-    // -- asObservationAccumulator ------------------------------------------------
-
-    @Test
-    void asObservationAccumulator_emptyOptionalForNonAccumulatorInputs() {
-        assertEquals(
-                java.util.Optional.empty(),
-                CqlExpressionValue.ofRaw(null, null, null).asObservationAccumulator());
-        assertEquals(
-                java.util.Optional.empty(),
-                CqlExpressionValue.ofRaw(null, "scalar", null).asObservationAccumulator());
-        assertEquals(
-                java.util.Optional.empty(),
-                CqlExpressionValue.ofRaw(null, Map.of("k", "v"), null).asObservationAccumulator());
-        assertEquals(
-                java.util.Optional.empty(),
-                CqlExpressionValue.ofRaw(null, List.of(), null).asObservationAccumulator());
-    }
-
-    @Test
-    void asObservationAccumulator_returnsAccumulatorWhenWrapped() {
-        Encounter enc = new Encounter();
-        enc.setId("Encounter/1");
-        ObservationAccumulator acc =
-                new ObservationAccumulator(List.of(new ObservationEntry(enc, new QuantityDef(42.0))));
-
-        java.util.Optional<ObservationAccumulator> opt =
-                CqlExpressionValue.ofRaw(null, acc, null).asObservationAccumulator();
-
-        assertTrue(opt.isPresent());
-        assertSame(acc, opt.get());
-        assertEquals(1, opt.get().size());
-        assertSame(enc, opt.get().entries().get(0).inputResource());
-    }
-
-    @Test
-    void asObservationAccumulator_emptyAccumulatorYieldsEmptyAccumulator() {
-        ObservationAccumulator empty = new ObservationAccumulator(List.of());
-
-        java.util.Optional<ObservationAccumulator> opt =
-                CqlExpressionValue.ofRaw(null, empty, null).asObservationAccumulator();
-
-        assertTrue(opt.isPresent());
-        assertTrue(opt.get().isEmpty());
-        assertEquals(0, opt.get().size());
-    }
-
-    // -- asFunctionResultAccumulator ---------------------------------------------
-
-    @Test
-    void asFunctionResultAccumulator_emptyOptionalForNonAccumulatorInputs() {
-        assertEquals(
-                java.util.Optional.empty(),
-                CqlExpressionValue.ofRaw(null, null, null).asFunctionResultAccumulator());
-        assertEquals(
-                java.util.Optional.empty(),
-                CqlExpressionValue.ofRaw(null, "scalar", null).asFunctionResultAccumulator());
-        assertEquals(
-                java.util.Optional.empty(),
-                CqlExpressionValue.ofRaw(null, Map.of("k", "v"), null).asFunctionResultAccumulator());
-        assertEquals(
-                java.util.Optional.empty(),
-                CqlExpressionValue.ofRaw(null, List.of(), null).asFunctionResultAccumulator());
-    }
-
-    @Test
-    void asFunctionResultAccumulator_returnsAccumulatorWhenWrapped() {
-        Encounter enc = new Encounter();
-        enc.setId("Encounter/1");
-        FunctionResultAccumulator acc =
-                new FunctionResultAccumulator(List.of(new FunctionResultEntry(enc, "stratum-value")));
-
-        java.util.Optional<FunctionResultAccumulator> opt =
-                CqlExpressionValue.ofRaw(null, acc, null).asFunctionResultAccumulator();
-
-        assertTrue(opt.isPresent());
-        assertSame(acc, opt.get());
-        assertEquals(1, opt.get().size());
-        assertSame(enc, opt.get().entries().get(0).input());
-        assertEquals("stratum-value", opt.get().entries().get(0).output());
-    }
-
-    @Test
-    void asFunctionResultAccumulator_isNotConfusedWithObservationAccumulator() {
-        ObservationAccumulator obsAcc =
-                new ObservationAccumulator(List.of(new ObservationEntry("k", new QuantityDef(1.0))));
-
-        // Same wrapper held only as the OTHER accumulator type returns the right narrowing
-        CqlExpressionValue wrapper = CqlExpressionValue.ofRaw(null, obsAcc, null);
-        assertTrue(wrapper.asObservationAccumulator().isPresent());
-        assertEquals(java.util.Optional.empty(), wrapper.asFunctionResultAccumulator());
     }
 
     // -- valueAsSet --------------------------------------------------------------

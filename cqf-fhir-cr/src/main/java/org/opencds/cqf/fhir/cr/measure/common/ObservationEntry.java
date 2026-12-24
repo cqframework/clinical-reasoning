@@ -3,7 +3,7 @@ package org.opencds.cqf.fhir.cr.measure.common;
 import jakarta.annotation.Nullable;
 
 /**
- * One row of a {@code MEASUREOBSERVATION} accumulator: an input from the population paired with
+ * One row of a {@code MEASUREOBSERVATION} function: an input from the population paired with
  * the {@link QuantityDef} produced by evaluating the observation function against it.
  * <p>
  * Used in place of {@code Map<inputResource, QuantityDef>} so the data flow is self-documenting,

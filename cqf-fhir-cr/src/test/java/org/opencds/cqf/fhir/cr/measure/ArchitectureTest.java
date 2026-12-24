@@ -166,12 +166,11 @@ class ArchitectureTest {
     void codeForAVersionOnlyMaps() throws IOException {
         assertNoMatch(
                 Pattern.compile("CqlEvaluationResult|CqlExpressionValue|ClassInstance|MeasureScoreCalculator|"
-                        + "MeasureSession|CompositeEvaluationResults|MeasureAccumulator|MeasurePipeline|MeasureScorer"),
+                        + "MeasureSession|SubjectCql|MeasureAccumulator|MeasurePipeline|MeasureScorer"),
                 List.of(
                         // These set up the pipeline
                         "R4MeasureProcessor.java",
                         "Dstu3MeasureProcessor.java",
-                        "R4CollectDataService.java",
                         // These tell the pipeline about CQL values of their version
                         "R4PopulationBasisValidator.java",
                         "Dstu3PopulationBasisValidator.java",
@@ -195,6 +194,22 @@ class ArchitectureTest {
         }
         assertTrue(modules.size() > 1, "no other modules found");
         assertNoMatch(Pattern.compile("(?i)apply-?scoring|membership-?rules"), List.of(), modules.toArray(Path[]::new));
+    }
+
+    /**
+     * A member is taken through CQL, membership, functions and rows in one turn. To decide membership in
+     * another place means that something runs out of order, and to collect CQL results by member that
+     * these are kept for the whole cohort.
+     */
+    @Test
+    void oneMemberIsEvaluatedAtATimeAndInOrder() throws IOException {
+        assertNoMatch(Pattern.compile("SubjectMembership\\.classify\\("), List.of("MemberEvaluator.java"), SOURCES);
+        assertNoMatch(
+                Pattern.compile("Map<String, ?(CqlEvaluationResult|MeasureCql|SubjectCql)>"),
+                List.of(
+                        // Takes results that a caller already has
+                        "R4MeasureProcessor.java", "EvaluationResultFormatter.java"),
+                SOURCES);
     }
 
     private static void assertNoMatch(Pattern forbidden, List<String> except, Path... directories) throws IOException {

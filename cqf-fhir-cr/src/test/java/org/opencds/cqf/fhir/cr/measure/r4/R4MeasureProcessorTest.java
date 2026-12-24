@@ -1,180 +1,71 @@
 package org.opencds.cqf.fhir.cr.measure.r4;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
 
-import ca.uhn.fhir.repository.IRepository;
+import java.util.ArrayList;
 import java.util.List;
-import java.util.function.Function;
-import java.util.stream.Stream;
 import org.hl7.fhir.r4.model.IdType;
-import org.hl7.fhir.r4.model.Parameters;
-import org.hl7.fhir.r4.model.ResourceType;
+import org.hl7.fhir.r4.model.Measure;
+import org.hl7.fhir.r4.model.MeasureReport.MeasureReportType;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.opencds.cqf.fhir.cql.Engines;
 import org.opencds.cqf.fhir.cr.measure.MeasureEvaluationOptions;
-import org.opencds.cqf.fhir.cr.measure.common.MeasureDef;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureEvalType;
-import org.opencds.cqf.fhir.cr.measure.common.MeasureReference;
-import org.opencds.cqf.fhir.cr.measure.r4.MultiMeasure.Given;
+import org.opencds.cqf.fhir.cr.measure.common.SubjectCql;
+import org.opencds.cqf.fhir.cr.measure.pipeline.MemberResults;
 
+/** How a caller with an engine of its own takes subjects through the pipeline. */
 class R4MeasureProcessorTest {
-    private static final Given GIVEN_REPO = MultiMeasure.given().repositoryFor("MinimalMeasureEvaluation");
-    private static final MeasureDef MINIMAL_COHORT_BOOLEAN_BASIS_SINGLE_GROUP = MeasureDef.fromIdAndUrl(
-            new IdType(ResourceType.Measure.name(), "MinimalCohortBooleanBasisSingleGroup"),
-            "http://example.com/Measure/MinimalCohortBooleanBasisSingleGroup");
+
     private static final String SUBJECT_ID = "Patient/female-1914";
-    private static final String MEASURE_ID = "MinimalCohortBooleanBasisSingleGroup";
-    private static final String MEASURE_URL = "http://example.com/Measure/MinimalCohortBooleanBasisSingleGroup";
 
-    record CaptureDefParams(
-            String description,
-            Function<IRepository, MeasureReference> measureFactory,
-            String reportType,
-            MeasureEvalType evalType,
-            List<String> subjectIds) {
+    @ParameterizedTest
+    @CsvSource({"SUBJECT, INDIVIDUAL", "SUBJECTLIST, SUBJECTLIST", "POPULATION, SUMMARY"})
+    void aSessionEvaluatesWhatWasPlanned(MeasureEvalType evalType, MeasureReportType reportType) {
+        var repository =
+                MultiMeasure.given().repositoryFor("MinimalMeasureEvaluation").getRepository();
+        var processor = new R4MeasureProcessor(repository, MeasureEvaluationOptions.defaultOptions());
+        var engine = Engines.forRepository(repository);
+        var measures =
+                List.of(repository.read(Measure.class, new IdType("Measure", "MinimalCohortBooleanBasisSingleGroup")));
 
-        @Override
-        public String toString() {
-            return description;
-        }
+        var plan = processor.plan(measures, null, null, null);
+        var members = MemberResults.evaluatedBy(processor.open(plan, engine), List.of(SUBJECT_ID));
+        var reports =
+                processor.reports(measures, plan, null, null, evalType, engine).all(members);
+
+        assertEquals(1, reports.size());
+        var report = reports.get(0).report();
+        assertEquals(measures.get(0).getUrl(), report.getMeasure());
+        assertEquals(reportType, report.getType());
+        assertEquals(1, report.getGroupFirstRep().getPopulationFirstRep().getCount());
     }
 
-    static Stream<CaptureDefParams> captureDefParams() {
-        return Stream.of(
-                new CaptureDefParams(
-                        "idType_subject",
-                        repo -> new MeasureReference.ById(new IdType("Measure", MEASURE_ID)),
-                        "subject",
-                        MeasureEvalType.SUBJECT,
-                        List.of(SUBJECT_ID)),
-                new CaptureDefParams(
-                        "measureResource_subject",
-                        repo -> new MeasureReference.ById(new IdType("Measure", MEASURE_ID)),
-                        "subject",
-                        MeasureEvalType.SUBJECT,
-                        List.of(SUBJECT_ID)),
-                new CaptureDefParams(
-                        "idType_nullEvalType_derivedFromReportType",
-                        repo -> new MeasureReference.ById(new IdType("Measure", MEASURE_ID)),
-                        "subject",
-                        null,
-                        List.of(SUBJECT_ID)),
-                new CaptureDefParams(
-                        "idType_population",
-                        repo -> new MeasureReference.ById(new IdType("Measure", MEASURE_ID)),
-                        "population",
-                        MeasureEvalType.POPULATION,
-                        List.of(SUBJECT_ID)));
-    }
-
-    // This test could probably be improved with better data and more assertions, but it's to
-    // confirm that a method exposed for downstream works with reasonable sanity.
+    /** For comparing what CQL returned with another system, or writing it down. */
     @Test
-    void evaluateMultiMeasureIdsWithCqlEngine() {
-        var repository = GIVEN_REPO.getRepository();
-        var r4MeasureProcessor = new R4MeasureProcessor(repository, MeasureEvaluationOptions.defaultOptions());
+    void anObserverSeesWhatCqlReturned() {
+        var repository =
+                MultiMeasure.given().repositoryFor("MinimalMeasureEvaluation").getRepository();
+        var processor = new R4MeasureProcessor(repository, MeasureEvaluationOptions.defaultOptions());
+        var engine = Engines.forRepository(repository);
+        var measures =
+                List.of(repository.read(Measure.class, new IdType("Measure", "MinimalCohortBooleanBasisSingleGroup")));
 
-        var cqlEngine = Engines.forRepository(repository);
+        var plan = processor.plan(measures, null, null, null);
+        var seen = new ArrayList<SubjectCql>();
+        var members = MemberResults.evaluatedBy(processor.open(plan, engine), List.of(SUBJECT_ID))
+                .onEach(seen::add);
+        processor
+                .reports(measures, plan, null, null, MeasureEvalType.POPULATION, engine)
+                .all(members);
 
-        var results = r4MeasureProcessor.evaluateMultiMeasureIdsWithCqlEngine(
-                List.of(SUBJECT_ID),
-                List.of(new IdType(MINIMAL_COHORT_BOOLEAN_BASIS_SINGLE_GROUP.id())),
-                null,
-                null,
-                new Parameters(),
-                cqlEngine);
-
-        assertNotNull(results);
-        var evaluationResults = results.resultsFor(MINIMAL_COHORT_BOOLEAN_BASIS_SINGLE_GROUP);
-
-        assertNotNull(evaluationResults);
-
-        var evaluationResult = evaluationResults.get(SUBJECT_ID);
-        assertNotNull(evaluationResult);
-
-        var expressionResults = evaluationResult.getExpressionResults();
-        assertNotNull(expressionResults);
-
-        var expressionResult = evaluationResult.get("Initial Population");
-        assertNotNull(expressionResult);
-
-        var evaluatedResources = expressionResult.evaluatedResources();
-        assertNotNull(evaluatedResources);
-        assertEquals(1, evaluatedResources.size());
-    }
-
-    @Test
-    void evaluateMeasureIdWithCqlEngine() {
-        var repository = GIVEN_REPO.getRepository();
-        var r4MeasureProcessor = new R4MeasureProcessor(repository, MeasureEvaluationOptions.defaultOptions());
-        var cqlEngine = Engines.forRepository(repository);
-
-        var results = r4MeasureProcessor.evaluateMeasureIdWithCqlEngine(
-                List.of(SUBJECT_ID), new IdType("Measure", MEASURE_ID), null, null, new Parameters(), cqlEngine);
-
-        assertNotNull(results);
-        var evaluationResults = results.resultsFor(MINIMAL_COHORT_BOOLEAN_BASIS_SINGLE_GROUP);
-        assertNotNull(evaluationResults);
-
-        var evaluationResult = evaluationResults.get(SUBJECT_ID);
-        assertNotNull(evaluationResult);
-
-        var expressionResult = evaluationResult.get("Initial Population");
-        assertNotNull(expressionResult);
-        assertNotNull(expressionResult.evaluatedResources());
-        assertEquals(1, expressionResult.evaluatedResources().size());
-    }
-
-    @Test
-    void evaluateMeasureWithCqlEngine_withMeasureReference() {
-        var repository = GIVEN_REPO.getRepository();
-        var r4MeasureProcessor = new R4MeasureProcessor(repository, MeasureEvaluationOptions.defaultOptions());
-        var cqlEngine = Engines.forRepository(repository);
-
-        var measureRef = new MeasureReference.ById(new IdType("Measure", MEASURE_ID));
-
-        var results = r4MeasureProcessor.evaluateMeasureWithCqlEngine(
-                List.of(SUBJECT_ID), measureRef, null, null, new Parameters(), cqlEngine);
-
-        assertNotNull(results);
-        var evaluationResults = results.resultsFor(MINIMAL_COHORT_BOOLEAN_BASIS_SINGLE_GROUP);
-        assertNotNull(evaluationResults);
-
-        var evaluationResult = evaluationResults.get(SUBJECT_ID);
-        assertNotNull(evaluationResult);
-
-        var expressionResult = evaluationResult.get("Initial Population");
-        assertNotNull(expressionResult);
-        assertNotNull(expressionResult.evaluatedResources());
-        assertEquals(1, expressionResult.evaluatedResources().size());
-    }
-
-    @ParameterizedTest(name = "{0}")
-    @MethodSource("captureDefParams")
-    void evaluateMeasure_withMeasureReference(CaptureDefParams params) {
-        var repository = GIVEN_REPO.getRepository();
-        var r4MeasureProcessor = new R4MeasureProcessor(repository, MeasureEvaluationOptions.defaultOptions());
-        var cqlEngine = Engines.forRepository(repository);
-
-        // Phase 1: evaluate CQL to get composite results
-        var compositeResults = r4MeasureProcessor.evaluateMeasureIdWithCqlEngine(
-                params.subjectIds(), new IdType("Measure", MEASURE_ID), null, null, new Parameters(), cqlEngine);
-
-        // Phase 2: report
-        var report = r4MeasureProcessor.evaluateMeasure(
-                params.measureFactory().apply(repository),
-                null,
-                null,
-                params.reportType(),
-                params.subjectIds(),
-                params.evalType(),
-                cqlEngine,
-                compositeResults);
-
-        assertNotNull(report);
-        assertEquals(MEASURE_URL, report.getMeasure());
+        assertEquals(1, seen.size());
+        assertEquals(SUBJECT_ID, seen.get(0).subjectId());
+        var cql = seen.get(0).measures().get(0);
+        assertEquals(List.of(), cql.errors());
+        var initialPopulation = cql.results().get("Initial Population");
+        assertEquals(1, initialPopulation.evaluatedResources().size());
     }
 }

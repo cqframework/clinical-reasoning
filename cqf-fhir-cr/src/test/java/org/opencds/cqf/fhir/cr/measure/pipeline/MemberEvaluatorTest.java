@@ -23,9 +23,8 @@ import org.hl7.fhir.r4.model.Identifier;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.opencds.cqf.fhir.cr.measure.common.ContinuousVariableObservationAggregateMethod;
+import org.opencds.cqf.fhir.cr.measure.common.EvaluationError;
 import org.opencds.cqf.fhir.cr.measure.common.EvaluationError.Stage;
-import org.opencds.cqf.fhir.cr.measure.common.FunctionResultAccumulator;
-import org.opencds.cqf.fhir.cr.measure.common.FunctionResultEntry;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureEvalType;
 import org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureScoring;
@@ -135,6 +134,48 @@ class MemberEvaluatorTest {
             assertNull(total(List.of(A, B), List.of(A, B), observed));
         }
 
+        /** Membership comes first, so nothing is worked out for items that do not count. */
+        @Test
+        void functionsAreOnlyCalledForItemsThatCount() {
+            var measure = new TestMeasure(CV, "Encounter")
+                    .populations(INITIALPOPULATION, MEASUREPOPULATION, MEASUREPOPULATIONEXCLUSION)
+                    .observation(MEASUREPOPULATION, ContinuousVariableObservationAggregateMethod.SUM)
+                    .stratifier("Status");
+            var scored = measure.member("1")
+                    .returned(INITIALPOPULATION, List.of(A, B))
+                    .returned(MEASUREPOPULATION, List.of(A, B))
+                    .returned(MEASUREPOPULATIONEXCLUSION, List.of(B, C))
+                    .function("Status", A, "open", B, "closed")
+                    .observed(MEASUREPOPULATION, Map.of(A, 10.0))
+                    .score();
+
+            assertEquals(List.of(), scored.errors());
+            assertEquals(List.of("observe-measure-population a", "Status a", "Status b"), measure.called);
+        }
+
+        /** Counting the member without its observation would give a wrong score and look right. */
+        @Test
+        void aFailedFunctionLeavesTheMemberOutOfTheMeasure() {
+            var measure = new TestMeasure(CV, "Encounter")
+                    .populations(INITIALPOPULATION, MEASUREPOPULATION)
+                    .observation(MEASUREPOPULATION, ContinuousVariableObservationAggregateMethod.SUM);
+            measure.member("1")
+                    .returned(INITIALPOPULATION, List.of(A, B))
+                    .returned(MEASUREPOPULATION, List.of(A, B))
+                    .observed(MEASUREPOPULATION, Map.of(A, 10.0));
+            measure.member("2")
+                    .returned(INITIALPOPULATION, List.of(C))
+                    .returned(MEASUREPOPULATION, List.of(C))
+                    .observed(MEASUREPOPULATION, Map.of(C, 5.0));
+
+            var scored = measure.score(MeasureEvalType.POPULATION);
+            assertEquals(1, count(scored, INITIALPOPULATION));
+            assertEquals(5.0, scored.groups().get(0).score());
+            assertEquals(
+                    List.of("Exception for subjectId: Patient/1, Message: observe-measure-population failed for b"),
+                    scored.errors().stream().map(EvaluationError::text).toList());
+        }
+
         @Test
         void aMemberWithAnItemOutsideThePopulationIsNotObserved() {
             assertNull(total(List.of(A, C), List.of(), Map.of(A, 10.0, C, 5.0)));
@@ -194,14 +235,6 @@ class MemberEvaluatorTest {
             return counts;
         }
 
-        private static FunctionResultAccumulator function(Object... inputsAndOutputs) {
-            var entries = new java.util.ArrayList<FunctionResultEntry>();
-            for (int i = 0; i < inputsAndOutputs.length; i += 2) {
-                entries.add(new FunctionResultEntry(inputsAndOutputs[i], inputsAndOutputs[i + 1]));
-            }
-            return new FunctionResultAccumulator(entries);
-        }
-
         @Test
         void aMemberIsInOneStratumForABooleanBasis() {
             var perMember = new TestMeasure(MeasureScoring.COHORT, "boolean")
@@ -232,7 +265,7 @@ class MemberEvaluatorTest {
             measure.stratifier("Status")
                     .member("1")
                     .returned(INITIALPOPULATION, List.of(A, B, C))
-                    .returned("initial-population-Status", function(A, "open", B, "open", C, "closed"));
+                    .function("Status", A, "open", B, "open", C, "closed");
             assertEquals(Map.of(List.of("open"), 2, List.of("closed"), 1), strata(measure));
         }
 
@@ -241,7 +274,7 @@ class MemberEvaluatorTest {
             measure.stratifier("Status")
                     .member("1")
                     .returned(INITIALPOPULATION, List.of(A))
-                    .returned("initial-population-Status", function(A, "open", B, "open"));
+                    .function("Status", A, "open", B, "open");
             assertEquals(Map.of(List.of("open"), 1), strata(measure));
         }
 
@@ -250,7 +283,7 @@ class MemberEvaluatorTest {
             measure.stratifier("Line")
                     .member("1")
                     .returned(INITIALPOPULATION, List.of(A, B))
-                    .returned("initial-population-Line", function(A, List.of("MEP", "MMO"), B, List.of("MMO")));
+                    .function("Line", A, List.of("MEP", "MMO"), B, List.of("MMO"));
             assertEquals(Map.of(List.of("MEP"), 1, List.of("MMO"), 2), strata(measure));
         }
 
@@ -269,9 +302,9 @@ class MemberEvaluatorTest {
             measure.stratifier("Status", "Gender", "Line")
                     .member("1")
                     .returned(INITIALPOPULATION, List.of(A, B))
-                    .returned("initial-population-Status", function(A, "open", B, "closed"))
+                    .function("Status", A, "open", B, "closed")
                     .returned("Gender", "F")
-                    .returned("initial-population-Line", function(A, List.of("MEP", "MMO"), B, "MCD"));
+                    .function("Line", A, List.of("MEP", "MMO"), B, "MCD");
             assertEquals(
                     Map.of(
                             List.of("open", "F", "MEP"), 1,

@@ -26,8 +26,8 @@ import java.util.Set;
  * CQL returned takes the CQL results, which are the stage before this one.
  * <p>
  * Classifying reads only this subject's CQL results and changes nothing else, so its cost does not
- * depend on the size of the cohort, and it can run during CQL evaluation to decide which items the
- * observation functions are needed for.
+ * depend on the size of the cohort. It comes before the observation functions, and decides which items
+ * they are needed for.
  */
 public final class SubjectMembership {
 
@@ -48,6 +48,9 @@ public final class SubjectMembership {
             }
         }
     }
+
+    /** For a subject about whom nothing could be decided, so that nothing counts. */
+    public static final SubjectMembership NONE = new SubjectMembership(List.of());
 
     public static SubjectMembership classify(GroupDef group, String subjectType, CqlEvaluationResult results) {
 
@@ -122,7 +125,7 @@ public final class SubjectMembership {
     }
 
     /**
-     * The criteria items whose observations will count, or null when none will. An observation counts
+     * The criteria items whose observations count, in the order that CQL returned them. An observation counts
      * when its item is still in the population it observes and is not in that population's exclusion.
      * <p>
      * All of a subject's observations are kept or dropped together where evaluation
@@ -132,8 +135,7 @@ public final class SubjectMembership {
      * @param population the population the observations refer to
      * @param criteriaItems what CQL returned for that population
      */
-    @Nullable
-    Iterable<?> itemsToObserve(GroupDef group, PopulationDef population, Iterable<?> criteriaItems) {
+    public List<Object> itemsToObserve(GroupDef group, PopulationDef population, Iterable<?> criteriaItems) {
         boolean ratio = group.measureScoring() != MeasureScoring.CONTINUOUSVARIABLE;
         var observed = ratio ? population.type() : MEASUREPOPULATION;
         var kept = itemsByPopulation.get(observed);
@@ -142,15 +144,15 @@ public final class SubjectMembership {
         var toObserve = new ArrayList<>();
         for (Object item : criteriaItems) {
             if (kept == null || !kept.contains(item)) {
-                return null;
+                return List.of();
             }
             if (excluded == null || !excluded.contains(item)) {
                 toObserve.add(item);
             } else if (ratio) {
-                return null;
+                return List.of();
             }
         }
-        return toObserve.isEmpty() ? null : toObserve;
+        return toObserve;
     }
 
     private static MeasurePopulationType exclusionFor(MeasurePopulationType observed) {
@@ -192,7 +194,8 @@ public final class SubjectMembership {
      * The population members a criteria result stands for: the subject itself for true, nothing for
      * false or null, and otherwise the value or its elements.
      */
-    static Iterable<Object> criteriaItems(String subjectType, CqlExpressionValue value, CqlEvaluationResult results) {
+    public static Iterable<Object> criteriaItems(
+            String subjectType, CqlExpressionValue value, CqlEvaluationResult results) {
         if (value.isBoolean()) {
             return value.isTrue()
                     ? Collections.singletonList(Objects.requireNonNull(

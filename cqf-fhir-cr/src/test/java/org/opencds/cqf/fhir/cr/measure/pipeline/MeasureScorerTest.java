@@ -153,7 +153,7 @@ class MeasureScorerTest {
 
     private static TestMeasure.Member observe(TestMeasure measure, String id, double value) {
         var member = measure.member(id).in(INITIALPOPULATION, MEASUREPOPULATION);
-        return member.observed(MEASUREPOPULATION, Map.of(member.subject(), value));
+        return member.observed(MEASUREPOPULATION, Map.of(TestMeasure.WHOLE_MEMBER, value));
     }
 
     private static TestMeasure observedRatio(ContinuousVariableObservationAggregateMethod method) {
@@ -168,8 +168,8 @@ class MeasureScorerTest {
         var measure = observedRatio(ContinuousVariableObservationAggregateMethod.AVG);
         for (var id : new String[] {"1", "2"}) {
             var member = measure.member(id).in(INITIALPOPULATION, DENOMINATOR, NUMERATOR);
-            member.observed(NUMERATOR, Map.of(member.subject(), id.equals("1") ? 10.0 : 20.0))
-                    .observed(DENOMINATOR, Map.of(member.subject(), 30.0));
+            member.observed(NUMERATOR, Map.of(TestMeasure.WHOLE_MEMBER, id.equals("1") ? 10.0 : 20.0))
+                    .observed(DENOMINATOR, Map.of(TestMeasure.WHOLE_MEMBER, 30.0));
         }
         var group = measure.score(MeasureEvalType.POPULATION).groups().get(0);
         assertEquals(15.0, group.population("observe-numerator").observationTotal());
@@ -182,7 +182,7 @@ class MeasureScorerTest {
     void observedRatioKeepsOneSideWithoutTheOther() {
         var measure = observedRatio(ContinuousVariableObservationAggregateMethod.SUM);
         var member = measure.member("1").in(INITIALPOPULATION, DENOMINATOR);
-        member.observed(DENOMINATOR, Map.of(member.subject(), 30.0));
+        member.observed(DENOMINATOR, Map.of(TestMeasure.WHOLE_MEMBER, 30.0));
 
         var group = measure.score(MeasureEvalType.POPULATION).groups().get(0);
         assertNull(group.score());

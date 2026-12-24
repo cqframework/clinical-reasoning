@@ -2,12 +2,8 @@ package org.opencds.cqf.fhir.cr.measure.pipeline;
 
 import static org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType.DATEOFCOMPLIANCE;
 import static org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType.DENOMINATOR;
-import static org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType.DENOMINATOREXCLUSION;
 import static org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType.MEASUREOBSERVATION;
-import static org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType.MEASUREPOPULATION;
-import static org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType.MEASUREPOPULATIONEXCLUSION;
 import static org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType.NUMERATOR;
-import static org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType.NUMERATOREXCLUSION;
 
 import ca.uhn.fhir.rest.server.exceptions.InvalidRequestException;
 import jakarta.annotation.Nullable;
@@ -29,10 +25,10 @@ import org.opencds.cqf.fhir.cql.ClassInstanceHelper;
 import org.opencds.cqf.fhir.cr.measure.common.CqlEvaluationResult;
 import org.opencds.cqf.fhir.cr.measure.common.CqlExpressionValue;
 import org.opencds.cqf.fhir.cr.measure.common.EvaluationError.Stage;
+import org.opencds.cqf.fhir.cr.measure.common.FunctionResultEntry;
 import org.opencds.cqf.fhir.cr.measure.common.GroupDef;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureDef;
 import org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType;
-import org.opencds.cqf.fhir.cr.measure.common.MeasureScoring;
 import org.opencds.cqf.fhir.cr.measure.common.ObservationEntry;
 import org.opencds.cqf.fhir.cr.measure.common.PopulationBasisValidator;
 import org.opencds.cqf.fhir.cr.measure.common.PopulationDef;
@@ -50,9 +46,9 @@ import org.opencds.cqf.fhir.cr.measure.pipeline.MeasureResult.ObservedValue;
 import org.opencds.cqf.fhir.cr.measure.pipeline.MeasureResult.StratifierResult;
 
 /**
- * Evaluates one member against one group. It holds CQL values, and lives only until the member's
- * rows have been taken from it. If evaluation fails part of the way, the rows have what was evaluated
- * before that.
+ * Makes one member's rows for one group, from which items count and what functions returned for them.
+ * It holds CQL values, and lives only until the rows have been taken from it. If evaluation fails part
+ * of the way, the rows have what was evaluated before that.
  */
 final class GroupEvaluation {
 
@@ -63,10 +59,13 @@ final class GroupEvaluation {
     private final String subjectId;
     private final CqlEvaluationResult results;
 
+    private final SubjectMembership membership;
+    private final GroupFunctions functions;
+
     private boolean valid = false;
 
-    @Nullable
-    private SubjectMembership membership;
+    // Until then nothing does, so that a group with an invalid definition has no counts
+    private boolean counts = false;
 
     // Only for populations with observations that count
     private final Map<PopulationDef, List<ObservationEntry>> observations = new HashMap<>();
@@ -80,13 +79,17 @@ final class GroupEvaluation {
             EvidenceEncoder evidenceEncoder,
             GroupDef group,
             String subjectId,
-            CqlEvaluationResult results) {
+            CqlEvaluationResult results,
+            SubjectMembership membership,
+            GroupFunctions functions) {
         this.plan = plan;
         this.values = values;
         this.evidenceEncoder = evidenceEncoder;
         this.group = group;
         this.subjectId = subjectId;
         this.results = results;
+        this.membership = membership;
+        this.functions = functions;
     }
 
     void evaluate(MeasureDef measure, PopulationBasisValidator validator) {
@@ -96,22 +99,21 @@ final class GroupEvaluation {
 
         ScoringPopulations.validate(group);
         // Looked up first, because an invalid definition means that the group cannot be evaluated
-        var observed = observedPopulations();
-        membership = SubjectMembership.classify(group, subjectId.substring(0, subjectId.indexOf('/')), results);
-        observed.forEach(this::observe);
+        var observed = observationsThatCount();
+        counts = true;
+        for (var observation : observed) {
+            var entries = functions.observationsOf(observation).entries();
+            if (!entries.isEmpty()) {
+                observations.put(observation, entries);
+            }
+        }
         if (plan.isIndividual()) {
             findComplianceDates();
             checkEvidence();
         }
     }
 
-    /** An observation and the population whose items it is about. */
-    private record Observed(
-            PopulationDef observation,
-            PopulationDef population,
-            @Nullable PopulationDef exclusion) {}
-
-    private List<Observed> observedPopulations() {
+    private List<PopulationDef> observationsThatCount() {
         return switch (group.measureScoring()) {
             case PROPORTION, RATIO -> {
                 var ofNumerator = observationOf(group.getSingle(NUMERATOR));
@@ -122,24 +124,11 @@ final class GroupEvaluation {
                             "Ratio Continuous Variable requires 2 Measure Observations defined, you have: %s"
                                     .formatted(defined));
                 }
-                yield ofNumerator == null || ofDenominator == null
-                        ? List.of()
-                        : List.of(
-                                new Observed(
-                                        ofNumerator, group.getSingle(NUMERATOR), group.getSingle(NUMERATOREXCLUSION)),
-                                new Observed(
-                                        ofDenominator,
-                                        group.getSingle(DENOMINATOR),
-                                        group.getSingle(DENOMINATOREXCLUSION)));
+                yield ofNumerator == null || ofDenominator == null ? List.of() : List.of(ofNumerator, ofDenominator);
             }
             case CONTINUOUSVARIABLE -> {
                 var observation = group.getSingle(MEASUREOBSERVATION);
-                yield observation == null
-                        ? List.of()
-                        : List.of(new Observed(
-                                observation,
-                                group.getSingle(MEASUREPOPULATION),
-                                group.getSingle(MEASUREPOPULATIONEXCLUSION)));
+                yield observation == null ? List.of() : List.of(observation);
             }
             case COHORT -> List.of();
         };
@@ -156,37 +145,6 @@ final class GroupEvaluation {
             }
         }
         return null;
-    }
-
-    /**
-     * Keeps the observations of items that count in the population and not in its exclusion. A member's
-     * observations are all dropped if any item has left the population. An excluded item takes only its
-     * own observation with it, except in ratios, where it takes all of them.
-     */
-    private void observe(Observed observed) {
-        var result = results.get(resultName(observed.observation()));
-        var found = result == null ? null : result.asObservationAccumulator().orElse(null);
-        if (found == null) {
-            return;
-        }
-        boolean dropsAllTogether = group.measureScoring() != MeasureScoring.CONTINUOUSVARIABLE;
-        var counted = itemsIn(observed.population());
-        var excluded = itemsIn(observed.exclusion());
-        var entries = found.entries();
-        if (counted.isEmpty() || entries.stream().anyMatch(entry -> !counted.contains(entry.inputResource()))) {
-            return;
-        }
-        var kept = entries.stream()
-                .filter(entry -> !excluded.contains(entry.inputResource()))
-                .toList();
-        if (kept.size() < entries.size() && (kept.isEmpty() || dropsAllTogether)) {
-            return;
-        }
-        observations.put(observed.observation(), kept);
-    }
-
-    private static String resultName(PopulationDef observation) {
-        return observation.getCriteriaReference() + "-" + observation.expression();
     }
 
     private void findComplianceDates() {
@@ -232,9 +190,15 @@ final class GroupEvaluation {
         return results;
     }
 
+    /** The value that a function gave to each item, or null if the expression is not a function. */
+    @Nullable
+    List<FunctionResultEntry> valuesOf(String expression) {
+        return functions.valuesOf(expression);
+    }
+
     /** The member's items that count in the population. */
     Set<CqlExpressionValue> itemsIn(@Nullable PopulationDef population) {
-        var items = membership == null ? null : membership.itemsIn(population);
+        var items = counts ? membership.itemsIn(population) : null;
         // Not Set.of(), which cannot be asked for a null item
         return items == null ? Collections.emptySet() : items;
     }
@@ -279,7 +243,7 @@ final class GroupEvaluation {
     }
 
     private List<ItemRow> itemRows() {
-        if (membership == null) {
+        if (!counts) {
             return List.of();
         }
         return membership.items().stream()
@@ -339,23 +303,28 @@ final class GroupEvaluation {
 
     /** The resources that CQL used to decide who is in the population. */
     Set<String> evaluatedReferences(PopulationDef population) {
-        if (membership == null || population.type() == MeasurePopulationType.DATEOFCOMPLIANCE) {
+        if (!counts || population.type() == MeasurePopulationType.DATEOFCOMPLIANCE) {
             return Set.of();
         }
-        return references(results.get(
-                population.type() == MEASUREOBSERVATION ? resultName(population) : population.expression()));
+        return population.type() == MEASUREOBSERVATION
+                ? functions.observationsOf(population).references()
+                : references(results.get(population.expression()));
     }
 
     static Set<String> references(@Nullable CqlExpressionValue result) {
         var references = new LinkedHashSet<String>();
         if (result != null) {
             for (Value resource : result.evaluatedResources()) {
-                var reference = resource instanceof ClassInstance instance ? ClassInstanceHelper.getId(instance) : null;
-                if (reference != null) {
-                    references.add(reference);
-                }
+                addReference(references, resource);
             }
         }
         return references;
+    }
+
+    static void addReference(Set<String> references, @Nullable Value resource) {
+        var reference = resource instanceof ClassInstance instance ? ClassInstanceHelper.getId(instance) : null;
+        if (reference != null) {
+            references.add(reference);
+        }
     }
 }

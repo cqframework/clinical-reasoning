@@ -1,11 +1,11 @@
 package org.opencds.cqf.fhir.cr.measure.common;
 
 import java.util.ArrayList;
-import java.util.HashSet;
+import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 import org.cqframework.cql.cql2elm.CqlCompilerException;
 import org.cqframework.cql.cql2elm.LibraryManager;
 import org.cqframework.cql.cql2elm.model.CompiledLibrary;
@@ -22,19 +22,9 @@ import org.slf4j.LoggerFactory;
  * errors, and walks the compiled ELM ValueSet references to confirm they exist in the terminology
  * provider — all before any per-subject CQL evaluation runs.
  *
- * <p>Libraries with fatal compile errors or unresolvable ValueSet references are recorded as
- * errors against their bound measure defs and returned in the failed-set so the caller can
- * exclude them from per-subject CQL evaluation. This avoids two failure modes that would
- * otherwise occur at runtime:
- * <ul>
- *   <li><b>Diagnostic masking</b>: function-based stratifier evaluation observes missing
- *       expression results when the IP fails and throws a higher-level
- *       "Expression result: &lt;pop&gt; is missing" error that hides the underlying cause.</li>
- *   <li><b>Multi-measure pollution</b>: the masked exception escapes the inner library loop in
- *       {@link MeasureSession} and is caught by the outer subject-scoped
- *       try/catch, which writes the error to <em>every</em> measure def — including unrelated
- *       libraries that compiled and would have evaluated cleanly.</li>
- * </ul>
+ * <p>A library with a fatal compile error or a ValueSet reference that cannot be resolved is reported
+ * once and not evaluated. Otherwise it would fail again for every subject, with errors that hide the
+ * cause.
  *
  * <p>Hard library-resolution failures (e.g. {@code CqlIncludeException} for a missing CQL source)
  * still propagate to the runtime CQL path so existing throw-based contracts in
@@ -52,25 +42,19 @@ public class MeasureLibraryPreValidator {
     }
 
     /**
-     * Validate compile-time integrity for every library bound to the given measure defs.
+     * Validate compile-time integrity of each library.
      *
-     * @param measuresByLibrary the measures that use each library
-     * @param resultsBuilder builder to record per-library validation errors against measure defs
-     * @return library identifiers that failed validation (caller should exclude them from
-     *         per-subject CQL evaluation)
+     * @return what is wrong with the libraries that failed, which are not to be evaluated
      */
-    public Set<VersionedIdentifier> validate(
-            Map<VersionedIdentifier, List<MeasureDef>> measuresByLibrary,
-            CompositeEvaluationResultsPerMeasure.Builder resultsBuilder) {
+    public Map<VersionedIdentifier, EvaluationError> validate(Collection<VersionedIdentifier> libraryIds) {
 
         var libraryManager = engine.getEnvironment().getLibraryManager();
         var terminologyProvider = engine.getEnvironment().getTerminologyProvider();
-        var failed = new HashSet<VersionedIdentifier>();
+        var failed = new LinkedHashMap<VersionedIdentifier, EvaluationError>();
 
-        for (var libraryId : measuresByLibrary.keySet()) {
+        for (var libraryId : libraryIds) {
             findFirstFailure(libraryManager, terminologyProvider, libraryId)
-                    .ifPresent(error -> recordLibraryFailure(
-                            measuresByLibrary.get(libraryId), resultsBuilder, libraryId, error, failed));
+                    .ifPresent(error -> failed.put(libraryId, libraryFailure(libraryId, error)));
         }
         return failed;
     }
@@ -138,16 +122,9 @@ public class MeasureLibraryPreValidator {
         return info;
     }
 
-    private static void recordLibraryFailure(
-            List<MeasureDef> measureDefs,
-            CompositeEvaluationResultsPerMeasure.Builder resultsBuilder,
-            VersionedIdentifier libraryId,
-            RuntimeException error,
-            Set<VersionedIdentifier> failed) {
+    private static EvaluationError libraryFailure(VersionedIdentifier libraryId, RuntimeException error) {
         var formatted = EXCEPTION_FOR_LIBRARY_TEMPLATE.formatted(libraryId.getId(), error.getMessage());
-        measureDefs.forEach(measureDef ->
-                resultsBuilder.addError(measureDef, new EvaluationError(EvaluationError.Stage.BIND, null, formatted)));
         logger.error(formatted, error);
-        failed.add(libraryId);
+        return new EvaluationError(EvaluationError.Stage.BIND, null, formatted);
     }
 }

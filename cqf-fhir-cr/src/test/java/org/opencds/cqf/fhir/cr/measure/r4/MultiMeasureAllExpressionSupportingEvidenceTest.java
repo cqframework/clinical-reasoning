@@ -17,11 +17,8 @@ import org.opencds.cqf.fhir.cr.measure.r4.MultiMeasure.Given;
  * one evaluation and one CQL engine.
  *
  * <p>The single-measure tests already reach the same per-measure plumbing with a one-element
- * measure list, so what is specific here is breadth rather than a separate code path: multiple
- * measures plus subject mode is the only combination routed to
- * {@code R4MultiMeasureService.subjectReport}, and the only case where
- * {@code CompositeEvaluationResultsPerMeasure} carries more than one measure's results. A report
- * picking up a sibling measure's expressions can therefore only surface here.
+ * measure list, so what is specific here is breadth rather than a separate code path: a report that
+ * picks up a sibling measure's expressions can only surface here.
  */
 @SuppressWarnings({"java:S2699"})
 class MultiMeasureAllExpressionSupportingEvidenceTest {

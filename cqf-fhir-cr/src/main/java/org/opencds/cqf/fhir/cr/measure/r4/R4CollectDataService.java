@@ -5,7 +5,6 @@ import static org.opencds.cqf.fhir.utility.r4.Parameters.part;
 import ca.uhn.fhir.repository.IRepository;
 import jakarta.annotation.Nullable;
 import java.time.ZonedDateTime;
-import java.util.Collections;
 import java.util.List;
 import java.util.stream.Collectors;
 import org.apache.commons.lang3.StringUtils;
@@ -16,13 +15,11 @@ import org.hl7.fhir.r4.model.Measure;
 import org.hl7.fhir.r4.model.MeasureReport;
 import org.hl7.fhir.r4.model.Parameters;
 import org.hl7.fhir.r4.model.Resource;
-import org.opencds.cqf.cql.engine.execution.CqlEngine;
 import org.opencds.cqf.fhir.cql.EngineFactoryProvider;
 import org.opencds.cqf.fhir.cql.RepositoryEngineFactoryProvider;
 import org.opencds.cqf.fhir.cr.measure.MeasureEvaluationOptions;
-import org.opencds.cqf.fhir.cr.measure.common.CompositeEvaluationResultsPerMeasure;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureEvalType;
-import org.opencds.cqf.fhir.cr.measure.common.MeasureReference;
+import org.opencds.cqf.fhir.cr.measure.pipeline.MemberResults;
 import org.opencds.cqf.fhir.utility.Ids;
 
 @SuppressWarnings("squid:S107")
@@ -75,80 +72,32 @@ public class R4CollectDataService {
         Parameters parameters = new Parameters();
         var processor = new R4MeasureProcessor(this.repository, this.measureEvaluationOptions);
 
-        List<String> subjectList = getSubjects(subject, practitioner, subjectProvider);
+        List<String> subjects = getSubjects(subject, practitioner, subjectProvider);
 
         var context = engines.engineFactory(
                         this.repository, this.measureEvaluationOptions.getEvaluationSettings(), null)
                 .engineFor(null);
 
-        var foldedMeasure = repository.read(Measure.class, measureId);
+        var measures = List.of(repository.read(Measure.class, measureId));
+        var plan = processor.plan(measures, periodStart, periodEnd, null);
+        var members = MemberResults.evaluatedBy(processor.open(plan, context), subjects);
+        var reports = processor.reports(measures, plan, periodStart, periodEnd, MeasureEvalType.SUBJECT, context);
 
-        var measures = List.of(foldedMeasure);
-        var preparedContext = processor.prepareEvaluateMultiMeasuresWithCqlEngine(
-                measures, periodStart, periodEnd, parameters, context);
-
-        if (!subjectList.isEmpty()) {
-            for (String patient : subjectList) {
-                var subjects = Collections.singletonList(patient);
-
-                var compositeEvaluationResultsPerMeasure = processor.preparedEvaluateMultiMeasuresWithCqlEngine(
-                        subjects, measures, periodStart, periodEnd, parameters, context, preparedContext);
-
-                // add resources per subject to Parameters
-                addReports(
-                        processor,
-                        measureId,
-                        periodStart,
-                        periodEnd,
-                        subjects,
-                        parameters,
-                        context,
-                        compositeEvaluationResultsPerMeasure);
-            }
+        if (subjects.isEmpty()) {
+            addReport(reports.first(members).report(), "no-subjectId", parameters);
         } else {
-            var compositeEvaluationResultsPerMeasure = processor.preparedEvaluateMultiMeasuresWithCqlEngine(
-                    subjectList, measures, periodStart, periodEnd, parameters, context, preparedContext);
-            addReports(
-                    processor,
-                    measureId,
-                    periodStart,
-                    periodEnd,
-                    subjectList,
-                    parameters,
-                    context,
-                    compositeEvaluationResultsPerMeasure);
+            // One for each subject, in their order
+            var reportsBySubject = reports.all(members);
+            for (int i = 0; i < subjects.size(); i++) {
+                addReport(reportsBySubject.get(i).report(), subjects.get(i).replace("Patient/", ""), parameters);
+            }
         }
         return parameters;
     }
 
-    private void addReports(
-            R4MeasureProcessor processor,
-            IdType measureId,
-            @Nullable ZonedDateTime periodStart,
-            @Nullable ZonedDateTime periodEnd,
-            List<String> subjects,
-            Parameters parameters,
-            CqlEngine context,
-            CompositeEvaluationResultsPerMeasure evaluateMeasureResults) {
-
-        MeasureReport report = processor.evaluateMeasure(
-                new MeasureReference.ById(measureId),
-                periodStart,
-                periodEnd,
-                MeasureEvalType.SUBJECT.toCode(),
-                subjects,
-                null,
-                context,
-                evaluateMeasureResults);
-
+    private void addReport(MeasureReport report, String subjectId, Parameters parameters) {
         report.setType(MeasureReport.MeasureReportType.DATACOLLECTION);
         report.setGroup(null);
-        String subjectId = null;
-        if (!subjects.isEmpty()) {
-            subjectId = subjects.get(0).replace("Patient/", "");
-        } else {
-            subjectId = "no-subjectId";
-        }
         parameters.addParameter(part("measureReport-" + subjectId, report));
         if (!report.getEvaluatedResource().isEmpty()) {
             populateEvaluatedResources(report, parameters, subjectId);

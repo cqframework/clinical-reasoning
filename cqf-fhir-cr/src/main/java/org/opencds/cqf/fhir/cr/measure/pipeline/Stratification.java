@@ -1,7 +1,5 @@
 package org.opencds.cqf.fhir.cr.measure.pipeline;
 
-import static org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType.INITIALPOPULATION;
-
 import jakarta.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -14,6 +12,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 import org.opencds.cqf.fhir.cr.measure.common.CqlExpressionValue;
+import org.opencds.cqf.fhir.cr.measure.common.FunctionResultEntry;
 import org.opencds.cqf.fhir.cr.measure.common.ObservationEntry;
 import org.opencds.cqf.fhir.cr.measure.common.PopulationDef;
 import org.opencds.cqf.fhir.cr.measure.common.StratifierComponentDef;
@@ -95,14 +94,27 @@ final class Stratification {
         }
     }
 
+    /**
+     * The result of a component.
+     *
+     * @param byFunction the value of each item, or null if the component is not a function
+     * @param value otherwise the one of the member, which can be a list
+     */
+    private record ComponentResult(@Nullable List<FunctionResultEntry> byFunction, CqlExpressionValue value) {
+
+        boolean hasOwnUnits() {
+            return byFunction != null || value.isIterable();
+        }
+    }
+
     private StratifierResult byValue(StratifierDef stratifier) {
-        var results = new ArrayList<CqlExpressionValue>();
+        var results = new ArrayList<ComponentResult>();
         var units = new LinkedHashSet<Unit>();
         boolean perItem = false;
         for (var component : stratifier.components()) {
             var result = resultOf(component);
             results.add(result);
-            if (result != null && hasOwnUnits(result)) {
+            if (result != null && result.hasOwnUnits()) {
                 perItem = true;
                 units.addAll(unitsOf(result).keySet());
             }
@@ -146,39 +158,28 @@ final class Stratification {
 
     /** @return null if the member is to be left out of the component */
     @Nullable
-    private CqlExpressionValue resultOf(StratifierComponentDef component) {
-        var group = evaluation.group();
-        if (!group.isBooleanBasis()) {
-            // Results of a function for each item are stored under the population's name too
-            for (var population : group.getPopulationDefs(INITIALPOPULATION)) {
-                var result = evaluation.results().get(population.id() + "-" + component.expression());
-                if (result != null && !result.isNull()) {
-                    return result;
-                }
-            }
+    private ComponentResult resultOf(StratifierComponentDef component) {
+        var byFunction = evaluation.valuesOf(component.expression());
+        if (byFunction != null) {
+            return new ComponentResult(byFunction, CqlExpressionValue.empty());
         }
         var result = evaluation.results().get(component.expression());
         if (result != null && !result.isNull()) {
-            return result;
+            return new ComponentResult(null, result);
         }
         logger.warn("Stratifier component expression '{}' returned null result", component.expression());
         // Otherwise the member's items would be in none of the strata, and they belong in a "null" one
-        return group.isBooleanBasis() ? null : CqlExpressionValue.empty();
-    }
-
-    private static boolean hasOwnUnits(CqlExpressionValue result) {
-        return result.asFunctionResultAccumulator().isPresent() || result.isIterable();
+        return evaluation.group().isBooleanBasis() ? null : new ComponentResult(null, CqlExpressionValue.empty());
     }
 
     /**
      * Each value of a result that has several. An item with several values is in a stratum for each of
      * them.
      */
-    private Map<Unit, Object> unitsOf(CqlExpressionValue result) {
+    private Map<Unit, Object> unitsOf(ComponentResult result) {
         var units = new LinkedHashMap<Unit, Object>();
-        var function = result.asFunctionResultAccumulator().orElse(null);
-        if (function != null) {
-            for (var entry : function.entries()) {
+        if (result.byFunction() != null) {
+            for (var entry : result.byFunction()) {
                 var item = String.valueOf(values.itemKey(entry.input()));
                 var elements = elementsOf(entry.output());
                 if (elements.size() == 1) {
@@ -191,7 +192,7 @@ final class Stratification {
             return units;
         }
         int position = 0;
-        for (Object value : result.asIterable()) {
+        for (Object value : result.value().asIterable()) {
             units.put(
                     values.hasId(value)
                             ? Unit.item(values.itemKey(value))
@@ -215,14 +216,14 @@ final class Stratification {
     }
 
     /** @param allUnits those of every component, when any has its own */
-    private Map<Unit, Object> valuesOf(CqlExpressionValue result, boolean perItem, Set<Unit> allUnits) {
+    private Map<Unit, Object> valuesOf(ComponentResult result, boolean perItem, Set<Unit> allUnits) {
         var valuesByUnit = new LinkedHashMap<Unit, Object>();
         if (!perItem) {
-            valuesByUnit.put(Unit.MEMBER, result.raw());
-        } else if (!hasOwnUnits(result)) {
-            allUnits.forEach(unit -> valuesByUnit.put(unit, result.raw()));
+            valuesByUnit.put(Unit.MEMBER, result.value().raw());
+        } else if (!result.hasOwnUnits()) {
+            allUnits.forEach(unit -> valuesByUnit.put(unit, result.value().raw()));
         } else {
-            boolean isFunction = result.asFunctionResultAccumulator().isPresent();
+            boolean isFunction = result.byFunction() != null;
             unitsOf(result).forEach((unit, value) -> {
                 // Another component can have divided the item further, and then its value is in each part
                 var parts = isFunction && unit.element() < 0

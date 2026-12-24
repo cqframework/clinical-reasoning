@@ -10,7 +10,6 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.StreamSupport;
-import org.opencds.cqf.cql.engine.execution.EvaluationResult;
 import org.opencds.cqf.cql.engine.execution.ExpressionResult;
 import org.opencds.cqf.cql.engine.runtime.Value;
 
@@ -128,34 +127,11 @@ public final class CqlExpressionValue {
     /**
      * Returns the underlying value as a typed {@link Map} when it is one, otherwise empty.
      * The single unchecked cast is localized here so call sites do not have to repeat it.
-     * Used for arbitrary CQL Map values (e.g. supporting evidence, formatting). For
-     * measure-observation accumulators produced by
-     * {@code FunctionEvaluationHandler.processMeasureObservation}, prefer
-     * {@link #asObservationAccumulator()}.
+     * Used for arbitrary CQL Map values (e.g. supporting evidence, formatting).
      */
     @SuppressWarnings("unchecked")
     public Optional<Map<Object, Object>> asMap() {
         return raw instanceof Map<?, ?> map ? Optional.of((Map<Object, Object>) map) : Optional.empty();
-    }
-
-    /**
-     * Returns the underlying value as the {@link ObservationAccumulator} produced by
-     * {@code FunctionEvaluationHandler.processMeasureObservation}, or empty otherwise.
-     * The accumulator wraps a {@code List<ObservationEntry>} in a non-Iterable record so the
-     * upstream {@link #asIterable()} path doesn't unroll it into individual entries.
-     */
-    public Optional<ObservationAccumulator> asObservationAccumulator() {
-        return raw instanceof ObservationAccumulator acc ? Optional.of(acc) : Optional.empty();
-    }
-
-    /**
-     * Returns the underlying value as the {@link FunctionResultAccumulator} produced by
-     * {@code FunctionEvaluationHandler.processNonSubValueStratifier}, or empty otherwise.
-     * Mirrors {@link #asObservationAccumulator()}: non-Iterable record so the upstream
-     * {@link #asIterable()} path doesn't unroll it into individual entries.
-     */
-    public Optional<FunctionResultAccumulator> asFunctionResultAccumulator() {
-        return raw instanceof FunctionResultAccumulator acc ? Optional.of(acc) : Optional.empty();
     }
 
     /**
@@ -187,38 +163,6 @@ public final class CqlExpressionValue {
             return (Iterable<Object>) iterable;
         }
         return Collections.singletonList(raw);
-    }
-
-    /**
-     * Resolves a population-criterion value to an iterable of population members.
-     * <p>
-     * <ul>
-     *   <li>If the value is null, returns an empty list.</li>
-     *   <li>If the value is {@link Boolean#TRUE}, looks up {@code subjectType} in the
-     *       provided {@link EvaluationResult} and returns its single resolved value
-     *       (the subject context resource).</li>
-     *   <li>If the value is {@link Boolean#FALSE}, returns an empty list.</li>
-     *   <li>Otherwise, normalizes via {@link #asIterable()}.</li>
-     * </ul>
-     * Throws {@link CqlExpressionValueException} when the {@code subjectType} lookup
-     * yields no expression result for a {@code Boolean.TRUE} criterion.
-     */
-    public Iterable<Object> resolveForPopulation(String subjectType, EvaluationResult evaluationResult) {
-        if (raw == null) {
-            return Collections.emptyList();
-        }
-        if (raw instanceof org.opencds.cqf.cql.engine.runtime.Boolean bool) {
-            if (!bool.getValue()) {
-                return Collections.emptyList();
-            }
-            var subjectResult = evaluationResult.get(subjectType);
-            if (subjectResult == null) {
-                throw new CqlExpressionValueException(
-                        "expression result is null for subject type: %s".formatted(subjectType));
-            }
-            return Collections.singletonList(subjectResult.getValue());
-        }
-        return asIterable();
     }
 
     /**

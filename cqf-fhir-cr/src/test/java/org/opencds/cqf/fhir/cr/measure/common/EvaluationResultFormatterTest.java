@@ -468,7 +468,7 @@ class EvaluationResultFormatterTest {
     @Test
     void format_withEmptyExpressionResults_returnsMessage() {
         // Arrange
-        var evaluationResult = new CqlEvaluationResult();
+        var evaluationResult = new CqlEvaluationResult(List.of());
 
         // Act
         String result = EvaluationResultFormatter.format(evaluationResult, 0);

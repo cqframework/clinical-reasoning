@@ -8,7 +8,7 @@ import java.util.Set;
 import java.util.SortedMap;
 
 /**
- * What only individual reports show: why a member is in each population. It is kept apart from the
+ * What only individual reports show: why a subject is in each population. It is kept apart from the
  * membership rows, which are the same for every kind of report.
  *
  * @param groups by group and then population, in the order of the measure's definition
@@ -22,7 +22,7 @@ public record IndividualDetails(
     /**
      * @param evaluatedReferences the resources that the criteria used
      * @param evidence the results of the population's supporting evidence, in its order, each encoded
-     *     by an {@link EvidenceEncoder}
+     *     by an {@link org.opencds.cqf.fhir.cr.measure.common.FhirModel}
      */
     public record PopulationDetails(
             Set<String> evaluatedReferences,

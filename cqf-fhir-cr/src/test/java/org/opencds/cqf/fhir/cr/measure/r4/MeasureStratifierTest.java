@@ -1463,7 +1463,7 @@ class MeasureStratifierTest {
      * the population basis. "Age of Period" takes Interval&lt;DateTime&gt; but the population basis
      * is Encounter. isExpressionFunctionRef returns true (it IS a function), but the CQL engine
      * fails at invocation time because the argument type doesn't match.
-     * Exercises FunctionEvaluationHandler.executeCqlFunction error handling (lines 533-539).
+     * Exercises the error handling of LibraryFunctions.
      */
     @Test
     void cohortResourceValueStratFunctionWrongParamTypeInvalid() {
@@ -1517,9 +1517,7 @@ class MeasureStratifierTest {
 
     /**
      * Per issue #909 case 3: subject (boolean) basis stratifier whose component expression is a CQL
-     * function must be rejected. Exercises FunctionEvaluationHandler.validateNotFunction at line
-     * 209-227 via the VALUE (subject-based) branch of validateStratifierExpressionTypes
-     * (FunctionEvaluationHandler.java:177-195).
+     * function must be rejected.
      */
     @Test
     void cohortBooleanValueStratFunctionStratifierInvalid() {

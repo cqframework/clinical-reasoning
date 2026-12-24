@@ -16,13 +16,34 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.opencds.cqf.cql.engine.fhir.model.Dstu3FhirModelResolver;
 import org.opencds.cqf.cql.engine.fhir.model.R4FhirModelResolver;
 import org.opencds.cqf.cql.engine.runtime.Code;
+import org.opencds.cqf.fhir.cr.measure.common.FhirModel;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureScoring;
+import org.opencds.cqf.fhir.cr.measure.common.SupportingEvidenceDef;
 
 class FhirValuesTest {
 
-    private static final FhirValues R4 = new FhirValues(FhirContext.forR4Cached());
-    private static final FhirValues DSTU3 = new FhirValues(FhirContext.forDstu3Cached());
-    private static final FhirValues R5 = new FhirValues(FhirContext.forR5Cached());
+    private static FhirModel model(FhirContext context) {
+        return new FhirModel() {
+            @Override
+            public FhirContext context() {
+                return context;
+            }
+
+            @Override
+            public boolean hasPopulationBasis() {
+                return true;
+            }
+
+            @Override
+            public String encodeEvidence(SupportingEvidenceDef evidence, Object result) {
+                return null;
+            }
+        };
+    }
+
+    private static final FhirValues R4 = new FhirValues(model(FhirContext.forR4Cached()));
+    private static final FhirValues DSTU3 = new FhirValues(model(FhirContext.forDstu3Cached()));
+    private static final FhirValues R5 = new FhirValues(model(FhirContext.forR5Cached()));
 
     static Stream<Arguments> values() {
         var dstu3Patient = new org.hl7.fhir.dstu3.model.Patient();

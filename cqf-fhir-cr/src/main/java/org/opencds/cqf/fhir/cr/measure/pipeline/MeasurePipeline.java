@@ -1,139 +1,197 @@
 package org.opencds.cqf.fhir.cr.measure.pipeline;
 
-import ca.uhn.fhir.context.FhirContext;
+import jakarta.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
-import java.util.stream.Collector;
-import org.opencds.cqf.fhir.cr.measure.common.PopulationBasisValidator;
+import java.util.stream.Stream;
+import java.util.stream.StreamSupport;
+import org.opencds.cqf.fhir.cr.measure.common.CheckedMeasure;
+import org.opencds.cqf.fhir.cr.measure.common.EvaluationError.Stage;
+import org.opencds.cqf.fhir.cr.measure.common.FhirModel;
+import org.opencds.cqf.fhir.cr.measure.common.ItemFunctions;
+import org.opencds.cqf.fhir.cr.measure.common.MeasureCql;
+import org.opencds.cqf.fhir.cr.measure.common.MeasureDef;
+import org.opencds.cqf.fhir.cr.measure.common.MeasureEvalType;
 import org.opencds.cqf.fhir.cr.measure.common.SubjectCql;
+import org.opencds.cqf.fhir.cr.measure.common.SubjectCqlSource;
+import org.opencds.cqf.fhir.cr.measure.common.SubjectMembership;
+import org.opencds.cqf.fhir.cr.measure.common.SupportingEvidenceMode;
 
 /**
- * Measure evaluation from end to end. {@link org.opencds.cqf.fhir.cr.measure.MeasureService} connects it to
- * the operations of a server. A batch of members goes in, and every member is evaluated against every
- * measure of the plan, one member at a time:
+ * Measure evaluation from end to end:
  * <pre>
- *               one member's turn
- *           ┌───────────┴────────────┐
- * members ─ CQL ─ membership ─ functions ─ rows ─┬─ individuals ─────────── score ─ report for each member and measure
- *                                                └─ aggregate ─ (merge) ─── score ─ report for each measure
+ * check measures ─> subjects × measures ─> populations ─> aggregate ─> score
  * </pre>
- * <ol>
- *   <li><b>CQL</b>: {@link MemberResults} gives each member a turn, in which a
- *       {@link org.opencds.cqf.fhir.cr.measure.common.MeasureSession} evaluates the CQL of all measures at
- *       once.
- *   <li><b>Membership, functions, rows</b>: {@link MemberEvaluator#evaluate} decides which items count,
- *       calls the functions for those, and makes a {@link MeasureResult}. That ends the turn, and no CQL
- *       value gets further.
- *   <li><b>Aggregate</b>: {@link MeasureAccumulator} has the totals of rows, or of other totals.
- *   <li><b>Score</b>: {@link MeasureScorer} makes a {@link ScoredMeasure} of totals.
- *   <li><b>Report</b>: {@link MeasureReports} has it written in a FHIR version.
- * </ol>
- * An individual report leaves the flow early, with only its member's rows. All other reports need
- * the rows of every member, but only as totals, and nothing is kept of a member once its rows have
- * been added to those. One member, or one measure, is a batch of one.
+ * {@link #evaluate(Iterable, BiConsumer)} is that line, and everything below it is one of its steps, in
+ * order. {@link org.opencds.cqf.fhir.cr.measure.MeasureRun} has the scores written as reports.
  * <p>
- * Rows and totals are serializable, so a cohort can be divided between processes.
+ * One subject, or one measure, is a list of one. Subjects are taken one at a time, and nothing but rows is
+ * kept of them, which are added to the totals right away. All measures are evaluated for a subject before the
+ * next one, because they share what CQL has cached for it.
  */
 public final class MeasurePipeline {
 
-    private final EvaluationPlan plan;
-    private final MemberEvaluator evaluator;
+    private final SubjectCqlSource cql;
+    private final MeasureEvalType evalType;
+    private final SupportingEvidenceMode evidenceMode;
+    private final FhirValues values;
+    private final Consumer<SubjectCql> observer;
+
+    /** @param model of the CQL results, which are reduced to rows that no longer depend on it */
+    public MeasurePipeline(
+            SubjectCqlSource cql, MeasureEvalType evalType, SupportingEvidenceMode evidenceMode, FhirModel model) {
+        this(cql, evalType, evidenceMode, model, results -> {});
+    }
 
     /**
-     * @param fhirContext for the version of the CQL results, which are reduced to rows that no longer
-     *     depend on it
+     * @param observer sees what CQL returned for each subject, before it is decided which of it counts in
+     *     which population. Use this to write raw results elsewhere, such as for comparing them with those
+     *     of another system. It gets a subject again if a caller evaluates it again.
      */
     public MeasurePipeline(
-            FhirContext fhirContext,
-            EvaluationPlan plan,
-            PopulationBasisValidator validator,
-            EvidenceEncoder evidenceEncoder) {
-        this.plan = plan;
-        this.evaluator = new MemberEvaluator(fhirContext, validator, plan, evidenceEncoder);
+            SubjectCqlSource cql,
+            MeasureEvalType evalType,
+            SupportingEvidenceMode evidenceMode,
+            FhirModel model,
+            Consumer<SubjectCql> observer) {
+        this.cql = cql;
+        this.evalType = evalType;
+        this.evidenceMode = evidenceMode;
+        this.values = new FhirValues(model);
+        this.observer = observer;
     }
 
     /**
-     * Takes the members through to scores, by the way out that the plan's kind of report needs.
+     * Evaluates every measure for every subject.
      *
-     * @param scored takes the measures of the plan, in its order: once for each member with the
-     *     member's reference if reports are individual, and otherwise once with null
+     * @param subjects references to resources of any type, such as {@code Patient/123}
+     * @param scored takes the measures in their order: once for each subject if reports are individual, and
+     *     otherwise once for all of them, with null
      */
-    public void run(MemberResults members, BiConsumer<String, List<ScoredMeasure>> scored) {
-        if (plan.isIndividual()) {
-            individuals(members, scored);
+    public void evaluate(Iterable<String> subjects, BiConsumer<String, List<ScoredMeasure>> scored) {
+        var measures = cql.check();
+        var rows = stream(subjects).map(subject -> evaluate(subject, measures));
+        if (evalType.isIndividual()) {
+            // The same steps, for a cohort of one each
+            rows.forEachOrdered(row -> scored.accept(row.subjectId(), score(aggregate(measures, Stream.of(row)))));
         } else {
-            scored.accept(null, total(members));
+            scored.accept(null, score(aggregate(measures, rows)));
         }
     }
 
-    /** Evaluates every measure for each member in turn. */
-    public void evaluate(MemberResults members, Consumer<SubjectResult> rows) {
-        members.forEach(this::toRows, rows);
+    /**
+     * The same up to the totals, for a part of the subjects. The totals of all the parts are {@link
+     * MeasureAccumulator#merge merged}, and then {@link #score scored}.
+     */
+    public List<MeasureAccumulator> totals(Iterable<String> subjects) {
+        var measures = cql.check();
+        return aggregate(measures, stream(subjects).map(subject -> evaluate(subject, measures)));
     }
 
-    /** One member's turn: its CQL results become rows, and nothing else is kept of them. */
-    private SubjectResult toRows(SubjectCql cql) {
-        var rows = new ArrayList<MeasureResult>();
-        for (int i = 0; i < plan.measures().size(); i++) {
-            var measure = cql.measures().get(i);
-            rows.add(
-                    cql.subjectId() == null
-                            ? MeasureResult.ofErrors(measure.errors())
-                            : evaluator.evaluate(plan.measures().get(i), cql.subjectId(), measure));
-        }
-        return new SubjectResult(cql.subjectId(), rows);
-    }
-
-    /** Scores of all the members together, whatever kind of report the plan is for. */
-    List<ScoredMeasure> total(MemberResults members) {
-        return score(aggregate(members));
-    }
-
-    private void individuals(MemberResults members, BiConsumer<String, List<ScoredMeasure>> scored) {
-        // Errors that belong to no member, such as a library that cannot be used, concern every member
-        var shared = new ArrayList<SubjectResult>();
-        evaluate(members, rows -> {
-            if (rows.subjectId() == null) {
-                shared.add(rows);
-                return;
+    /** One subject, every measure. Functions can be called until this returns. */
+    private SubjectResult evaluate(String subject, List<CheckedMeasure> measures) {
+        return cql.evaluate(subject, measures, results -> {
+            observer.accept(results);
+            var rows = new ArrayList<MeasureResult>();
+            for (int i = 0; i < measures.size(); i++) {
+                rows.add(evaluate(
+                        subject,
+                        measures.get(i).definition(),
+                        results.measures().get(i)));
             }
-            var own = newAccumulators(plan);
-            shared.forEach(errors -> add(own, errors));
-            add(own, rows);
-            scored.accept(rows.subjectId(), score(own));
+            return new SubjectResult(subject, rows);
         });
     }
 
-    private static List<ScoredMeasure> score(List<MeasureAccumulator> totals) {
-        return totals.stream().map(MeasureScorer::score).toList();
+    /** One subject, one measure: which items count, what functions return for those, and rows of both. */
+    private MeasureResult evaluate(String subject, MeasureDef measure, MeasureCql cql) {
+        var errors = new SubjectErrors(subject, cql.errors());
+        if (cql.results() == null) {
+            return MeasureResult.ofErrors(errors.all());
+        }
+        var current = new SubjectMeasure(subject, measure, cql.results(), errors);
+        List<SubjectMembership> membership = classify(current);
+        List<GroupFunctions> functions = callFunctions(current, membership, cql.functions());
+        // Without its observations or strata, the subject would be counted wrongly
+        return functions == null ? MeasureResult.ofErrors(errors.all()) : toRows(current, membership, functions);
     }
 
-    /** @return totals over all the members, for each measure of the plan in its order */
-    public List<MeasureAccumulator> aggregate(MemberResults members) {
-        var totals = newAccumulators(plan);
-        evaluate(members, rows -> add(totals, rows));
+    /** Which items count in which populations, for each group. Nothing does if its criteria are wrong. */
+    private List<SubjectMembership> classify(SubjectMeasure current) {
+        var membership = new ArrayList<SubjectMembership>();
+        for (var group : current.measure().groups()) {
+            membership.add(current.errors().orElse(SubjectMembership.NONE, Stage.MEMBERSHIP, () -> {
+                for (var population : group.populations()) {
+                    values.types()
+                            .checkItems(
+                                    current.measure().url(),
+                                    group,
+                                    population,
+                                    current.results().get(population.expression()));
+                }
+                return SubjectMembership.classify(group, current.subjectType(), current.results());
+            }));
+        }
+        return membership;
+    }
+
+    /** What functions return for the items that count, for each group, or null if one failed. */
+    @Nullable
+    private static List<GroupFunctions> callFunctions(
+            SubjectMeasure current, List<SubjectMembership> membership, @Nullable ItemFunctions functions) {
+        return current.errors().orElse(null, Stage.CQL, () -> {
+            var returned = new ArrayList<GroupFunctions>();
+            for (int i = 0; i < membership.size(); i++) {
+                returned.add(
+                        GroupFunctions.call(current.measure().groups().get(i), current, membership.get(i), functions));
+            }
+            return returned;
+        });
+    }
+
+    private MeasureResult toRows(
+            SubjectMeasure current, List<SubjectMembership> membership, List<GroupFunctions> functions) {
+        var groups = new ArrayList<GroupRows>();
+        for (int i = 0; i < membership.size(); i++) {
+            groups.add(new GroupRows(
+                    current,
+                    current.measure().groups().get(i),
+                    membership.get(i),
+                    functions.get(i),
+                    values,
+                    evalType.listsSubjects()));
+        }
+        var rows = groups.stream().map(GroupRows::rows).toList();
+        var supplementalData = new SupplementalData(current, values);
+        var sdes = supplementalData.rows(groups);
+        var details = evalType.isIndividual()
+                ? new IndividualDetails(
+                        groups.stream()
+                                .map(group -> group.details(evidenceMode))
+                                .toList(),
+                        supplementalData.references(),
+                        supplementalData.undeclaredEvidence(evidenceMode))
+                : null;
+        return new MeasureResult(rows, sdes, current.errors().all(), details);
+    }
+
+    private static List<MeasureAccumulator> aggregate(List<CheckedMeasure> measures, Stream<SubjectResult> subjects) {
+        var totals = measures.stream().map(MeasureAccumulator::new).toList();
+        subjects.forEachOrdered(subject -> {
+            for (int i = 0; i < totals.size(); i++) {
+                totals.get(i).add(subject.measures().get(i));
+            }
+        });
         return totals;
     }
 
-    /** Collects rows into totals for each measure of the plan, in its order. */
-    public static Collector<SubjectResult, ?, List<MeasureAccumulator>> toAccumulators(EvaluationPlan plan) {
-        return Collector.of(() -> newAccumulators(plan), MeasurePipeline::add, (left, right) -> {
-            for (int i = 0; i < left.size(); i++) {
-                left.get(i).merge(right.get(i));
-            }
-            return left;
-        });
+    public static List<ScoredMeasure> score(List<MeasureAccumulator> totals) {
+        return totals.stream().map(MeasureScorer::score).toList();
     }
 
-    private static List<MeasureAccumulator> newAccumulators(EvaluationPlan plan) {
-        return plan.measures().stream().map(MeasureAccumulator::new).toList();
-    }
-
-    private static void add(List<MeasureAccumulator> totals, SubjectResult rows) {
-        for (int i = 0; i < totals.size(); i++) {
-            totals.get(i).add(rows.measures().get(i));
-        }
+    private static Stream<String> stream(Iterable<String> subjects) {
+        return StreamSupport.stream(subjects.spliterator(), false);
     }
 }

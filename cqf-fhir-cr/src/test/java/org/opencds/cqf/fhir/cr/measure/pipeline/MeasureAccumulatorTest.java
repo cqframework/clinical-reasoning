@@ -58,7 +58,7 @@ class MeasureAccumulatorTest {
         var initialPopulation = EnumSet.of(MeasurePopulationType.INITIALPOPULATION);
         var stratum = new StratumRow(
                 Set.of(new StratumValue(0, value, value)),
-                List.of(new StratumPopulationRow(1, Set.of(), List.of(), MeasureResult.Members.NONE)));
+                List.of(new StratumPopulationRow(1, Set.of(), List.of(), MeasureResult.Listed.NONE)));
         return new MeasureResult(
                 List.of(new GroupResult(
                         List.of(new ItemRow(item, initialPopulation)),

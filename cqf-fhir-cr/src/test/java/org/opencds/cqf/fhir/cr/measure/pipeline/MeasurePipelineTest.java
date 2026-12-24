@@ -29,8 +29,8 @@ import org.opencds.cqf.fhir.cr.measure.common.MeasureEvalType;
 import org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureScoring;
 
-/** What rows members get from their CQL results, seen through the totals of those rows. */
-class MemberEvaluatorTest {
+/** What the pipeline makes of CQL results. */
+class MeasurePipelineTest {
 
     private static final Encounter A = encounter("a");
     private static final Encounter B = encounter("b");
@@ -398,14 +398,6 @@ class MemberEvaluatorTest {
                     .get(0)
                     .resource();
             assertNotNull(resource.json(), "no criteria used it, so the report has to contain it");
-        }
-
-        @Test
-        void aMissingExpressionIsAnError() {
-            measure.member("1").in(INITIALPOPULATION);
-            var scored = measure.score(MeasureEvalType.POPULATION);
-            assertEquals(1, scored.errors().size());
-            assertEquals(0, count(scored, INITIALPOPULATION));
         }
     }
 

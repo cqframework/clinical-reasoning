@@ -9,13 +9,14 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.opencds.cqf.fhir.cr.measure.common.CheckedMeasure;
 import org.opencds.cqf.fhir.cr.measure.common.EvaluationError;
 import org.opencds.cqf.fhir.cr.measure.common.GroupDef;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureDef;
 import org.opencds.cqf.fhir.cr.measure.common.PopulationDef;
 import org.opencds.cqf.fhir.cr.measure.common.StratifierDef;
 import org.opencds.cqf.fhir.cr.measure.pipeline.MeasureResult.GroupResult;
-import org.opencds.cqf.fhir.cr.measure.pipeline.MeasureResult.Members;
+import org.opencds.cqf.fhir.cr.measure.pipeline.MeasureResult.Listed;
 import org.opencds.cqf.fhir.cr.measure.pipeline.MeasureResult.SdeResource;
 import org.opencds.cqf.fhir.cr.measure.pipeline.MeasureResult.SdeRow;
 import org.opencds.cqf.fhir.cr.measure.pipeline.MeasureResult.StratifierResult;
@@ -24,20 +25,21 @@ import org.opencds.cqf.fhir.cr.measure.pipeline.MeasureResult.StratumRow;
 import org.opencds.cqf.fhir.cr.measure.pipeline.MeasureResult.StratumValue;
 
 /**
- * Totals for one measure over any number of members. A cohort can be split, each part accumulated
+ * Totals for one measure over any number of subjects. A cohort can be split, each part accumulated
  * separately, and the parts merged in any order: the totals are the same as for the whole.
  * <p>
- * One member's rows are totals too, of a cohort of one.
+ * One subject's rows are totals too, of a cohort of one.
  * <p>
  * Its size depends on the number of strata and distinct supplemental data values and not on the
- * number of members, except for subject lists, medians, and criteria stratifiers with a non-boolean basis.
+ * number of subjects, except for subject lists, medians, and criteria stratifiers with a non-boolean basis.
  */
 public final class MeasureAccumulator implements Serializable {
 
     private final MeasureDef definition;
     private final List<GroupTotals> groups;
     private final List<Map<String, SdeTotal>> sdes = new ArrayList<>();
-    private final List<EvaluationError> errors = new ArrayList<>();
+    // Each part of a cohort finds the same error in a measure
+    private final Set<EvaluationError> errors = new LinkedHashSet<>();
 
     @Nullable
     private IndividualDetails details;
@@ -46,6 +48,14 @@ public final class MeasureAccumulator implements Serializable {
         this.definition = definition;
         this.groups = definition.groups().stream().map(GroupTotals::new).toList();
         definition.sdes().forEach(sde -> sdes.add(new LinkedHashMap<>()));
+    }
+
+    /** A measure with an error keeps it, however many subjects there are. */
+    public MeasureAccumulator(CheckedMeasure measure) {
+        this(measure.definition());
+        if (measure.error() != null) {
+            errors.add(measure.error());
+        }
     }
 
     public MeasureAccumulator add(MeasureResult result) {
@@ -63,7 +73,7 @@ public final class MeasureAccumulator implements Serializable {
     private void addDetails(@Nullable IndividualDetails other) {
         if (other != null) {
             if (details != null) {
-                throw new IllegalStateException("An individual report has only one member");
+                throw new IllegalStateException("An individual report has only one subject");
             }
             details = other;
         }
@@ -92,7 +102,7 @@ public final class MeasureAccumulator implements Serializable {
     }
 
     public List<EvaluationError> errors() {
-        return errors;
+        return List.copyOf(errors);
     }
 
     @Nullable
@@ -126,12 +136,12 @@ public final class MeasureAccumulator implements Serializable {
             count += row.count();
             criteriaItems.addAll(row.criteriaItems());
             row.observations().forEach(observations::add);
-            add(row.members());
+            add(row.listed());
         }
 
-        private void add(Members members) {
-            subjects.addAll(members.subjects());
-            resources.addAll(members.resources());
+        private void add(Listed listed) {
+            subjects.addAll(listed.subjects());
+            resources.addAll(listed.resources());
         }
 
         private void merge(PopulationTotals other) {
@@ -147,7 +157,7 @@ public final class MeasureAccumulator implements Serializable {
             return count;
         }
 
-        /** The number of distinct criteria items, which can be the same for several members. */
+        /** The number of distinct criteria items, which can be the same for several subjects. */
         int distinctCriteriaItems() {
             return criteriaItems.size();
         }
@@ -210,8 +220,8 @@ public final class MeasureAccumulator implements Serializable {
                 }
                 populations.get(i).count += group.isBooleanBasis() ? Math.min(counted, 1) : counted;
             }
-            for (int i = 0; i < result.members().size(); i++) {
-                populations.get(i).add(result.members().get(i));
+            for (int i = 0; i < result.listed().size(); i++) {
+                populations.get(i).add(result.listed().get(i));
             }
             for (int i = 0; i < result.stratifiers().size(); i++) {
                 stratifiers.get(i).add(result.stratifiers().get(i));
@@ -238,15 +248,15 @@ public final class MeasureAccumulator implements Serializable {
         private final GroupDef group;
         private boolean anyPerItem = false;
 
-        // Once any member has values per item, members that have none are left out of the stratifier.
-        // That is only known when all members have been added, so their strata are kept apart.
+        // Once any subject has values per item, subjects that have none are left out of the stratifier.
+        // That is only known when all subjects have been added, so their strata are kept apart.
         private final Map<Set<StratumValue>, List<PopulationTotals>> perItem = new LinkedHashMap<>();
         private final Map<Set<StratumValue>, List<PopulationTotals>> perSubject = new LinkedHashMap<>();
 
         private StratifierTotals(GroupDef group, StratifierDef stratifier) {
             this.group = group;
             if (stratifier.isCriteriaStratifier()) {
-                // Always has its one stratum, even if no member is in it
+                // Always has its one stratum, even if no subject is in it
                 stratum(perSubject, Set.of());
             }
         }
@@ -284,7 +294,7 @@ public final class MeasureAccumulator implements Serializable {
         }
 
         private SdeTotal plus(SdeTotal other) {
-            // A resource that any member's criteria used is referred to and not contained
+            // A resource that any subject's criteria used is referred to and not contained
             var merged = resource == null || resource.json() == null ? resource : other.resource;
             return new SdeTotal(display, count + other.count, merged);
         }

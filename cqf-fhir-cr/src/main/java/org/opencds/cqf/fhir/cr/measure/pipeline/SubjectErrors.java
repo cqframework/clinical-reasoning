@@ -9,18 +9,18 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * What went wrong for one member and measure. A failure costs the member only the part that failed,
- * and never reaches the other members.
+ * What went wrong for one subject and measure. A failure costs the subject only the part that failed,
+ * and never reaches the other subjects.
  */
-final class MemberErrors {
+final class SubjectErrors {
 
-    private static final Logger logger = LoggerFactory.getLogger(MemberErrors.class);
+    private static final Logger logger = LoggerFactory.getLogger(SubjectErrors.class);
 
     private final String subjectId;
     private final List<EvaluationError> errors;
 
-    /** @param earlier errors from before the member's rows are made */
-    MemberErrors(String subjectId, List<EvaluationError> earlier) {
+    /** @param earlier errors from CQL */
+    SubjectErrors(String subjectId, List<EvaluationError> earlier) {
         this.subjectId = subjectId;
         this.errors = new ArrayList<>(earlier);
     }

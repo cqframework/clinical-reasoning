@@ -49,7 +49,7 @@ public final class SubjectMembership {
         }
     }
 
-    /** For a subject about whom nothing could be decided, so that nothing counts. */
+    /** For criteria that cannot be classified, so that nothing counts. */
     public static final SubjectMembership NONE = new SubjectMembership(List.of());
 
     public static SubjectMembership classify(GroupDef group, String subjectType, CqlEvaluationResult results) {

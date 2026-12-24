@@ -6,13 +6,12 @@ import java.util.List;
 import org.hl7.fhir.instance.model.api.IBase;
 import org.hl7.fhir.instance.model.api.IBaseParameters;
 import org.hl7.fhir.instance.model.api.IBaseResource;
+import org.opencds.cqf.fhir.cr.measure.common.FhirModel;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureDef;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureEvalType;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureReference;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureReportBuilder;
-import org.opencds.cqf.fhir.cr.measure.common.PopulationBasisValidator;
 import org.opencds.cqf.fhir.cr.measure.common.SubjectProvider;
-import org.opencds.cqf.fhir.cr.measure.pipeline.EvidenceEncoder;
 
 /**
  * All that measure evaluation needs to know about a FHIR version: how to read its measures, and how to
@@ -50,11 +49,10 @@ public interface MeasureVersion<M extends IBaseResource, R extends IBaseResource
     /** @param value a resource or element of the version */
     record Parameter(String name, @Nullable IBase value) {}
 
-    // What the pipeline asks about CQL values of the version
+    // In between
 
-    PopulationBasisValidator populationBasisValidator();
-
-    EvidenceEncoder evidenceEncoder();
+    /** What evaluation asks about CQL values of the version. */
+    FhirModel model();
 
     // The way out
 

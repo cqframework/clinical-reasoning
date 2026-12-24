@@ -16,7 +16,7 @@ import org.opencds.cqf.fhir.cr.measure.pipeline.MeasureResult.SdeResource;
 import org.opencds.cqf.fhir.cr.measure.pipeline.MeasureResult.StratumValue;
 
 /**
- * Everything that a report says about a measure, for one member or for a cohort, in terms that are the
+ * Everything that a report says about a measure, for one subject or for a cohort, in terms that are the
  * same for every FHIR version. {@link MeasureScorer} makes it, and the report builder of a FHIR
  * version only has to write it down. Everything is in the order of the definition.
  *
@@ -80,7 +80,7 @@ public record ScoredMeasure(
             Set<StratumValue> values, @Nullable Double score, List<Population> populations) {}
 
     /**
-     * @param evaluatedReferences the resources that the expression used. Reports about several members
+     * @param evaluatedReferences the resources that the expression used. Reports about several subjects
      *     have only those that are themselves a value.
      */
     public record Sde(SdeDef def, List<SdeValue> values, Set<String> evaluatedReferences) {}

@@ -8,7 +8,7 @@ import org.opencds.cqf.fhir.cr.measure.common.EvaluationError;
 import org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType;
 
 /**
- * One member's results for one measure, as keys, flags and numbers. It holds no CQL values or FHIR
+ * One subject's results for one measure, as keys, flags and numbers. It holds no CQL values or FHIR
  * objects, so it can be stored, or sent to another process to be aggregated.
  * <p>
  * Lists are in the order of the measure's definition: a group result for each group, and a
@@ -26,21 +26,21 @@ public record MeasureResult(
         return new MeasureResult(List.of(), List.of(), List.copyOf(errors), null);
     }
 
-    /** @param members for each population, only for subject lists, or else empty */
+    /** @param listed for each population, only for subject lists, or else empty */
     public record GroupResult(
             List<ItemRow> items,
             List<ObservationRow> observations,
             List<StratifierResult> stratifiers,
-            List<Members> members)
+            List<Listed> listed)
             implements Serializable {}
 
     /**
-     * Who and what a population or stratum contains.
+     * Who and what a subject list names in a population or stratum.
      *
      * @param resources references to the items that are resources
      */
-    public record Members(Set<String> subjects, List<String> resources) implements Serializable {
-        static final Members NONE = new Members(Set.of(), List.of());
+    public record Listed(Set<String> subjects, List<String> resources) implements Serializable {
+        static final Listed NONE = new Listed(Set.of(), List.of());
     }
 
     /**
@@ -71,17 +71,17 @@ public record MeasureResult(
      */
     public record StratifierResult(boolean perItem, List<StratumRow> strata) implements Serializable {}
 
-    /** The member's part of one stratum. */
+    /** The subject's part of one stratum. */
     public record StratumRow(Set<StratumValue> values, List<StratumPopulationRow> populations)
             implements Serializable {}
 
     /**
-     * @param count how many times the member counts in the stratum's population
+     * @param count how many times the subject counts in the stratum's population
      * @param criteriaItems for a criteria stratifier, the items behind the count, or else empty
-     * @param members only for subject lists, or else empty
+     * @param listed only for subject lists, or else empty
      */
     public record StratumPopulationRow(
-            int count, Set<String> criteriaItems, List<ObservedValue> observations, Members members)
+            int count, Set<String> criteriaItems, List<ObservedValue> observations, Listed listed)
             implements Serializable {}
 
     /**
@@ -105,7 +105,7 @@ public record MeasureResult(
      * A distinct supplemental data value.
      *
      * @param sde the position of the supplemental data element in its measure
-     * @param count how many times the member has the value
+     * @param count how many times the subject has the value
      * @param resource set when the value is a resource
      */
     public record SdeRow(

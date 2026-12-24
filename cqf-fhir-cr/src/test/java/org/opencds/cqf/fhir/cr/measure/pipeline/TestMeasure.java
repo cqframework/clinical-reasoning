@@ -1,21 +1,23 @@
 package org.opencds.cqf.fhir.cr.measure.pipeline;
 
-import ca.uhn.fhir.context.FhirContext;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
 import org.hl7.fhir.r4.model.Encounter;
 import org.hl7.fhir.r4.model.IdType;
 import org.opencds.cqf.fhir.cr.measure.MeasureStratifierType;
+import org.opencds.cqf.fhir.cr.measure.common.CheckedMeasure;
 import org.opencds.cqf.fhir.cr.measure.common.CodeDef;
 import org.opencds.cqf.fhir.cr.measure.common.ContinuousVariableObservationAggregateMethod;
 import org.opencds.cqf.fhir.cr.measure.common.CqlEvaluationResult;
 import org.opencds.cqf.fhir.cr.measure.common.CqlExpressionValue;
 import org.opencds.cqf.fhir.cr.measure.common.GroupDef;
 import org.opencds.cqf.fhir.cr.measure.common.ItemFunctions;
+import org.opencds.cqf.fhir.cr.measure.common.MeasureChecks;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureCql;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureDef;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureEvalType;
@@ -26,8 +28,9 @@ import org.opencds.cqf.fhir.cr.measure.common.SdeDef;
 import org.opencds.cqf.fhir.cr.measure.common.StratifierComponentDef;
 import org.opencds.cqf.fhir.cr.measure.common.StratifierDef;
 import org.opencds.cqf.fhir.cr.measure.common.SubjectCql;
+import org.opencds.cqf.fhir.cr.measure.common.SubjectCqlSource;
 import org.opencds.cqf.fhir.cr.measure.common.SupportingEvidenceMode;
-import org.opencds.cqf.fhir.cr.measure.r4.R4PopulationBasisValidator;
+import org.opencds.cqf.fhir.cr.measure.r4.R4MeasureVersion;
 
 /**
  * A measure of one group, and what CQL returned for some members. {@link #score} takes them through
@@ -211,21 +214,24 @@ final class TestMeasure {
     }
 
     List<ScoredMeasure> all(MeasureEvalType evalType) {
-        var definition = definition();
-        var plan = new EvaluationPlan(List.of(definition), evalType, SupportingEvidenceMode.OFF);
-        var pipeline = new MeasurePipeline(
-                FhirContext.forR4Cached(), plan, new R4PopulationBasisValidator(), EvidenceEncoder.NONE);
         var scored = new ArrayList<ScoredMeasure>();
-        pipeline.run(
-                MemberResults.of(members.entrySet().stream()
-                        .map(member -> new SubjectCql(
-                                member.getKey(),
-                                List.of(new MeasureCql(
-                                        new CqlEvaluationResult(member.getValue().results),
-                                        List.of(),
-                                        member.getValue().functions()))))
-                        .toList()),
-                (subjectId, measures) -> scored.addAll(measures));
+        new MeasurePipeline(new Returned(), evalType, SupportingEvidenceMode.OFF, new R4MeasureVersion().model())
+                .evaluate(members.keySet(), (subjectId, measures) -> scored.addAll(measures));
         return scored;
+    }
+
+    /** What CQL returned for each member, in place of an engine. */
+    private final class Returned implements SubjectCqlSource {
+        @Override
+        public List<CheckedMeasure> check() {
+            return List.of(new MeasureChecks(new R4MeasureVersion().model()).check(definition(), null));
+        }
+
+        @Override
+        public <T> T evaluate(String subjectId, List<CheckedMeasure> measures, Function<SubjectCql, T> use) {
+            var member = members.get(subjectId);
+            var cql = new MeasureCql(new CqlEvaluationResult(member.results), List.of(), member.functions());
+            return use.apply(new SubjectCql(subjectId, List.of(measures.get(0).isUsable() ? cql : MeasureCql.NONE)));
+        }
     }
 }

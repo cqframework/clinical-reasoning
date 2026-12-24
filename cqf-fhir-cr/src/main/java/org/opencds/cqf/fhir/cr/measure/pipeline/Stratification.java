@@ -17,7 +17,7 @@ import org.opencds.cqf.fhir.cr.measure.common.ObservationEntry;
 import org.opencds.cqf.fhir.cr.measure.common.PopulationDef;
 import org.opencds.cqf.fhir.cr.measure.common.StratifierComponentDef;
 import org.opencds.cqf.fhir.cr.measure.common.StratifierDef;
-import org.opencds.cqf.fhir.cr.measure.pipeline.MeasureResult.Members;
+import org.opencds.cqf.fhir.cr.measure.pipeline.MeasureResult.Listed;
 import org.opencds.cqf.fhir.cr.measure.pipeline.MeasureResult.ObservedValue;
 import org.opencds.cqf.fhir.cr.measure.pipeline.MeasureResult.StratifierResult;
 import org.opencds.cqf.fhir.cr.measure.pipeline.MeasureResult.StratumPopulationRow;
@@ -27,13 +27,13 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Decides which strata one member is in, and how it counts in each.
+ * Decides which strata one subject is in, and how it counts in each.
  * <ul>
  *   <li>A criteria stratifier has one stratum, with the items that its criteria returned. In each
  *       population, those count that are also in the population.
  *   <li>Any other stratifier has a stratum for each combination of its components' values. For a
- *       boolean basis the member as a whole is in one stratum. Otherwise a function gives each item a
- *       value, and the items are divided between strata. A component with a single value for the member
+ *       boolean basis the subject as a whole is in one stratum. Otherwise a function gives each item a
+ *       value, and the items are divided between strata. A component with a single value for the subject
  *       has that value in all of them.
  * </ul>
  */
@@ -41,36 +41,37 @@ final class Stratification {
 
     private static final Logger logger = LoggerFactory.getLogger(Stratification.class);
 
-    private final GroupEvaluation evaluation;
+    private final GroupRows group;
     private final FhirValues values;
 
-    Stratification(GroupEvaluation evaluation, FhirValues values) {
-        this.evaluation = evaluation;
+    Stratification(GroupRows group, FhirValues values) {
+        this.group = group;
         this.values = values;
     }
 
     StratifierResult stratify(StratifierDef stratifier) {
+        group.checkTypes(stratifier);
         return stratifier.isCriteriaStratifier() ? byCriteria(stratifier) : byValue(stratifier);
     }
 
     private StratifierResult byCriteria(StratifierDef stratifier) {
-        var result = evaluation.results().get(stratifier.expression());
+        var result = group.resultOf(stratifier.expression());
         if (result == null || result.isNull()) {
             logger.warn("Stratifier expression '{}' returned null result", stratifier.expression());
         }
         var stratumItems = result == null ? Set.of() : result.valueAsSet();
-        var populations = evaluation.group().populations().stream()
+        var populations = group.definition().populations().stream()
                 .map(population -> {
-                    var common = evaluation.itemsIn(population).stream()
+                    var common = group.itemsIn(population).stream()
                             .map(CqlExpressionValue::raw)
                             .filter(Objects::nonNull)
                             .filter(stratumItems::contains)
                             .toList();
-                    // The same item can be in the stratum through several members, and then counts once
-                    Set<String> keys = evaluation.group().isBooleanBasis()
+                    // The same item can be in the stratum through several subjects, and then counts once
+                    Set<String> keys = group.definition().isBooleanBasis()
                             ? Set.of()
                             : common.stream().map(values::itemKey).collect(Collectors.toSet());
-                    return new StratumPopulationRow(common.size(), keys, List.of(), Members.NONE);
+                    return new StratumPopulationRow(common.size(), keys, List.of(), Listed.NONE);
                 })
                 .toList();
         return new StratifierResult(false, List.of(new StratumRow(Set.of(), populations)));
@@ -78,16 +79,16 @@ final class Stratification {
 
     /**
      * What a combination of values is about. If only the element is set, it is one of several values
-     * of the member, which has no item.
+     * of the subject, which has no item.
      *
-     * @param item the key of an item, or null for the member as a whole
-     * @param element the position of the value among several for the same item or member, or else -1
-     * @param text tells values of the member at the same position apart
+     * @param item the key of an item, or null for the subject as a whole
+     * @param element the position of the value among several for the same item or subject, or else -1
+     * @param text tells values of the subject at the same position apart
      */
     private record Unit(
             @Nullable String item, int element, @Nullable String text) {
 
-        static final Unit MEMBER = new Unit(null, -1, null);
+        static final Unit SUBJECT = new Unit(null, -1, null);
 
         static Unit item(String item) {
             return new Unit(item, -1, null);
@@ -98,7 +99,7 @@ final class Stratification {
      * The result of a component.
      *
      * @param byFunction the value of each item, or null if the component is not a function
-     * @param value otherwise the one of the member, which can be a list
+     * @param value otherwise the one of the subject, which can be a list
      */
     private record ComponentResult(@Nullable List<FunctionResultEntry> byFunction, CqlExpressionValue value) {
 
@@ -150,26 +151,26 @@ final class Stratification {
                 strata.entrySet().stream()
                         .map(stratum -> new StratumRow(
                                 stratum.getKey(),
-                                evaluation.group().populations().stream()
+                                group.definition().populations().stream()
                                         .map(population -> populationRow(population, stratum.getValue()))
                                         .toList()))
                         .toList());
     }
 
-    /** @return null if the member is to be left out of the component */
+    /** @return null if the subject is to be left out of the component */
     @Nullable
     private ComponentResult resultOf(StratifierComponentDef component) {
-        var byFunction = evaluation.valuesOf(component.expression());
+        var byFunction = group.valuesOf(component.expression());
         if (byFunction != null) {
             return new ComponentResult(byFunction, CqlExpressionValue.empty());
         }
-        var result = evaluation.results().get(component.expression());
+        var result = group.resultOf(component.expression());
         if (result != null && !result.isNull()) {
             return new ComponentResult(null, result);
         }
         logger.warn("Stratifier component expression '{}' returned null result", component.expression());
-        // Otherwise the member's items would be in none of the strata, and they belong in a "null" one
-        return evaluation.group().isBooleanBasis() ? null : new ComponentResult(null, CqlExpressionValue.empty());
+        // Otherwise the subject's items would be in none of the strata, and they belong in a "null" one
+        return group.definition().isBooleanBasis() ? null : new ComponentResult(null, CqlExpressionValue.empty());
     }
 
     /**
@@ -219,7 +220,7 @@ final class Stratification {
     private Map<Unit, Object> valuesOf(ComponentResult result, boolean perItem, Set<Unit> allUnits) {
         var valuesByUnit = new LinkedHashMap<Unit, Object>();
         if (!perItem) {
-            valuesByUnit.put(Unit.MEMBER, result.value().raw());
+            valuesByUnit.put(Unit.SUBJECT, result.value().raw());
         } else if (!result.hasOwnUnits()) {
             allUnits.forEach(unit -> valuesByUnit.put(unit, result.value().raw()));
         } else {
@@ -239,16 +240,16 @@ final class Stratification {
     }
 
     private StratumPopulationRow populationRow(PopulationDef population, List<Unit> units) {
-        if (!evaluation.isMemberIn(population)) {
-            return new StratumPopulationRow(0, Set.of(), List.of(), Members.NONE);
+        if (!group.isIn(population)) {
+            return new StratumPopulationRow(0, Set.of(), List.of(), Listed.NONE);
         }
-        var observations = evaluation.observationsIn(population);
-        if (evaluation.group().isBooleanBasis()) {
-            return new StratumPopulationRow(1, Set.of(), observed(observations), evaluation.members(List.of()));
+        var observations = group.observationsIn(population);
+        if (group.definition().isBooleanBasis()) {
+            return new StratumPopulationRow(1, Set.of(), observed(observations), group.listed(List.of()));
         }
-        var populationItems = evaluation.itemKeys(population);
+        var populationItems = group.itemKeys(population);
         var unitItems = units.stream().map(Unit::item).filter(Objects::nonNull).toList();
-        // Values that are not about particular items hold for all of the member's
+        // Values that are not about particular items hold for all of the subject's
         var items = unitItems.isEmpty() ? populationItems : retain(unitItems, populationItems);
         var counted = new HashSet<>(items);
         return new StratumPopulationRow(
@@ -258,7 +259,7 @@ final class Stratification {
                         .filter(entry -> values.isResource(entry.inputResource())
                                 && counted.contains(values.itemKey(entry.inputResource())))
                         .toList()),
-                evaluation.members(items));
+                group.listed(items));
     }
 
     private static List<String> retain(List<String> items, Collection<String> others) {
@@ -270,7 +271,7 @@ final class Stratification {
         return observations.stream()
                 .map(ObservationEntry::observation)
                 .filter(Objects::nonNull)
-                .map(GroupEvaluation::observed)
+                .map(GroupRows::observed)
                 .toList();
     }
 }

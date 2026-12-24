@@ -1,7 +1,9 @@
 package org.opencds.cqf.fhir.cr.measure.pipeline;
 
+import static org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType.DENOMINATOR;
 import static org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType.INITIALPOPULATION;
 import static org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType.MEASUREOBSERVATION;
+import static org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType.NUMERATOR;
 
 import ca.uhn.fhir.rest.server.exceptions.InternalErrorException;
 import ca.uhn.fhir.rest.server.exceptions.InvalidRequestException;
@@ -15,7 +17,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.opencds.cqf.cql.engine.runtime.Value;
-import org.opencds.cqf.fhir.cr.measure.common.CqlEvaluationResult;
 import org.opencds.cqf.fhir.cr.measure.common.CqlExpressionValue;
 import org.opencds.cqf.fhir.cr.measure.common.EvaluationResultFormatter;
 import org.opencds.cqf.fhir.cr.measure.common.FunctionResultEntry;
@@ -29,7 +30,7 @@ import org.opencds.cqf.fhir.cr.measure.common.StratifierDef;
 import org.opencds.cqf.fhir.cr.measure.common.SubjectMembership;
 
 /**
- * What the functions of a group returned for one member's items. They are called after membership is
+ * What the functions of a group returned for one subject's items. They are called after membership is
  * decided, and only for the items that count.
  */
 final class GroupFunctions {
@@ -40,34 +41,29 @@ final class GroupFunctions {
     }
 
     private final GroupDef group;
-    private final String subjectType;
-    private final CqlEvaluationResult results;
+    private final SubjectMeasure current;
 
     private final Map<PopulationDef, Observations> observations = new HashMap<>();
     private final Map<String, List<FunctionResultEntry>> valuesByFunction = new HashMap<>();
 
-    private GroupFunctions(GroupDef group, String subjectType, CqlEvaluationResult results) {
+    private GroupFunctions(GroupDef group, SubjectMeasure current) {
         this.group = group;
-        this.subjectType = subjectType;
-        this.results = results;
+        this.current = current;
     }
 
     /**
-     * Calls the functions, which is only possible during the member's turn.
+     * Calls the functions, which is only possible while the subject is being evaluated.
      *
      * @param functions null if none can be called, and then nothing is observed
      */
     static GroupFunctions call(
-            GroupDef group,
-            String subjectType,
-            CqlEvaluationResult results,
-            SubjectMembership membership,
-            @Nullable ItemFunctions functions) {
-        var returned = new GroupFunctions(group, subjectType, results);
-        if (functions == null) {
+            GroupDef group, SubjectMeasure current, SubjectMembership membership, @Nullable ItemFunctions functions) {
+        var returned = new GroupFunctions(group, current);
+        // Nothing is asked about a group whose criteria are wrong
+        if (functions == null || membership == SubjectMembership.NONE) {
             return returned;
         }
-        for (var observation : group.getPopulationDefs(MEASUREOBSERVATION)) {
+        for (var observation : observationsThatCount(group)) {
             returned.observations.put(observation, returned.observe(observation, membership, functions));
         }
         for (var stratifier : group.stratifiers()) {
@@ -76,6 +72,20 @@ final class GroupFunctions {
             }
         }
         return returned;
+    }
+
+    /** A ratio needs one for each of its sides, which refer to different populations. */
+    private static List<PopulationDef> observationsThatCount(GroupDef group) {
+        var observations = group.getPopulationDefs(MEASUREOBSERVATION);
+        return switch (group.measureScoring()) {
+            case RATIO -> {
+                var ofNumerator = group.findRatioObservationPopulationDef(observations, NUMERATOR);
+                var ofDenominator = group.findRatioObservationPopulationDef(observations, DENOMINATOR);
+                yield ofNumerator == null || ofDenominator == null ? List.of() : List.of(ofNumerator, ofDenominator);
+            }
+            case CONTINUOUSVARIABLE -> observations;
+            case PROPORTION, COHORT -> List.of();
+        };
     }
 
     Observations observationsOf(PopulationDef observation) {
@@ -104,7 +114,7 @@ final class GroupFunctions {
             entries.add(new ObservationEntry(item, toQuantity(result.raw(), item)));
             for (Value resource : result.evaluatedResources()) {
                 if (read.add(resource)) {
-                    GroupEvaluation.addReference(references, resource);
+                    GroupRows.addReference(references, resource);
                 }
             }
         }
@@ -113,7 +123,7 @@ final class GroupFunctions {
 
     /**
      * Gives each item of the initial population its value, which all the others are within. A component
-     * that is not a function has one value for the member, which is the result of the expression itself.
+     * that is not a function has one value for the subject, which is the result of the expression itself.
      */
     private void stratify(StratifierDef stratifier, ItemFunctions functions) {
         for (StratifierComponentDef component : stratifier.components()) {
@@ -145,6 +155,7 @@ final class GroupFunctions {
             throw new InternalErrorException(
                     "PopulationDef criteria reference: expression name is missing for continuous variable observation");
         }
+        var results = current.results();
         var result = results.get(expression);
         if (result == null) {
             throw new InvalidRequestException(
@@ -155,10 +166,10 @@ final class GroupFunctions {
                                             .map(CqlExpressionValue::expressionName)
                                             .toList()));
         }
-        return SubjectMembership.criteriaItems(subjectType, result, results);
+        return SubjectMembership.criteriaItems(current.subjectType(), result, results);
     }
 
-    /** A function about the member as a whole has no parameter. */
+    /** A function about the subject as a whole has no parameter. */
     @Nullable
     private Object argument(Object item) {
         return group.isBooleanBasis() ? null : item;

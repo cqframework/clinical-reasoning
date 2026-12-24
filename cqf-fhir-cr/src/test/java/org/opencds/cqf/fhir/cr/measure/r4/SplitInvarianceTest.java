@@ -3,7 +3,6 @@ package org.opencds.cqf.fhir.cr.measure.r4;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import ca.uhn.fhir.context.FhirContext;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -11,7 +10,6 @@ import java.util.Random;
 import org.apache.commons.lang3.SerializationUtils;
 import org.hl7.fhir.r4.model.IdType;
 import org.hl7.fhir.r4.model.Measure;
-import org.hl7.fhir.r4.model.MeasureReport;
 import org.hl7.fhir.r4.model.Parameters;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -19,29 +17,23 @@ import org.opencds.cqf.fhir.cql.Engines;
 import org.opencds.cqf.fhir.cr.measure.MeasureEvaluationOptions;
 import org.opencds.cqf.fhir.cr.measure.MeasureService;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureEvalType;
-import org.opencds.cqf.fhir.cr.measure.common.MeasureReportType;
-import org.opencds.cqf.fhir.cr.measure.common.SupportingEvidenceMode;
-import org.opencds.cqf.fhir.cr.measure.pipeline.EvaluationPlan;
-import org.opencds.cqf.fhir.cr.measure.pipeline.EvidenceEncoder;
 import org.opencds.cqf.fhir.cr.measure.pipeline.MeasureAccumulator;
-import org.opencds.cqf.fhir.cr.measure.pipeline.MeasurePipeline;
-import org.opencds.cqf.fhir.cr.measure.pipeline.MeasureScorer;
-import org.opencds.cqf.fhir.cr.measure.pipeline.MemberResults;
-import org.opencds.cqf.fhir.cr.measure.pipeline.SubjectResult;
 
 /**
  * However a cohort is split between processes, merging the parts gives the same report as the whole.
- * Results and totals are serialized on the way, as they are when the processes are on different
+ * Totals are serialized on the way, as they are when the processes are on different
  * machines.
  */
 class SplitInvarianceTest {
 
-    private static final FhirContext FHIR_CONTEXT = FhirContext.forR4Cached();
+    /** Its stratifier returns resources. */
+    private static final String INVALID = "MeasureStratifierTest/CohortBooleanStratValueNonBoolean";
 
     @ParameterizedTest
     @ValueSource(
             strings = {
                 "MeasureStratifierTest/RatioStringCriteriaStratLowercase",
+                INVALID,
                 "CohortBooleanSDEList",
                 "CohortBooleanStratComponent",
                 "CohortResourceAllPopulationsValueStrat",
@@ -67,52 +59,38 @@ class SplitInvarianceTest {
         var engine = Engines.forRepository(repository, options.getEvaluationSettings());
         var service = new MeasureService<>(new R4MeasureVersion(), repository, options);
         // All that a process needs is in the plan, so nothing else is taken from where it was made
-        var plan = SerializationUtils.roundtrip(new EvaluationPlan(
-                service.plan(List.of(measure), null, new Parameters()),
-                MeasureEvalType.SUBJECTLIST,
-                SupportingEvidenceMode.OFF));
-        var session = new MeasureService<>(new R4MeasureVersion(), repository, options).open(plan.cql(), engine);
+        var plan = SerializationUtils.roundtrip(
+                service.plan(List.of(measure), null, new Parameters(), MeasureEvalType.SUBJECTLIST));
+        var run =
+                new MeasureService<>(new R4MeasureVersion(), repository, options).open(List.of(measure), plan, engine);
 
-        var subjects = new R4RepositorySubjectProvider(options.getSubjectProviderOptions())
+        var subjects = new ArrayList<>(new R4RepositorySubjectProvider(options.getSubjectProviderOptions())
                 .getSubjects(repository, (String) null)
-                .toList();
+                .toList());
         assertTrue(subjects.size() >= 5, "needs a cohort worth splitting");
-        var results = new ArrayList<SubjectResult>();
-        pipeline(plan)
-                .evaluate(
-                        MemberResults.evaluatedBy(session, subjects),
-                        result -> results.add(SerializationUtils.roundtrip(result)));
-        assertEquals(subjects.size(), results.size());
-
-        var whole = report(plan, measure, total(plan, results));
-        assertTrue(whole.getGroupFirstRep().getPopulationFirstRep().getCount() > 0, "nothing was counted");
+        var whole = run.first(subjects).report();
+        if (path.equals(INVALID)) {
+            assertEquals(1, whole.getContained().size(), "each part finds the same error");
+        } else {
+            assertTrue(whole.getGroupFirstRep().getPopulationFirstRep().getCount() > 0, "nothing was counted");
+        }
 
         var random = new Random(42);
         for (int parts = 2; parts <= subjects.size(); parts++) {
-            Collections.shuffle(results, random);
-            var merged = new MeasureAccumulator(plan.measures().get(0));
+            Collections.shuffle(subjects, random);
+            var totals = new ArrayList<MeasureAccumulator>();
             for (int part = 0; part < parts; part++) {
-                var from = part * results.size() / parts;
-                var to = (part + 1) * results.size() / parts;
-                merged.merge(SerializationUtils.roundtrip(total(plan, results.subList(from, to))));
+                var from = part * subjects.size() / parts;
+                var to = (part + 1) * subjects.size() / parts;
+                totals.add(SerializationUtils.roundtrip(
+                        run.totals(subjects.subList(from, to)).get(0)));
             }
+            var merged = totals.stream().reduce(MeasureAccumulator::merge).orElseThrow();
             assertEquals(
                     CanonicalReports.canonical(List.of(whole)),
-                    CanonicalReports.canonical(List.of(report(plan, measure, merged))),
+                    CanonicalReports.canonical(
+                            List.of(run.reportsOf(List.of(merged)).get(0).report())),
                     parts + " parts");
         }
-    }
-
-    private static MeasureAccumulator total(EvaluationPlan plan, List<SubjectResult> results) {
-        return results.stream().collect(MeasurePipeline.toAccumulators(plan)).get(0);
-    }
-
-    private static MeasurePipeline pipeline(EvaluationPlan plan) {
-        return new MeasurePipeline(FHIR_CONTEXT, plan, new R4PopulationBasisValidator(), EvidenceEncoder.NONE);
-    }
-
-    private static MeasureReport report(EvaluationPlan plan, Measure measure, MeasureAccumulator totals) {
-        return new R4MeasureReportBuilder()
-                .build(measure, MeasureScorer.score(totals), MeasureReportType.SUBJECTLIST, null, null);
     }
 }

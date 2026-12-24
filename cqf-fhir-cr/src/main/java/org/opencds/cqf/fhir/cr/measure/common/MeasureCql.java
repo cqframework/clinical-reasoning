@@ -16,7 +16,7 @@ public record MeasureCql(
         List<EvaluationError> errors,
         @Nullable ItemFunctions functions) {
 
-    static final MeasureCql NONE = new MeasureCql(null, List.of(), null);
+    public static final MeasureCql NONE = new MeasureCql(null, List.of(), null);
 
     public MeasureCql {
         errors = List.copyOf(errors);

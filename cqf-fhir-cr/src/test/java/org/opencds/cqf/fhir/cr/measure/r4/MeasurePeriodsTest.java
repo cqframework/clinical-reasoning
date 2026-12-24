@@ -35,7 +35,6 @@ import org.opencds.cqf.fhir.cr.measure.MeasureService;
 import org.opencds.cqf.fhir.cr.measure.common.LibraryPeriods;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureEvalType;
 import org.opencds.cqf.fhir.cr.measure.helper.DateHelper;
-import org.opencds.cqf.fhir.cr.measure.pipeline.MemberResults;
 import org.opencds.cqf.fhir.cr.measure.pipeline.ScoredReport;
 import org.opencds.cqf.fhir.utility.repository.InMemoryFhirRepository;
 
@@ -190,18 +189,17 @@ class MeasurePeriodsTest {
                 "M2022", shared.measure("M2022", "DateTime", year(2022)),
                 "M2023", shared.measure("M2023", "DateTime", year(2023)));
         var batch = new Batch(shared, content, List.of("M2022", "M2023"));
-        var plan = batch.service.plan(batch.measures, null, null);
-        var session = batch.service.open(plan, batch.engine);
-        var reports = batch.service.reports(batch.measures, plan, MeasureEvalType.POPULATION, session);
+        var plan = batch.service.plan(batch.measures, null, null, MeasureEvalType.POPULATION);
+        var run = batch.service.open(batch.measures, plan, batch.engine);
 
-        var totals = reports.totals(MemberResults.evaluatedBy(session, List.of("Patient/0")));
-        var others = reports.totals(MemberResults.evaluatedBy(session, List.of("Patient/1")));
+        var totals = run.totals(List.of("Patient/0"));
+        var others = run.totals(List.of("Patient/1"));
         for (int i = 0; i < totals.size(); i++) {
             totals.get(i).merge(others.get(i));
         }
 
-        var whole = reports.all(MemberResults.evaluatedBy(session, List.of("Patient/0", "Patient/1")));
-        assertEquals(canonical(whole), canonical(reports.ofTotals(totals)));
+        var whole = run.reports(List.of("Patient/0", "Patient/1"));
+        assertEquals(canonical(whole), canonical(run.reportsOf(totals)));
         assertEquals(List.of(4, 6), whole.stream().map(r -> count(r.report())).toList());
     }
 
@@ -250,12 +248,8 @@ class MeasurePeriodsTest {
         }
 
         List<MeasureReport> reports(Interval period, MeasureEvalType type) {
-            var plan = service.plan(measures, period, null);
-            var session = service.open(plan, engine);
-            return service
-                    .reports(measures, plan, type, session)
-                    .all(MemberResults.evaluatedBy(session, List.of("Patient/0")))
-                    .stream()
+            var plan = service.plan(measures, period, null, type);
+            return service.open(measures, plan, engine).reports(List.of("Patient/0")).stream()
                     .map(ScoredReport::report)
                     .toList();
         }

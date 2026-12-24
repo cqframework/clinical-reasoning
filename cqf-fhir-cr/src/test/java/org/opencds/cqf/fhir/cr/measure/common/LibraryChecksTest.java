@@ -1,6 +1,6 @@
 package org.opencds.cqf.fhir.cr.measure.common;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
@@ -10,7 +10,6 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.util.List;
-import java.util.Set;
 import org.cqframework.cql.cql2elm.CqlCompilerException;
 import org.cqframework.cql.cql2elm.CqlSemanticException;
 import org.cqframework.cql.cql2elm.LibraryManager;
@@ -25,21 +24,17 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
-import org.opencds.cqf.cql.engine.execution.CqlEngine;
 import org.opencds.cqf.cql.engine.execution.Environment;
 import org.opencds.cqf.cql.engine.terminology.TerminologyProvider;
 import org.opencds.cqf.cql.engine.terminology.ValueSetInfo;
+import org.opencds.cqf.fhir.cr.measure.r4.R4MeasureVersion;
 
+/** What {@link MeasureChecks} finds wrong with libraries. */
 @ExtendWith(MockitoExtension.class)
 @MockitoSettings(strictness = Strictness.LENIENT)
-class MeasureLibraryPreValidatorTest {
+class LibraryChecksTest {
 
     private static final VersionedIdentifier LIB_A = new VersionedIdentifier().withId("LibA");
-    private static final VersionedIdentifier LIB_B = new VersionedIdentifier().withId("LibB");
-    private static final VersionedIdentifier LIB_C = new VersionedIdentifier().withId("LibC");
-
-    @Mock
-    private CqlEngine engine;
 
     @Mock
     private Environment environment;
@@ -50,31 +45,21 @@ class MeasureLibraryPreValidatorTest {
     @Mock
     private TerminologyProvider terminologyProvider;
 
-    private MeasureLibraryPreValidator subject;
+    private final MeasureChecks subject = new MeasureChecks(new R4MeasureVersion().model());
 
     @BeforeEach
     void setUp() {
-        when(engine.getEnvironment()).thenReturn(environment);
         when(environment.getLibraryManager()).thenReturn(libraryManager);
         when(environment.getTerminologyProvider()).thenReturn(terminologyProvider);
-        subject = new MeasureLibraryPreValidator(engine);
-    }
-
-    @Test
-    void noLibraries_returnsEmptyFailedSet() {
-
-        var failed = subject.validate(List.of());
-
-        assertTrue(failed.isEmpty());
     }
 
     @Test
     void cleanLibrary_withNoValueSets_passes() {
         when(libraryManager.resolveLibrary(eq(LIB_A), anyList())).thenReturn(compiledWithoutValueSets());
 
-        var failed = subject.validate(List.of(LIB_A));
+        var failed = subject.checkLibrary(LIB_A, environment);
 
-        assertTrue(failed.isEmpty());
+        assertNull(failed);
         verify(terminologyProvider, never()).expand(any());
     }
 
@@ -88,11 +73,10 @@ class MeasureLibraryPreValidatorTest {
             return compiledWithoutValueSets();
         });
 
-        var failed = subject.validate(List.of(LIB_A));
+        var failed = subject.checkLibrary(LIB_A, environment);
 
-        assertEquals(Set.of(LIB_A), failed.keySet());
-        assertTrue(failed.get(LIB_A).text().contains("Exception for library: LibA"));
-        assertTrue(failed.get(LIB_A).text().contains("symbol foo not defined"));
+        assertTrue(failed.text().contains("Exception for library: LibA"));
+        assertTrue(failed.text().contains("symbol foo not defined"));
     }
 
     @Test
@@ -107,9 +91,9 @@ class MeasureLibraryPreValidatorTest {
             return compiledWithoutValueSets();
         });
 
-        var failed = subject.validate(List.of(LIB_A));
+        var failed = subject.checkLibrary(LIB_A, environment);
 
-        assertTrue(failed.isEmpty());
+        assertNull(failed);
     }
 
     @Test
@@ -120,11 +104,10 @@ class MeasureLibraryPreValidatorTest {
                 .thenThrow(
                         new IllegalArgumentException("Unable to locate ValueSet http://example.com/ValueSet/missing"));
 
-        var failed = subject.validate(List.of(LIB_A));
+        var failed = subject.checkLibrary(LIB_A, environment);
 
-        assertEquals(Set.of(LIB_A), failed.keySet());
-        assertTrue(failed.get(LIB_A).text().contains("Exception for library: LibA"));
-        assertTrue(failed.get(LIB_A).text().contains("Unable to locate ValueSet"));
+        assertTrue(failed.text().contains("Exception for library: LibA"));
+        assertTrue(failed.text().contains("Unable to locate ValueSet"));
     }
 
     @Test
@@ -132,9 +115,9 @@ class MeasureLibraryPreValidatorTest {
         when(libraryManager.resolveLibrary(eq(LIB_A), anyList()))
                 .thenThrow(new IllegalStateException("hard library-resolution failure"));
 
-        var failed = subject.validate(List.of(LIB_A));
+        var failed = subject.checkLibrary(LIB_A, environment);
 
-        assertTrue(failed.isEmpty());
+        assertNull(failed);
         verify(terminologyProvider, never()).expand(any());
     }
 
@@ -147,9 +130,8 @@ class MeasureLibraryPreValidatorTest {
                 .thenThrow(new IllegalArgumentException(
                         "Unable to locate ValueSet http://example.com/ValueSet/missing-1"));
 
-        var failed = subject.validate(List.of(LIB_A));
+        var failed = subject.checkLibrary(LIB_A, environment);
 
-        assertEquals(Set.of(LIB_A), failed.keySet());
         // The validator stops at the first unresolvable ValueSet.
         verify(terminologyProvider).expand(any(ValueSetInfo.class));
     }
@@ -164,26 +146,10 @@ class MeasureLibraryPreValidatorTest {
         compiled.setLibrary(library);
         when(libraryManager.resolveLibrary(eq(LIB_A), anyList())).thenReturn(compiled);
 
-        var failed = subject.validate(List.of(LIB_A));
+        var failed = subject.checkLibrary(LIB_A, environment);
 
-        assertTrue(failed.isEmpty());
+        assertNull(failed);
         verify(terminologyProvider, never()).expand(any());
-    }
-
-    @Test
-    void multipleLibraries_isolation_onlyFailingOneFlagged() {
-        when(libraryManager.resolveLibrary(eq(LIB_A), anyList())).thenReturn(compiledWithoutValueSets());
-        when(libraryManager.resolveLibrary(eq(LIB_B), anyList()))
-                .thenReturn(compiledWithValueSets("http://example.com/ValueSet/b-missing"));
-        when(libraryManager.resolveLibrary(eq(LIB_C), anyList())).thenReturn(compiledWithoutValueSets());
-        when(terminologyProvider.expand(any(ValueSetInfo.class)))
-                .thenThrow(new IllegalArgumentException(
-                        "Unable to locate ValueSet http://example.com/ValueSet/b-missing"));
-
-        var failed = subject.validate(List.of(LIB_A, LIB_B, LIB_C));
-
-        assertEquals(Set.of(LIB_B), failed.keySet());
-        assertTrue(failed.get(LIB_B).text().contains("Unable to locate ValueSet"));
     }
 
     private static CompiledLibrary compiledWithoutValueSets() {

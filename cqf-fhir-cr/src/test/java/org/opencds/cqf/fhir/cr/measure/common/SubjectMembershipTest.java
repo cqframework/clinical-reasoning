@@ -8,7 +8,7 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.opencds.cqf.cql.engine.runtime.Boolean;
 
-/** What a criteria result stands for. How populations relate is checked by {@code MemberEvaluatorTest}. */
+/** What a criteria result stands for. How populations relate is checked by {@code MeasurePipelineTest}. */
 class SubjectMembershipTest {
 
     private final List<CqlExpressionValue> results = new ArrayList<>();

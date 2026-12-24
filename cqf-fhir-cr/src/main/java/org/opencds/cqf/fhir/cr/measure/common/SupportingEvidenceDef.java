@@ -5,7 +5,7 @@ import jakarta.annotation.Nullable;
 import java.io.Serializable;
 
 /**
- * How a measure defines an expression whose result explains why a member is in a population
+ * How a measure defines an expression whose result explains why a subject is in a population
  */
 public final class SupportingEvidenceDef implements Serializable {
     private final String expression;

@@ -34,8 +34,8 @@ import org.opencds.cqf.fhir.cr.measure.pipeline.ScoredMeasure.Stratifier;
 import org.opencds.cqf.fhir.cr.measure.pipeline.ScoredMeasure.Stratum;
 
 /**
- * Scores totals. The totals of one member give an individual score, and those of a cohort give the
- * cohort's score. A cohort's score cannot be made from the scores of its members or parts.
+ * Scores totals. The totals of one subject give an individual score, and those of a cohort give the
+ * cohort's score. A cohort's score cannot be made from the scores of its subjects or parts.
  * <table>
  * <caption>Scores by kind of scoring</caption>
  * <tr><td>proportion, ratio</td><td>(n - nx) / (d - dx - dex)</td></tr>
@@ -102,7 +102,7 @@ public final class MeasureScorer {
     }
 
     private static Stratifier scoreStratifier(GroupDef group, StratifierDef stratifier, StratifierTotals totals) {
-        // For these the same item can be in the stratum through several members, and counts once
+        // For these the same item can be in the stratum through several subjects, and counts once
         boolean countsDistinctItems = stratifier.isCriteriaStratifier() && !group.isBooleanBasis();
         var strata = new ArrayList<Stratum>();
         totals.strata().forEach((values, stratum) -> {
@@ -116,7 +116,7 @@ public final class MeasureScorer {
                         countsDistinctItems ? population.distinctCriteriaItems() : population.count(),
                         null));
             }
-            // Members in an exclusion are not taken out here, as they are for the group
+            // Subjects in an exclusion are not taken out here, as they are for the group
             var score = score(group, populations, 0, 0);
             strata.add(new Stratum(values, score, List.copyOf(populations)));
         });

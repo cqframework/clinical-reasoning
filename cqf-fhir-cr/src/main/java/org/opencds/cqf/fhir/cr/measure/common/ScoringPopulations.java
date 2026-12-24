@@ -1,4 +1,4 @@
-package org.opencds.cqf.fhir.cr.measure.pipeline;
+package org.opencds.cqf.fhir.cr.measure.common;
 
 import static org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType.DATEOFCOMPLIANCE;
 import static org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType.DENOMINATOR;
@@ -13,9 +13,6 @@ import static org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType.NUMER
 
 import java.util.EnumSet;
 import java.util.Set;
-import org.opencds.cqf.fhir.cr.measure.common.GroupDef;
-import org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType;
-import org.opencds.cqf.fhir.cr.measure.common.MeasureScoring;
 
 /** Which populations a group must have, and which others it can have, for its kind of scoring. */
 enum ScoringPopulations {
@@ -53,7 +50,7 @@ enum ScoringPopulations {
         };
     }
 
-    static void validate(GroupDef group) {
+    static void check(GroupDef group) {
         var populations = of(group.measureScoring());
         for (var population : group.populations()) {
             var type = population.type();

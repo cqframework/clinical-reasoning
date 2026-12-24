@@ -16,6 +16,8 @@ import org.opencds.cqf.fhir.cql.ClassInstanceHelper;
 import org.opencds.cqf.fhir.cql.Engines;
 import org.opencds.cqf.fhir.cql.engine.parameters.CqlFhirParametersConverter;
 import org.opencds.cqf.fhir.cr.measure.common.CqlExpressionValue;
+import org.opencds.cqf.fhir.cr.measure.common.FhirModel;
+import org.opencds.cqf.fhir.cr.measure.common.ResultTypes;
 import org.opencds.cqf.fhir.utility.adapter.IAdapterFactory;
 
 /**
@@ -28,14 +30,27 @@ final class FhirValues {
     private static final String EMPTY_VALUE = "empty";
     private static final int MAX_LISTED_VALUES = 5;
 
+    private final FhirModel model;
+    private final ResultTypes types;
     private final FhirContext fhirContext;
     private final CqlFhirParametersConverter converter;
     private final IAdapterFactory adapters;
 
-    FhirValues(FhirContext fhirContext) {
-        this.fhirContext = fhirContext;
+    FhirValues(FhirModel model) {
+        this.model = model;
+        this.types = new ResultTypes(model);
+        this.fhirContext = model.context();
         this.converter = Engines.getCqlFhirParametersConverter(fhirContext);
         this.adapters = IAdapterFactory.forFhirContext(fhirContext);
+    }
+
+    FhirModel model() {
+        return model;
+    }
+
+    /** What types the values can have. */
+    ResultTypes types() {
+        return types;
     }
 
     FhirVersionEnum version() {
@@ -206,7 +221,7 @@ final class FhirValues {
         return value instanceof IBase base && fhirType.equals(base.fhirType());
     }
 
-    /** Members with a null, or an empty list, are in a stratum of their own. */
+    /** Subjects with a null, or an empty list, are in a stratum of their own. */
     @Nullable
     private static String nullOrEmpty(@Nullable Object value) {
         if (value == null) {

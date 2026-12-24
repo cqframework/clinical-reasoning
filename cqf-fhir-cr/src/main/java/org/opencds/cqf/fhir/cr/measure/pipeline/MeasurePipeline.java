@@ -72,14 +72,22 @@ public final class MeasurePipeline {
      */
     public void evaluate(Iterable<String> subjects, BiConsumer<String, List<ScoredMeasure>> scored) {
         var measures = cql.check();
-        var rows = stream(subjects).map(subject -> evaluate(subject, measures));
-        if (evalType.isIndividual()) {
-            // The same steps, for a cohort of one each
-            rows.forEachOrdered(row -> scored.accept(row.subjectId(), score(aggregate(measures, Stream.of(row)))));
-        } else {
-            scored.accept(null, score(aggregate(measures, rows)));
-        }
+        cohorts(subjects).forEach(cohort -> {
+            var populations = cohort.subjects().map(subject -> populationsOf(subject, measures));
+            var totals = aggregate(measures, populations);
+            scored.accept(cohort.subjectId(), score(totals));
+        });
     }
+
+    /** Who each report is about: one subject, or all of them. */
+    private Stream<Cohort> cohorts(Iterable<String> subjects) {
+        return evalType.isIndividual()
+                ? stream(subjects).map(subject -> new Cohort(subject, Stream.of(subject)))
+                : Stream.of(new Cohort(null, stream(subjects)));
+    }
+
+    /** @param subjectId null if it is not about one subject */
+    private record Cohort(@Nullable String subjectId, Stream<String> subjects) {}
 
     /**
      * The same up to the totals, for a part of the subjects. The totals of all the parts are {@link
@@ -87,16 +95,16 @@ public final class MeasurePipeline {
      */
     public List<MeasureAccumulator> totals(Iterable<String> subjects) {
         var measures = cql.check();
-        return aggregate(measures, stream(subjects).map(subject -> evaluate(subject, measures)));
+        return aggregate(measures, stream(subjects).map(subject -> populationsOf(subject, measures)));
     }
 
-    /** One subject, every measure. Functions can be called until this returns. */
-    private SubjectResult evaluate(String subject, List<CheckedMeasure> measures) {
+    /** One subject × every measure. Functions can be called until this returns. */
+    private SubjectResult populationsOf(String subject, List<CheckedMeasure> measures) {
         return cql.evaluate(subject, measures, results -> {
             observer.accept(results);
             var rows = new ArrayList<MeasureResult>();
             for (int i = 0; i < measures.size(); i++) {
-                rows.add(evaluate(
+                rows.add(populationsOf(
                         subject,
                         measures.get(i).definition(),
                         results.measures().get(i)));
@@ -106,7 +114,7 @@ public final class MeasurePipeline {
     }
 
     /** One subject, one measure: which items count, what functions return for those, and rows of both. */
-    private MeasureResult evaluate(String subject, MeasureDef measure, MeasureCql cql) {
+    private MeasureResult populationsOf(String subject, MeasureDef measure, MeasureCql cql) {
         var errors = new SubjectErrors(subject, cql.errors());
         if (cql.results() == null) {
             return MeasureResult.ofErrors(errors.all());

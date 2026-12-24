@@ -1,9 +1,8 @@
 package org.opencds.cqf.fhir.utility
 
-import java.time.LocalDate
-import java.time.format.DateTimeFormatter
-import java.time.format.DateTimeParseException
 import kotlin.math.min
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.format.char
 
 class VersionComparator : Comparator<String> {
     override fun compare(v1: String, v2: String): Int {
@@ -192,11 +191,10 @@ class VersionComparator : Comparator<String> {
     }
 
     private fun parseDate(input: String): LocalDate? {
-        val formats = listOf("yyyyMMdd", "yyyy-MM-dd", "yyyy/MM/dd", "yyyyMM", "yyyy")
-        for (fmt in formats) {
+        for (fmt in DATE_FORMATS) {
             try {
-                return LocalDate.parse(input, DateTimeFormatter.ofPattern(fmt))
-            } catch (ignored: DateTimeParseException) {
+                return LocalDate.parse(input, fmt)
+            } catch (ignored: IllegalArgumentException) {
                 // Expected: try next format
             }
         }
@@ -210,5 +208,33 @@ class VersionComparator : Comparator<String> {
 
     companion object {
         private val DATE_PATTERN = Regex("^\\d{4}([-/]?\\d{2}){0,2}$")
+        // yyyyMMdd, yyyy-MM-dd, yyyy/MM/dd, yyyyMM, yyyy
+        private val DATE_FORMATS =
+            listOf(
+                LocalDate.Format {
+                    year()
+                    monthNumber()
+                    day()
+                },
+                LocalDate.Format {
+                    year()
+                    char('-')
+                    monthNumber()
+                    char('-')
+                    day()
+                },
+                LocalDate.Format {
+                    year()
+                    char('/')
+                    monthNumber()
+                    char('/')
+                    day()
+                },
+                LocalDate.Format {
+                    year()
+                    monthNumber()
+                },
+                LocalDate.Format { year() },
+            )
     }
 }

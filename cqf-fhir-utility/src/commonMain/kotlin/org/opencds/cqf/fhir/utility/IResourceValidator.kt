@@ -1,6 +1,6 @@
 package org.opencds.cqf.fhir.utility
 
-import org.hl7.fhir.instance.model.api.IBaseResource
+import org.opencds.cqf.fhir.instance.model.api.IBaseResource
 
 /**
  * Interface for FHIR resource validation. Implementations can use the HAPI FHIR validator or any

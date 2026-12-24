@@ -1,8 +1,10 @@
 package org.opencds.cqf.fhir.cr.hapi.r4;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.opencds.cqf.fhir.utility.Constants.CRMI_OPERATION_RELEASE;
 import static org.opencds.cqf.fhir.utility.Parameters.newBooleanPart;
@@ -29,6 +31,7 @@ import org.hl7.fhir.r4.model.IdType;
 import org.hl7.fhir.r4.model.Library;
 import org.hl7.fhir.r4.model.Parameters;
 import org.hl7.fhir.r4.model.Patient;
+import org.hl7.fhir.r4.model.Reference;
 import org.hl7.fhir.r4.model.StringType;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Disabled;
@@ -56,6 +59,104 @@ class LibraryOperationsProviderIT extends BaseCrR4TestServer {
 
         assertNotNull(result);
         assertEquals(8, result.getParameter().size());
+    }
+
+    @Test
+    void testEvaluateLibraryWithRelatedContextRetrieve() {
+        loadBundle(
+                "org/opencds/cqf/fhir/cr/hapi/r4/related-contexts/related-contexts--childmother-library-bundle.json");
+        loadBundle("org/opencds/cqf/fhir/cr/hapi/r4/related-contexts/related-contexts-patient-data.json");
+
+        var url = "http://example.org/Library/childmother";
+        var patientId = "Patient/patient-child-john-smith-example";
+
+        var parameters = newParameters(
+                getFhirContext(),
+                newUriPart(getFhirContext(), "url", url),
+                newStringPart(getFhirContext(), "subject", patientId));
+
+        var result = ourClient
+                .operation()
+                .onType("Library")
+                .named(ProviderConstants.CR_OPERATION_EVALUATE)
+                .withParameters(parameters)
+                .returnResourceType(Parameters.class)
+                .execute();
+
+        assertNotNull(result);
+        assertEquals(List.of(patientId), getReferencesByName(result, "Patient"));
+        assertEquals(
+                List.of("RelatedPerson/relatedperson-jane-smith-example"),
+                getReferencesByName(result, "Mother Related Person"));
+        assertEquals(List.of("Patient/patient-jane-smith-example"), getReferencesByName(result, "Mother Patient"));
+        // Only the mother's Condition is returned, not the unrelated Allison Doe Condition
+        assertEquals(
+                List.of("Condition/mother-gestational-hypertension"), getReferencesByName(result, "Mother Conditions"));
+    }
+
+    @Test
+    void testEvaluateLibraryWithRelatedContextRetrieveAndNoRelatedResource() {
+        loadBundle("org/opencds/cqf/fhir/cr/hapi/r4/related-contexts/related-contexts-childmother-library-bundle.json");
+        loadBundle("org/opencds/cqf/fhir/cr/hapi/r4/related-contexts/related-contexts-patient-data.json");
+
+        var url = "http://example.org/Library/childmother";
+        // Jane is a mother; no RelatedPerson identifies her own mother, so the related-context
+        // retrieves run with a null context and must return empty rather than fail
+        var patientId = "Patient/patient-jane-smith-example";
+
+        var parameters = newParameters(
+                getFhirContext(),
+                newUriPart(getFhirContext(), "url", url),
+                newStringPart(getFhirContext(), "subject", patientId));
+
+        var result = ourClient
+                .operation()
+                .onType("Library")
+                .named(ProviderConstants.CR_OPERATION_EVALUATE)
+                .withParameters(parameters)
+                .returnResourceType(Parameters.class)
+                .execute();
+
+        assertNotNull(result);
+        assertNull(result.getParameter("evaluation error"));
+        assertEquals(List.of(patientId), getReferencesByName(result, "Patient"));
+        assertDataAbsent(result, "Mother Related Person");
+        assertDataAbsent(result, "Mother Patient");
+        assertEmptyList(result, "Mother Conditions");
+    }
+
+    @Test
+    void testEvaluateLibraryWithMotherChildRelatedContextRetrieve() {
+        loadBundle("org/opencds/cqf/fhir/cr/hapi/r4/related-contexts/related-contexts-motherchild-library-bundle.json");
+        loadBundle("org/opencds/cqf/fhir/cr/hapi/r4/related-contexts/related-contexts-patient-data.json");
+
+        var url = "http://example.org/Library/motherchild";
+        var patientId = "Patient/patient-allison-doe-example";
+
+        var parameters = newParameters(
+                getFhirContext(),
+                newUriPart(getFhirContext(), "url", url),
+                newStringPart(getFhirContext(), "subject", patientId));
+
+        var result = ourClient
+                .operation()
+                .onType("Library")
+                .named(ProviderConstants.CR_OPERATION_EVALUATE)
+                .withParameters(parameters)
+                .returnResourceType(Parameters.class)
+                .execute();
+
+        assertNotNull(result);
+        assertEquals(List.of(patientId), getReferencesByName(result, "Patient"));
+        assertEquals(
+                List.of(
+                        "RelatedPerson/relatedperson-child-bobby-doe-example",
+                        "RelatedPerson/relatedperson-child-peter-doe-example"),
+                getReferencesByName(result, "Child Related Person References"));
+        // Only Allison Doe's children are returned, not the unrelated John Smith child
+        assertEquals(
+                List.of("Patient/patient-child-bobby-doe-example", "Patient/patient-child-peter-doe-example"),
+                getReferencesByName(result, "Child Patients"));
     }
 
     @Test
@@ -329,5 +430,40 @@ class LibraryOperationsProviderIT extends BaseCrR4TestServer {
                                                 .getCode()
                                                 .equals(type)))
                 .toList();
+    }
+
+    /**
+     * Returns the sorted "Type/id" values for every parameter with the given name, whether the
+     * value is a resource or a Reference.
+     */
+    private List<String> getReferencesByName(Parameters parameters, String name) {
+        return parameters.getParameter().stream()
+                .filter(p -> p.getName().equals(name))
+                .map(p -> p.hasResource()
+                        ? p.getResource()
+                                .getIdElement()
+                                .toUnqualifiedVersionless()
+                                .getValue()
+                        : ((Reference) p.getValue()).getReference())
+                .sorted()
+                .toList();
+    }
+
+    /** Asserts the named result is a CQL null, encoded as an empty boolean with a data-absent-reason. */
+    private void assertDataAbsent(Parameters parameters, String name) {
+        var value = (BooleanType) parameters.getParameter(name).getValue();
+        assertFalse(value.hasValue());
+        var reason = value.getExtensionByUrl("http://hl7.org/fhir/StructureDefinition/data-absent-reason");
+        assertNotNull(reason);
+        assertEquals("unknown", ((CodeType) reason.getValue()).getValue());
+    }
+
+    /** Asserts the named result is an empty CQL list, encoded as an empty boolean with cqf-isEmptyList. */
+    private void assertEmptyList(Parameters parameters, String name) {
+        var value = (BooleanType) parameters.getParameter(name).getValue();
+        assertFalse(value.hasValue());
+        var isEmptyList = value.getExtensionByUrl("http://hl7.org/fhir/StructureDefinition/cqf-isEmptyList");
+        assertNotNull(isEmptyList);
+        assertTrue(((BooleanType) isEmptyList.getValue()).booleanValue());
     }
 }

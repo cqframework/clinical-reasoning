@@ -556,6 +556,8 @@ public class FunctionEvaluationHandler {
             builder.expressions(evaluationFunctionRef);
             return Unit.INSTANCE;
         });
+        // Another time would change Now(), and make the engine drop what it has cached for this subject
+        paramsBuilder.setEvaluationDateTime(engine.getState().getEvaluationZonedDateTime());
 
         final EvaluationResults evaluationResults = engine.evaluate(paramsBuilder.build());
 

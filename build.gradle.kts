@@ -44,11 +44,21 @@ tasks.register<JacocoReport>("jacocoAggregateReport") {
 
     val jacocoSubprojects = subprojects.filter { it.plugins.hasPlugin("jacoco") }
     dependsOn(jacocoSubprojects.map { it.tasks.named("test") })
+    // The tests of those subprojects also run the code of Kotlin modules, which Kover does not see
+    val koverSubprojects =
+        subprojects.filter { it.plugins.hasPlugin("org.jetbrains.kotlinx.kover") }
+    dependsOn(koverSubprojects.map { it.tasks.named("jvmMainClasses") })
 
     sourceDirectories.setFrom(
-        jacocoSubprojects.map { it.the<SourceSetContainer>()["main"].allSource.srcDirs }
+        jacocoSubprojects.map { it.the<SourceSetContainer>()["main"].allSource.srcDirs },
+        koverSubprojects.flatMap { project ->
+            listOf("commonMain", "jvmMain").map { project.file("src/$it/kotlin") }
+        },
     )
-    classDirectories.setFrom(jacocoSubprojects.map { it.the<SourceSetContainer>()["main"].output })
+    classDirectories.setFrom(
+        jacocoSubprojects.map { it.the<SourceSetContainer>()["main"].output },
+        koverSubprojects.map { it.layout.buildDirectory.dir("classes/kotlin/jvm/main") },
+    )
     executionData.setFrom(
         jacocoSubprojects.map {
             it.tasks.named<Test>("test").map { task ->

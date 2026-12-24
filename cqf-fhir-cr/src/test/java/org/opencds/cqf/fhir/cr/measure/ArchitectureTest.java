@@ -219,7 +219,7 @@ class ArchitectureTest {
         try (Stream<Path> sources = Files.walk(CORE)) {
             for (var source :
                     sources.filter(file -> file.toString().endsWith(".kt")).toList()) {
-                for (var match = body.matcher(Files.readString(source)); match.find(); ) {
+                for (var match = body.matcher(String.join("\n", Files.readAllLines(source))); match.find(); ) {
                     objects++;
                     // Deeper lines are in functions, whose variables are their own
                     var members = "^" + match.group(1) + " {4}\\S.*";

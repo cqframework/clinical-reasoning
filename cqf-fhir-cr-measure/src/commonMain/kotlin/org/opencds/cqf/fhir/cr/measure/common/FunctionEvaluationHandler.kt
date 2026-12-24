@@ -178,7 +178,7 @@ internal class FunctionEvaluationHandler(
 
             val function = observation.expression!!
             val entries = ArrayList<ObservationEntry>()
-            val evaluatedResources = CqlValueSet<Value?>()
+            val evaluatedResources = EvaluatedResources()
             for (item in items) {
                 val arguments = argumentsFor(group, item)
                 val result =
@@ -195,7 +195,7 @@ internal class FunctionEvaluationHandler(
                 CqlExpressionValue.ofRaw(
                     "${observation.criteriaReference}-$function",
                     ObservationAccumulator(entries),
-                    evaluatedResources,
+                    evaluatedResources.distinct,
                 )
             )
             return evaluated
@@ -236,7 +236,7 @@ internal class FunctionEvaluationHandler(
                         continue
                     }
                     val entries = ArrayList<FunctionResultEntry>()
-                    val evaluatedResources = CqlValueSet<Value?>()
+                    val evaluatedResources = EvaluatedResources()
                     for (item in itemsOf(population.expression)) {
                         val result =
                             call(function, argumentsFor(group, item)) {
@@ -254,7 +254,7 @@ internal class FunctionEvaluationHandler(
                         CqlExpressionValue.ofRaw(
                             "${population.id}-$function",
                             FunctionResultAccumulator(entries),
-                            evaluatedResources,
+                            evaluatedResources.distinct,
                         )
                     )
                 }
@@ -359,5 +359,25 @@ internal class FunctionEvaluationHandler(
 
         /** Stands in for the argument of a function called without one. */
         val NO_ARGUMENT = Any()
+    }
+}
+
+/**
+ * The resources that the calls of a function read. The calls for a subject's items mostly read the
+ * same instances, for which looking up the instance is enough. That saves making the key of a
+ * resource again for every item.
+ */
+internal class EvaluatedResources {
+    private val instances = createIdentityHashMap<Any, Boolean>()
+
+    /** Without other instances of the same resource, in the order in which they were first read. */
+    val distinct = CqlValueSet<Value?>()
+
+    operator fun plusAssign(resources: Set<Value?>) {
+        for (resource in resources) {
+            if (resource == null || instances.put(resource, true) == null) {
+                distinct += resource
+            }
+        }
     }
 }

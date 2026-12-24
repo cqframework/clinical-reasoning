@@ -88,6 +88,7 @@ public final class MeasureChecks {
                 }
                 checkObservations(measure, group);
                 if (library != null) {
+                    checkPopulations(group, library);
                     checkFunctions(measure, group, library);
                     checkTypes(measure, group, library);
                 }
@@ -196,6 +197,25 @@ public final class MeasureChecks {
                                     + "Only NON_SUBJECT_VALUE stratifiers (non-boolean population basis with component criteria) "
                                     + "should use CQL function definitions.")
                             .formatted(stratifierType, expression, measure.url()));
+        }
+    }
+
+    /** Otherwise nobody would count in such a population, which looks like a result. */
+    private static void checkPopulations(GroupDef group, Library library) {
+        for (var population : group.populations()) {
+            if (population.type() == MEASUREOBSERVATION) {
+                continue;
+            }
+            var expression = population.expression();
+            if (StringUtils.isBlank(expression)) {
+                throw new InvalidRequestException("Population '%s' has no criteria expression"
+                        .formatted(population.type().toCode()));
+            }
+            if (findExpression(expression, library) == null) {
+                throw new InvalidRequestException(
+                        "Population '%s' uses the expression '%s', which its library does not define"
+                                .formatted(population.type().toCode(), expression));
+            }
         }
     }
 

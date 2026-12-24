@@ -18,6 +18,7 @@ import org.hl7.fhir.r4.model.MeasureReport;
 import org.hl7.fhir.r4.model.Patient;
 import org.hl7.fhir.r4.model.Procedure;
 import org.hl7.fhir.r4.model.Reference;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.opencds.cqf.fhir.cql.Engines;
@@ -91,9 +92,16 @@ class MeasureChecksTest {
         "boolean, First encounter, REJECTED, 0",
         "boolean, Either, REJECTED, 0",
         "boolean, Texts, REJECTED, 0",
+        "boolean, Missing, REJECTED, 0",
+        "Encounter, Missing, REJECTED, 0",
     })
     void populationsConsistOfTheirBasis(String basis, String expression, Outcome outcome, int count) {
         check(evaluate(FHIR, measure(basis, expression)), outcome, count);
+    }
+
+    @Test
+    void populationsNeedAnExpression() {
+        check(evaluate(FHIR, measure("boolean", null)), Outcome.REJECTED, 0);
     }
 
     /** CQL names a profile, and a value says of which resource it is. */

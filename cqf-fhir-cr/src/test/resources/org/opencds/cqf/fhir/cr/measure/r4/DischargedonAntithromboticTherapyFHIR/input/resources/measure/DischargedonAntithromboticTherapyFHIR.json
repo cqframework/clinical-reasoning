@@ -908,21 +908,6 @@
           }
         },
         {
-          "id": "5f33f3ea-6ffb-4897-85dd-872dd7ac55b8",
-          "code": {
-            "coding": [
-              {
-                "system": "http://terminology.hl7.org/CodeSystem/measure-population",
-                "code": "numerator-exclusion",
-                "display": "Numerator Exclusion"
-              }
-            ]
-          },
-          "criteria": {
-            "language": "text/cql-identifier"
-          }
-        },
-        {
           "id": "516A3DD0-69B0-49EF-BBD3-12809CDC843E",
           "code": {
             "coding": [

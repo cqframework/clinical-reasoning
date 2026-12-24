@@ -23,6 +23,7 @@ import org.hl7.fhir.r4.model.Identifier;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.opencds.cqf.fhir.cr.measure.common.ContinuousVariableObservationAggregateMethod;
+import org.opencds.cqf.fhir.cr.measure.common.EvaluationError.Stage;
 import org.opencds.cqf.fhir.cr.measure.common.FunctionResultAccumulator;
 import org.opencds.cqf.fhir.cr.measure.common.FunctionResultEntry;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureEvalType;
@@ -101,7 +102,7 @@ class MemberEvaluatorTest {
             var scored = measure.score(MeasureEvalType.POPULATION);
             assertEquals(1, count(scored, INITIALPOPULATION));
             assertEquals(1, scored.errors().size());
-            assertTrue(scored.errors().get(0).startsWith("Exception for subjectId: Patient/1, Message: "));
+            assertTrue(scored.errors().get(0).text().startsWith("Exception for subjectId: Patient/1, Message: "));
         }
     }
 
@@ -168,7 +169,7 @@ class MemberEvaluatorTest {
                     .member("1")
                     .in(INITIALPOPULATION)
                     .score();
-            assertTrue(scored.errors().get(0).contains("requires 2 Measure Observations defined, you have: 1"));
+            assertTrue(scored.errors().get(0).text().contains("requires 2 Measure Observations defined, you have: 1"));
         }
     }
 
@@ -295,7 +296,8 @@ class MemberEvaluatorTest {
                     .returned(INITIALPOPULATION, List.of(A, B))
                     .returned("Some", List.of(A, C));
             var errors = measure.score(MeasureEvalType.POPULATION).errors();
-            assertTrue(errors.get(0).contains("Expected a scalar or scalar-returning function"), errors.toString());
+            assertTrue(
+                    errors.get(0).text().contains("Expected a scalar or scalar-returning function"), errors.toString());
         }
 
         @Test
@@ -395,7 +397,8 @@ class MemberEvaluatorTest {
 
         var scored = measure.score(MeasureEvalType.POPULATION);
         assertEquals(1, scored.errors().size(), scored.errors().toString());
-        assertTrue(scored.errors().get(0).contains("Patient/1"));
+        assertEquals("Patient/1", scored.errors().get(0).subjectId());
+        assertEquals(Stage.STRATIFICATION, scored.errors().get(0).stage());
         var group = scored.groups().get(0);
         assertEquals(2, group.populations().get(0).count());
         assertEquals(1, group.stratifiers().get(0).strata().size());

@@ -19,7 +19,6 @@ import org.opencds.cqf.fhir.cql.Engines;
 import org.opencds.cqf.fhir.cr.measure.MeasureEvaluationOptions;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureEvalType;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureReportType;
-import org.opencds.cqf.fhir.cr.measure.common.MeasureSession;
 import org.opencds.cqf.fhir.cr.measure.common.SupportingEvidenceMode;
 import org.opencds.cqf.fhir.cr.measure.pipeline.EvaluationPlan;
 import org.opencds.cqf.fhir.cr.measure.pipeline.EvidenceEncoder;
@@ -41,6 +40,7 @@ class SplitInvarianceTest {
     @ParameterizedTest
     @ValueSource(
             strings = {
+                "MeasureStratifierTest/RatioStringCriteriaStratLowercase",
                 "CohortBooleanSDEList",
                 "CohortBooleanStratComponent",
                 "CohortResourceAllPopulationsValueStrat",
@@ -56,24 +56,20 @@ class SplitInvarianceTest {
                 "RatioContVarResourceMin",
                 "RatioContVarResourceSumValueStrat"
             })
-    void mergedPartsEqualTheWhole(String measureId) {
+    void mergedPartsEqualTheWhole(String path) {
+        var measureId = path.substring(path.indexOf('/') + 1);
         var repository = org.opencds.cqf.fhir.cr.measure.r4.Measure.given()
-                .repositoryFor("MeasureTest")
+                .repositoryFor(path.contains("/") ? path.substring(0, path.indexOf('/')) : "MeasureTest")
                 .getRepository();
         var options = MeasureEvaluationOptions.defaultOptions();
         var measure = repository.read(Measure.class, new IdType("Measure", measureId));
         var engine = Engines.forRepository(repository, options.getEvaluationSettings());
-        var prepared = new R4MeasureProcessor(repository, options)
-                .prepareEvaluateMultiMeasuresWithCqlEngine(List.of(measure), null, null, new Parameters(), engine);
+        // All that a process needs is in the plan, so nothing else is taken from where it was made
         var plan = SerializationUtils.roundtrip(new EvaluationPlan(
-                List.of(new R4MeasureDefBuilder().build(measure)),
+                new R4MeasureProcessor(repository, options).plan(List.of(measure), null, null, new Parameters()),
                 MeasureEvalType.SUBJECTLIST,
                 SupportingEvidenceMode.OFF));
-        var session = new MeasureSession(
-                engine,
-                prepared.getMultiLibraryIdMeasureEngineDetails(),
-                prepared.getZonedMeasurementPeriod(),
-                prepared.getParametersMap());
+        var session = new R4MeasureProcessor(repository, options).open(plan.cql(), engine);
 
         var subjects = new R4RepositorySubjectProvider(options.getSubjectProviderOptions())
                 .getSubjects(repository, (String) null)

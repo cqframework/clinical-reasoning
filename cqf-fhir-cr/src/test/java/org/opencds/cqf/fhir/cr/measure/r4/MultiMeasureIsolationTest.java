@@ -1,7 +1,9 @@
 package org.opencds.cqf.fhir.cr.measure.r4;
 
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import ca.uhn.fhir.rest.server.exceptions.InvalidRequestException;
 import java.util.List;
 import org.hl7.fhir.r4.model.MeasureReport.MeasureReportStatus;
 import org.junit.jupiter.api.Test;
@@ -103,5 +105,27 @@ class MultiMeasureIsolationTest {
                     .report();
             assertTrue(report.getGroupFirstRep().getPopulationFirstRep().getCount() > 0, clean);
         }
+    }
+
+    /** What is wrong with a measure is found before any patient is evaluated, and so is reported once. */
+    @Test
+    void anInvalidMeasureHasOneErrorHoweverManyPatients() {
+        GIVEN_REPO
+                .when()
+                .measureId("MultiMeasureBrokenStratifier")
+                .periodStart("2024-01-01")
+                .periodEnd("2024-12-31")
+                .reportType("population")
+                .evaluate()
+                .then()
+                .measureReport("http://example.com/Measure/MultiMeasureBrokenStratifier")
+                .hasContainedResourceCount(1)
+                .hasContainedOperationOutcomeMsg("Exception for measure");
+    }
+
+    @Test
+    void noMeasuresIsAnInvalidRequest() {
+        var when = GIVEN_REPO.when().reportType("population").evaluate();
+        assertThrows(InvalidRequestException.class, when::then);
     }
 }

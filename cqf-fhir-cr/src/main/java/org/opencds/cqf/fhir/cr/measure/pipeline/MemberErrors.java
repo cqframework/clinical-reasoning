@@ -3,6 +3,8 @@ package org.opencds.cqf.fhir.cr.measure.pipeline;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Supplier;
+import org.opencds.cqf.fhir.cr.measure.common.EvaluationError;
+import org.opencds.cqf.fhir.cr.measure.common.EvaluationError.Stage;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -15,37 +17,38 @@ final class MemberErrors {
     private static final Logger logger = LoggerFactory.getLogger(MemberErrors.class);
 
     private final String subjectId;
-    private final List<String> messages;
+    private final List<EvaluationError> errors;
 
     /** @param earlier errors from before the member's rows are made */
-    MemberErrors(String subjectId, List<String> earlier) {
+    MemberErrors(String subjectId, List<EvaluationError> earlier) {
         this.subjectId = subjectId;
-        this.messages = new ArrayList<>(earlier);
+        this.errors = new ArrayList<>(earlier);
     }
 
     /** @return the result, or the fallback if there is none because of an error, which is recorded */
-    <T> T orElse(T fallback, Supplier<T> part) {
+    <T> T orElse(T fallback, Stage stage, Supplier<T> part) {
         try {
             return part.get();
         } catch (Exception e) {
-            var message = "Exception for subjectId: %s, Message: %s".formatted(subjectId, e.getMessage());
+            var error = new EvaluationError(stage, subjectId, String.valueOf(e.getMessage()));
             // The same value can fail in several places
-            if (!messages.contains(message)) {
-                messages.add(message);
+            if (errors.stream().noneMatch(earlier -> earlier.text().equals(error.text()))) {
+                errors.add(error);
             }
-            logger.error(message, e);
+            logger.error(error.text(), e);
             return fallback;
         }
     }
 
-    void record(Runnable part) {
-        orElse(null, () -> {
+    /** @return whether there was no error */
+    boolean record(Stage stage, Runnable part) {
+        return orElse(false, stage, () -> {
             part.run();
-            return null;
+            return true;
         });
     }
 
-    List<String> messages() {
-        return List.copyOf(messages);
+    List<EvaluationError> all() {
+        return List.copyOf(errors);
     }
 }

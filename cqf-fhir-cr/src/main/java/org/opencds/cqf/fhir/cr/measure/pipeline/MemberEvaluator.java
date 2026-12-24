@@ -14,6 +14,8 @@ import java.util.TreeMap;
 import java.util.stream.Collectors;
 import org.opencds.cqf.fhir.cr.measure.common.CqlEvaluationResult;
 import org.opencds.cqf.fhir.cr.measure.common.CqlExpressionValue;
+import org.opencds.cqf.fhir.cr.measure.common.EvaluationError;
+import org.opencds.cqf.fhir.cr.measure.common.EvaluationError.Stage;
 import org.opencds.cqf.fhir.cr.measure.common.ExpressionResultNotFoundException;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureDef;
 import org.opencds.cqf.fhir.cr.measure.common.PopulationBasisValidator;
@@ -47,14 +49,15 @@ final class MemberEvaluator {
      * @param subjectId such as {@code Patient/123}
      * @param cqlErrors what went wrong while evaluating the CQL
      */
-    MeasureResult evaluate(MeasureDef measure, String subjectId, CqlEvaluationResult results, List<String> cqlErrors) {
+    MeasureResult evaluate(
+            MeasureDef measure, String subjectId, CqlEvaluationResult results, List<EvaluationError> cqlErrors) {
         var errors = new MemberErrors(subjectId, cqlErrors);
         var sdeResults = new ArrayList<CqlExpressionValue>();
         var groups = measure.groups().stream()
                 .map(group -> new GroupEvaluation(plan, values, evidenceEncoder, group, subjectId, results))
                 .toList();
         // What was evaluated before a failure still counts
-        errors.record(() -> {
+        boolean hasSdes = errors.record(Stage.SUPPLEMENTAL_DATA, () -> {
             for (var sde : measure.sdes()) {
                 var result = results.get(sde.expression());
                 if (result == null) {
@@ -62,10 +65,10 @@ final class MemberEvaluator {
                 }
                 sdeResults.add(result);
             }
-            for (var group : groups) {
-                group.evaluate(measure, validator);
-            }
         });
+        if (hasSdes) {
+            errors.record(Stage.MEMBERSHIP, () -> groups.forEach(group -> group.evaluate(measure, validator)));
+        }
 
         var groupRows = groups.stream().map(group -> group.rows(errors)).toList();
         var sdeRows = sdeRows(sdeResults, groups, errors);
@@ -75,9 +78,9 @@ final class MemberEvaluator {
                         measure.sdes().stream()
                                 .map(sde -> GroupEvaluation.references(results.get(sde.expression())))
                                 .toList(),
-                        errors.orElse(new TreeMap<>(), () -> undeclaredEvidence(measure, results)))
+                        errors.orElse(new TreeMap<>(), Stage.EVIDENCE, () -> undeclaredEvidence(measure, results)))
                 : null;
-        return new MeasureResult(groupRows, sdeRows, errors.messages(), details);
+        return new MeasureResult(groupRows, sdeRows, errors.all(), details);
     }
 
     private List<SdeRow> sdeRows(
@@ -93,7 +96,8 @@ final class MemberEvaluator {
         for (int i = 0; i < sdeResults.size(); i++) {
             evaluated.addAll(GroupEvaluation.references(sdeResults.get(i)));
             int sde = i;
-            rows.addAll(errors.orElse(List.of(), () -> rowsOf(sde, sdeResults.get(sde), evaluated)));
+            rows.addAll(errors.orElse(
+                    List.of(), Stage.SUPPLEMENTAL_DATA, () -> rowsOf(sde, sdeResults.get(sde), evaluated)));
         }
         return rows;
     }

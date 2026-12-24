@@ -4,7 +4,6 @@ import ca.uhn.fhir.rest.server.exceptions.InternalErrorException;
 import ca.uhn.fhir.rest.server.exceptions.InvalidRequestException;
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
@@ -19,7 +18,6 @@ import org.hl7.cql.model.SimpleType;
 import org.hl7.elm.r1.ExpressionDef;
 import org.hl7.elm.r1.FunctionDef;
 import org.hl7.elm.r1.Library;
-import org.hl7.elm.r1.OperandDef;
 import org.hl7.elm.r1.VersionedIdentifier;
 import org.opencds.cqf.cql.engine.execution.CqlEngine;
 import org.opencds.cqf.cql.engine.execution.EvaluationFunctionRef;
@@ -48,7 +46,6 @@ public class FunctionEvaluationHandler {
 
     // The same for every subject, so resolved once
     private final Map<String, ExpressionDef> expressionDefs = new HashMap<>();
-    private final Set<MeasureDef> validatedMeasures = new HashSet<>();
 
     // Function name -> argument -> result, for the current subject only
     private final Map<String, Map<Object, ExpressionResult>> functionResults = new HashMap<>();
@@ -57,6 +54,51 @@ public class FunctionEvaluationHandler {
     FunctionEvaluationHandler(CqlEngine engine, VersionedIdentifier libraryIdentifier) {
         this.engine = engine;
         this.libraryIdentifier = libraryIdentifier;
+    }
+
+    boolean canResolveLibrary() {
+        try {
+            return engine.getEnvironment().resolveLibrary(libraryIdentifier) != null;
+        } catch (RuntimeException e) {
+            logger.debug("Could not resolve library {}", libraryIdentifier.getId(), e);
+            return false;
+        }
+    }
+
+    /**
+     * Checks that the measure's expressions are what it uses them as, which is the same for every
+     * subject.
+     */
+    void bind(MeasureDef measureDef) {
+        for (GroupDef groupDef : measureDef.groups()) {
+            validateStratifierExpressionTypes(measureDef.url(), groupDef);
+            for (PopulationDef populationDef : groupDef.populations()) {
+                if (populationDef.type() == MeasurePopulationType.MEASUREOBSERVATION) {
+                    validateObservation(measureDef.url(), groupDef, populationDef);
+                }
+            }
+        }
+    }
+
+    private void validateObservation(String measureUrl, GroupDef groupDef, PopulationDef populationDef) {
+        if (populationDef.getCriteriaReference() == null) {
+            // We screwed up building the PopulationDef, somehow
+            throw new InternalErrorException(
+                    "PopulationDef criteria reference is missing for continuous variable observation for measure: %s"
+                            .formatted(measureUrl));
+        }
+        var expression = populationDef.expression();
+        if (!(resolveExpressionRef(expression) instanceof FunctionDef function)) {
+            throw new InvalidRequestException(
+                    "Measure observation %s does not reference a function definition".formatted(expression));
+        }
+        // subject based observations don't have a parameter to pass in
+        if (!groupDef.isBooleanBasis() && function.getOperand().isEmpty()) {
+            throw new InternalErrorException(
+                    "Measure observation criteria expression: %s is missing a function parameter matching the population-basis"
+                            .formatted(expression));
+        }
+        validateDeclaredResult(function);
     }
 
     /** Forgets the previous subject's function results. */
@@ -70,14 +112,6 @@ public class FunctionEvaluationHandler {
      */
     List<CqlEvaluationResult> evaluate(
             MeasureDef measureDef, EvaluationResult evaluationResult, String subjectTypePart) {
-        // Only success is remembered, so an invalid measure reports its error for every subject
-        if (!validatedMeasures.contains(measureDef)) {
-            for (GroupDef groupDef : measureDef.groups()) {
-                validateStratifierExpressionTypes(measureDef.url(), groupDef);
-            }
-            validatedMeasures.add(measureDef);
-        }
-
         final List<CqlEvaluationResult> results = new ArrayList<>();
         for (GroupDef groupDef : measureDef.groups()) {
             results.addAll(evaluateMeasureObservations(evaluationResult, subjectTypePart, groupDef, measureDef));
@@ -161,8 +195,26 @@ public class FunctionEvaluationHandler {
                         validateNotFunction(measureUrl, component.expression(), "VALUE (subject-based)");
                     }
                 }
+            } else {
+                for (var component : stratifierDef.components()) {
+                    validateItemStratifier(measureUrl, component);
+                }
             }
-            // NON_SUBJECT_VALUE stratifier validation happens in processNonSubValueStratifiers
+        }
+    }
+
+    /** Either a function of an item, or an expression for the subject and so for all of its items. */
+    private void validateItemStratifier(String measureUrl, StratifierComponentDef component) {
+        var expression = component.expression();
+        if (expression == null || expression.isEmpty()) {
+            // We screwed up defining component correctly
+            throw new InternalErrorException(
+                    "StratifierDef component expression is missing for measure: %s.".formatted(measureUrl));
+        }
+        try {
+            isExpressionFunctionRef(expression);
+        } catch (Exception e) {
+            throw new StratifierExpressionNotFoundException(expression, measureUrl, e);
         }
     }
 
@@ -201,13 +253,6 @@ public class FunctionEvaluationHandler {
 
         final String measureUrl = measureDef.url();
 
-        if (populationDef.getCriteriaReference() == null) {
-            // We screwed up building the PopulationDef, somehow
-            throw new InternalErrorException(
-                    "PopulationDef criteria reference is missing for continuous variable observation for measure: %s"
-                            .formatted(measureUrl));
-        }
-
         // get criteria input for results to get (measure-population, numerator, denominator)
         var criteriaPopulationId = populationDef.getCriteriaReference();
         // function that will be evaluated
@@ -232,10 +277,6 @@ public class FunctionEvaluationHandler {
                         .itemsToObserve(groupDef, criteriaPopulation, criteriaItems)
                 : criteriaItems;
         if (resultsIter == null) {
-            // The function is not needed, and no result will show that it is invalid
-            if (criteriaItems.iterator().hasNext()) {
-                validateDeclaredResult(resolveObservationFunction(observationExpression, groupDef.isBooleanBasis()));
-            }
             return new CqlEvaluationResult();
         }
 
@@ -260,10 +301,7 @@ public class FunctionEvaluationHandler {
 
         for (var result : resultsIter) {
             final ExpressionResult observationResult = evaluateMeasureObservationFunction(
-                    observationExpression,
-                    groupDef.isBooleanBasis(),
-                    getFunctionArguments(groupDef, result),
-                    exceptionMessageIfNotFunction);
+                    observationExpression, getFunctionArguments(groupDef, result), exceptionMessageIfNotFunction);
 
             var quantity = convertCqlResultToQuantityDef(observationResult.getValue());
             functionResults.add(new ObservationEntry(result, quantity));
@@ -325,11 +363,6 @@ public class FunctionEvaluationHandler {
             StratifierComponentDef componentDef,
             CqlEvaluationResult evalResult) {
 
-        if (componentDef.expression() == null || componentDef.expression().isEmpty()) {
-            // We screwed up defining component correctly
-            throw new InternalErrorException(
-                    "StratifierDef component expression is missing for measure: %s.".formatted(measureUrl));
-        }
         var stratifierExpression = componentDef.expression();
 
         // Check if this is a function expression
@@ -338,14 +371,7 @@ public class FunctionEvaluationHandler {
         // - Scalar expressions (for subject-level stratification)
         // If it's a scalar expression, skip function processing here;
         // the evaluation of a member then uses the result of the expression itself
-        boolean isFunction;
-        try {
-            isFunction = isExpressionFunctionRef(stratifierExpression);
-        } catch (Exception e) {
-            throw new StratifierExpressionNotFoundException(stratifierExpression, measureUrl, e);
-        }
-
-        if (!isFunction) {
+        if (!isExpressionFunctionRef(stratifierExpression)) {
             logger.debug(
                     "Non-subject value stratifier expression '{}' is a scalar expression, "
                             + "skipping function processing for measure: {}",
@@ -450,12 +476,7 @@ public class FunctionEvaluationHandler {
     }
 
     private ExpressionResult evaluateMeasureObservationFunction(
-            String functionExpression,
-            boolean isBooleanBasis,
-            List<Value> functionArguments,
-            String exceptionMessageIfNotFunction) {
-
-        resolveObservationFunction(functionExpression, isBooleanBasis);
+            String functionExpression, List<Value> functionArguments, String exceptionMessageIfNotFunction) {
 
         final ExpressionResult expressionResult =
                 executeCqlFunction(functionExpression, functionArguments, exceptionMessageIfNotFunction);
@@ -463,25 +484,6 @@ public class FunctionEvaluationHandler {
         validateObservationResult(functionArguments, expressionResult.getValue());
 
         return expressionResult;
-    }
-
-    private FunctionDef resolveObservationFunction(String functionExpression, boolean isBooleanBasis) {
-        if (!(resolveExpressionRef(functionExpression) instanceof FunctionDef functionDef)) {
-            throw new InvalidRequestException(
-                    "Measure observation %s does not reference a function definition".formatted(functionExpression));
-        }
-
-        if (!isBooleanBasis) {
-            // subject based observations don't have a parameter to pass in
-            final List<OperandDef> operands = functionDef.getOperand();
-
-            if (operands.isEmpty()) {
-                throw new InternalErrorException(
-                        "Measure observation criteria expression: %s is missing a function parameter matching the population-basis"
-                                .formatted(functionExpression));
-            }
-        }
-        return functionDef;
     }
 
     /** Only finds what cannot be right, because results can be more specific than what is declared. */

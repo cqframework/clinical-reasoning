@@ -30,6 +30,7 @@ import org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureScoring;
 import org.opencds.cqf.fhir.cr.measure.common.PopulationDef;
 import org.opencds.cqf.fhir.cr.measure.common.SdeDef;
+import org.opencds.cqf.fhir.cr.measure.common.StratifierComponentDef;
 import org.opencds.cqf.fhir.cr.measure.common.StratifierDef;
 import org.opencds.cqf.fhir.cr.measure.constant.MeasureConstants;
 
@@ -93,13 +94,16 @@ public class Dstu3MeasureDefBuilder implements MeasureDefBuilder<Measure> {
             List<StratifierDef> stratifiers = new ArrayList<>();
             for (MeasureGroupStratifierComponent mgsc : group.getStratifier()) {
                 checkId(mgsc);
+                // A DSTU3 stratifier is a single value, and so the same as one component of later versions
                 var stratifierDef = new StratifierDef(
                         mgsc.getId(),
                         null, // No code on stratifier
                         // in dstu3
-                        mgsc.getCriteria(),
-                        // There's no such thing as a stratifier component in DSTU3, so hard-code to VALUE
-                        MeasureStratifierType.VALUE);
+                        null,
+                        "boolean".equals(populationBasisDef.code())
+                                ? MeasureStratifierType.VALUE
+                                : MeasureStratifierType.NON_SUBJECT_VALUE,
+                        List.of(new StratifierComponentDef(mgsc.getId(), null, mgsc.getCriteria())));
 
                 stratifiers.add(stratifierDef);
             }

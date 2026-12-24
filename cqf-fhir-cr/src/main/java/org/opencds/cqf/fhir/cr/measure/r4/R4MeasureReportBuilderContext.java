@@ -185,7 +185,7 @@ class R4MeasureReportBuilderContext {
         // one is arbitrary, since it depends on subject evaluation order) would survive. Index-based ids
         // keep the result deterministic while preserving every per-subject error.
         for (int i = 0; i < errorMsgs.size(); i++) {
-            addContained(createOperationOutcome("error-" + i, errorMsgs.get(i)));
+            addContained(createOperationOutcome("error-" + i, errorMsgs.get(i).text()));
         }
     }
 

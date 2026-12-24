@@ -370,11 +370,14 @@ ScoredMeasure ─ report builder ─> MeasureReport                           (n
 
 | Type | Role |
 |------|------|
-| `EvaluationPlan` | What to evaluate: the measures and the kind of report |
+| `EvaluationPlan`, `CqlPlan` | What to evaluate: the measures, their libraries, the period, the parameters and the kind of report. It is made once, holds only names and values, and can be sent to another process |
+| `MeasureSession` | Evaluates a `CqlPlan` on one engine. It finds what the plan names, and checks each measure before the first member |
 | `SubjectResult`, `MeasureResult` | One member's rows: items with the populations they count in, observations, strata, supplemental data and errors |
 | `IndividualDetails` | Evidence and evaluated resources of one member, apart from the rows, for individual reports |
 | `MeasureAccumulator` | Totals for one measure. `merge` combines the totals of parts of a cohort |
 | `ScoredMeasure` | Counts, scores, strata and supplemental data, for a report builder to write |
+
+An `EvaluationError` has the stage, the member if it concerns only one, and the message. What is wrong with a measure is reported once, and leaves the other measures alone. What is wrong for one member leaves the other members alone.
 
 CQL evaluates each population's criteria on its own. How populations relate, such as that only items in the denominator count in the numerator, is decided after that by `SubjectMembership`, and always as the measure's scoring requires. There is no option to turn this off. To see intermediate results, take the CQL results, which are the stage before it, or have expressions reported with the supporting evidence extension.
 

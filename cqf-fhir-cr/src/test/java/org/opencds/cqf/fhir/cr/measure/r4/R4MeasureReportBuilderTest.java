@@ -32,6 +32,7 @@ import org.opencds.cqf.fhir.cr.measure.MeasureStratifierType;
 import org.opencds.cqf.fhir.cr.measure.common.CodeDef;
 import org.opencds.cqf.fhir.cr.measure.common.ConceptDef;
 import org.opencds.cqf.fhir.cr.measure.common.ContinuousVariableObservationAggregateMethod;
+import org.opencds.cqf.fhir.cr.measure.common.EvaluationError;
 import org.opencds.cqf.fhir.cr.measure.common.GroupDef;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureDef;
 import org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType;
@@ -60,7 +61,7 @@ class R4MeasureReportBuilderTest {
 
     private final Measure measure = new Measure().setUrl("http://example.com/Measure/m");
     private final List<Sde> sdes = new ArrayList<>();
-    private final List<String> errors = new ArrayList<>();
+    private final List<EvaluationError> errors = new ArrayList<>();
 
     private MeasureReport build(MeasureReportType type, Group... groups) {
         var definition = new MeasureDef(
@@ -229,7 +230,9 @@ class R4MeasureReportBuilderTest {
 
     @Test
     void everyErrorIsContained() {
-        errors.addAll(List.of("one", "two"));
+        errors.addAll(List.of(
+                new EvaluationError(EvaluationError.Stage.CQL, null, "one"),
+                new EvaluationError(EvaluationError.Stage.CQL, null, "two")));
         var report = build(MeasureReportType.SUMMARY);
         assertEquals(MeasureReportStatus.ERROR, report.getStatus());
         assertEquals(

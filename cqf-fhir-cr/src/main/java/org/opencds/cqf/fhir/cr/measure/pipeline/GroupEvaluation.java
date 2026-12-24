@@ -28,6 +28,7 @@ import org.opencds.cqf.cql.engine.runtime.Value;
 import org.opencds.cqf.fhir.cql.ClassInstanceHelper;
 import org.opencds.cqf.fhir.cr.measure.common.CqlEvaluationResult;
 import org.opencds.cqf.fhir.cr.measure.common.CqlExpressionValue;
+import org.opencds.cqf.fhir.cr.measure.common.EvaluationError.Stage;
 import org.opencds.cqf.fhir.cr.measure.common.GroupDef;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureDef;
 import org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType;
@@ -268,7 +269,9 @@ final class GroupEvaluation {
                 observationRows(),
                 group.stratifiers().stream()
                         .map(stratifier -> errors.orElse(
-                                new StratifierResult(false, List.of()), () -> stratification.stratify(stratifier)))
+                                new StratifierResult(false, List.of()),
+                                Stage.STRATIFICATION,
+                                () -> stratification.stratify(stratifier)))
                         .toList(),
                 plan.listsMembers()
                         ? group.populations().stream().map(this::membersOf).toList()
@@ -319,7 +322,7 @@ final class GroupEvaluation {
                         evaluatedReferences(population),
                         // The list has a null for each result that cannot be shown
                         population.getSupportingEvidenceDefs().stream()
-                                .map(evidence -> errors.orElse(null, () -> encode(evidence)))
+                                .map(evidence -> errors.orElse(null, Stage.EVIDENCE, () -> encode(evidence)))
                                 .toList(),
                         population.type() == DATEOFCOMPLIANCE ? complianceDates : null))
                 .toList();

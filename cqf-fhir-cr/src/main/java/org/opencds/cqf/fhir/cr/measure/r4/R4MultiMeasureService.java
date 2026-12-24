@@ -193,13 +193,12 @@ public class R4MultiMeasureService implements R4MeasureEvaluatorSingle, R4Measur
             var evalType = utils.getMeasureEvalType(reportType, subject);
             var engine = engines.engineFactory(resolvedRepo, measureEvaluationOptions.getEvaluationSettings(), null)
                     .engineFor(null);
-            var session = processor
-                    .prepareEvaluateMultiMeasuresWithCqlEngine(measures, periodStart, periodEnd, parameters, engine)
-                    .sessionFor(engine);
+            var plan = processor.plan(measures, periodStart, periodEnd, parameters);
+            var session = processor.open(plan, engine);
             var subjects = subjectProvider.getSubjects(resolvedRepo, subject).toList();
 
             members = MemberResults.evaluatedBy(session, subjects);
-            reports = processor.reports(measures, periodStart, periodEnd, evalType, engine);
+            reports = processor.reports(measures, plan, periodStart, periodEnd, evalType, engine);
         }
     }
 

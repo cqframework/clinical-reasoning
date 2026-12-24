@@ -4,6 +4,7 @@ import jakarta.annotation.Nullable;
 import java.util.List;
 import java.util.Set;
 import java.util.SortedMap;
+import org.opencds.cqf.fhir.cr.measure.common.EvaluationError;
 import org.opencds.cqf.fhir.cr.measure.common.GroupDef;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureDef;
 import org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType;
@@ -26,7 +27,7 @@ public record ScoredMeasure(
         MeasureDef def,
         List<Group> groups,
         List<Sde> sdes,
-        List<String> errors,
+        List<EvaluationError> errors,
         SortedMap<String, String> undeclaredEvidence) {
 
     public record Group(

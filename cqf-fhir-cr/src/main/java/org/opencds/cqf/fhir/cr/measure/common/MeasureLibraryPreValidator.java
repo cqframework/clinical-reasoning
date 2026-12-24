@@ -3,6 +3,7 @@ package org.opencds.cqf.fhir.cr.measure.common;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import org.cqframework.cql.cql2elm.CqlCompilerException;
@@ -53,21 +54,23 @@ public class MeasureLibraryPreValidator {
     /**
      * Validate compile-time integrity for every library bound to the given measure defs.
      *
-     * @param details measure-engine details holding the library-to-measure binding
+     * @param measuresByLibrary the measures that use each library
      * @param resultsBuilder builder to record per-library validation errors against measure defs
      * @return library identifiers that failed validation (caller should exclude them from
      *         per-subject CQL evaluation)
      */
     public Set<VersionedIdentifier> validate(
-            MultiLibraryIdMeasureEngineDetails details, CompositeEvaluationResultsPerMeasure.Builder resultsBuilder) {
+            Map<VersionedIdentifier, List<MeasureDef>> measuresByLibrary,
+            CompositeEvaluationResultsPerMeasure.Builder resultsBuilder) {
 
         var libraryManager = engine.getEnvironment().getLibraryManager();
         var terminologyProvider = engine.getEnvironment().getTerminologyProvider();
         var failed = new HashSet<VersionedIdentifier>();
 
-        for (var libraryId : details.getLibraryIdentifiers()) {
+        for (var libraryId : measuresByLibrary.keySet()) {
             findFirstFailure(libraryManager, terminologyProvider, libraryId)
-                    .ifPresent(error -> recordLibraryFailure(details, resultsBuilder, libraryId, error, failed));
+                    .ifPresent(error -> recordLibraryFailure(
+                            measuresByLibrary.get(libraryId), resultsBuilder, libraryId, error, failed));
         }
         return failed;
     }
@@ -136,14 +139,14 @@ public class MeasureLibraryPreValidator {
     }
 
     private static void recordLibraryFailure(
-            MultiLibraryIdMeasureEngineDetails details,
+            List<MeasureDef> measureDefs,
             CompositeEvaluationResultsPerMeasure.Builder resultsBuilder,
             VersionedIdentifier libraryId,
             RuntimeException error,
             Set<VersionedIdentifier> failed) {
-        var measureDefs = details.getMeasureDefsForLibrary(libraryId);
         var formatted = EXCEPTION_FOR_LIBRARY_TEMPLATE.formatted(libraryId.getId(), error.getMessage());
-        resultsBuilder.addErrors(measureDefs, formatted);
+        measureDefs.forEach(measureDef ->
+                resultsBuilder.addError(measureDef, new EvaluationError(EvaluationError.Stage.BIND, null, formatted)));
         logger.error(formatted, error);
         failed.add(libraryId);
     }

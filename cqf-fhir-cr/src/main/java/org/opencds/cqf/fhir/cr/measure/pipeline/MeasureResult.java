@@ -4,6 +4,7 @@ import jakarta.annotation.Nullable;
 import java.io.Serializable;
 import java.util.List;
 import java.util.Set;
+import org.opencds.cqf.fhir.cr.measure.common.EvaluationError;
 import org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType;
 
 /**
@@ -18,10 +19,10 @@ import org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType;
 public record MeasureResult(
         List<GroupResult> groups,
         List<SdeRow> sdes,
-        List<String> errors,
+        List<EvaluationError> errors,
         @Nullable IndividualDetails details) implements Serializable {
 
-    static MeasureResult ofErrors(List<String> errors) {
+    static MeasureResult ofErrors(List<EvaluationError> errors) {
         return new MeasureResult(List.of(), List.of(), List.copyOf(errors), null);
     }
 

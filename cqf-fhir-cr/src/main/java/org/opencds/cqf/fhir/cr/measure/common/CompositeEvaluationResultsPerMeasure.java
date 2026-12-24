@@ -23,11 +23,11 @@ public class CompositeEvaluationResultsPerMeasure {
     // The same measure may have successful results AND errors, so account for both
     private final Map<MeasureDef, Map<String, CqlEvaluationResult>> resultsPerMeasure;
     // We may get several errors for a given measure
-    private final Map<MeasureDef, List<String>> errorsPerMeasure;
+    private final Map<MeasureDef, List<EvaluationError>> errorsPerMeasure;
 
     private CompositeEvaluationResultsPerMeasure(
             Map<MeasureDef, Map<String, CqlEvaluationResult>> resultsPerMeasure,
-            Map<MeasureDef, List<String>> errorsPerMeasure) {
+            Map<MeasureDef, List<EvaluationError>> errorsPerMeasure) {
         this.resultsPerMeasure = resultsPerMeasure;
         this.errorsPerMeasure = errorsPerMeasure;
     }
@@ -38,7 +38,7 @@ public class CompositeEvaluationResultsPerMeasure {
         builder.resultsPerMeasure.forEach((key, value) -> resultsBuilder.put(key, ImmutableMap.copyOf(value)));
         resultsPerMeasure = resultsBuilder.build();
 
-        var errorsBuilder = ImmutableMap.<MeasureDef, List<String>>builder();
+        var errorsBuilder = ImmutableMap.<MeasureDef, List<EvaluationError>>builder();
         builder.errorsPerMeasure.forEach((key, value) -> errorsBuilder.put(key, List.copyOf(value)));
         errorsPerMeasure = errorsBuilder.build();
     }
@@ -49,7 +49,7 @@ public class CompositeEvaluationResultsPerMeasure {
     }
 
     /** What went wrong while evaluating the measure's CQL. */
-    public List<String> errorsFor(MeasureDef measureDef) {
+    public List<EvaluationError> errorsFor(MeasureDef measureDef) {
         return errorsPerMeasure.getOrDefault(measureDef, List.of());
     }
 
@@ -90,9 +90,9 @@ public class CompositeEvaluationResultsPerMeasure {
     /**
      * Expose method to allow retrieval of captured errors produced from evaluated cql per Measure.
      * When an error is produced while evaluating, we capture the errors generated in this object, which can be rendered per Measure evaluated.
-     * @return {@code Map<IIdType, List<String>>}
+     * @return the errors of each measure that has any
      */
-    public Map<MeasureDef, List<String>> getErrorsPerMeasure() {
+    public Map<MeasureDef, List<EvaluationError>> getErrorsPerMeasure() {
         return this.errorsPerMeasure;
     }
 
@@ -135,9 +135,9 @@ public class CompositeEvaluationResultsPerMeasure {
         if (errorsPerMeasure.isEmpty()) {
             sb.append("  (none)\n");
         } else {
-            for (Map.Entry<MeasureDef, List<String>> measureEntry : errorsPerMeasure.entrySet()) {
+            for (Map.Entry<MeasureDef, List<EvaluationError>> measureEntry : errorsPerMeasure.entrySet()) {
                 MeasureDef measureDef = measureEntry.getKey();
-                List<String> errors = measureEntry.getValue();
+                List<EvaluationError> errors = measureEntry.getValue();
 
                 sb.append("  Measure ID: ").append(measureDef.id()).append("\n");
                 sb.append("  Measure URL: ")
@@ -147,7 +147,8 @@ public class CompositeEvaluationResultsPerMeasure {
                 if (errors.isEmpty()) {
                     sb.append("    (no errors)\n");
                 } else {
-                    for (String error : errors) {
+                    for (EvaluationError each : errors) {
+                        String error = each.text();
                         String truncatedError = error.length() > 20 ? error.substring(0, 20) + "..." : error;
                         sb.append("    ").append(truncatedError).append("\n");
                     }
@@ -171,7 +172,7 @@ public class CompositeEvaluationResultsPerMeasure {
 
     public static class Builder {
         private final Map<MeasureDef, Map<String, CqlEvaluationResult>> resultsPerMeasure = new HashMap<>();
-        private final Map<MeasureDef, List<String>> errorsPerMeasure = new HashMap<>();
+        private final Map<MeasureDef, List<EvaluationError>> errorsPerMeasure = new HashMap<>();
 
         public CompositeEvaluationResultsPerMeasure build() {
             return new CompositeEvaluationResultsPerMeasure(this);
@@ -206,21 +207,7 @@ public class CompositeEvaluationResultsPerMeasure {
             resultPerMeasure.put(subjectId, evaluationResultToUse);
         }
 
-        public void addErrors(List<MeasureDef> measureDefs, String error) {
-            if (error == null || error.isEmpty()) {
-                return;
-            }
-
-            for (MeasureDef measureDef : measureDefs) {
-                addError(measureDef, error);
-            }
-        }
-
-        public void addError(MeasureDef measureDef, String error) {
-            if (error == null || error.isBlank()) {
-                return;
-            }
-
+        public void addError(MeasureDef measureDef, EvaluationError error) {
             errorsPerMeasure.computeIfAbsent(measureDef, k -> new ArrayList<>()).add(error);
         }
 

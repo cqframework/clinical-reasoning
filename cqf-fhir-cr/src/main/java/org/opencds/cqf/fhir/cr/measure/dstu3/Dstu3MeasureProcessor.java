@@ -10,7 +10,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Optional;
 import org.hl7.elm.r1.VersionedIdentifier;
 import org.hl7.fhir.dstu3.model.IdType;
 import org.hl7.fhir.dstu3.model.Library;
@@ -24,12 +23,12 @@ import org.opencds.cqf.fhir.cql.EngineFactoryProvider;
 import org.opencds.cqf.fhir.cql.LibraryEngine;
 import org.opencds.cqf.fhir.cql.RepositoryEngineFactoryProvider;
 import org.opencds.cqf.fhir.cr.measure.MeasureEvaluationOptions;
-import org.opencds.cqf.fhir.cr.measure.common.MeasureDef;
+import org.opencds.cqf.fhir.cr.measure.common.CqlPlan;
+import org.opencds.cqf.fhir.cr.measure.common.CqlPlan.PlannedMeasure;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureEvalType;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureProcessorTimeUtils;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureReportType;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureSession;
-import org.opencds.cqf.fhir.cr.measure.common.MultiLibraryIdMeasureEngineDetails;
 import org.opencds.cqf.fhir.cr.measure.common.SubjectProvider;
 import org.opencds.cqf.fhir.cr.measure.pipeline.EvaluationPlan;
 import org.opencds.cqf.fhir.cr.measure.pipeline.EvidenceEncoder;
@@ -127,28 +126,15 @@ public class Dstu3MeasureProcessor {
                 .engineFor(null);
 
         var measureDef = new Dstu3MeasureDefBuilder().build(measure);
-        var measureLibraryIdEngineDetails = buildLibraryIdEngineDetails(measure, measureDef);
-
-        var measureUrls = Optional.ofNullable(measure.getUrl()).map(List::of).orElse(List.of("Unknown Measure URL"));
-
-        // Build parameters map: user params + measurement period
-        final Map<String, Object> parametersMap =
-                parameters != null ? new HashMap<>(resolveParameterMap(parameters)) : new HashMap<>();
-
-        MeasureProcessorTimeUtils.resolveMeasurementPeriodIntoParameters(
+        var cqlPlan = CqlPlan.of(
+                List.of(new PlannedMeasure(
+                        measureDef, getLibraryVersionIdentifier(measure).getId())),
                 measurementPeriodParams,
-                context,
-                measureLibraryIdEngineDetails.getLibraryIdentifiers(),
-                measureUrls,
-                parametersMap);
+                parameters);
+        var session = new MeasureSession(
+                cqlPlan, context, getLibraryEngine(), parameters == null ? Map.of() : resolveParameterMap(parameters));
 
-        var zonedMeasurementPeriod = MeasureProcessorTimeUtils.getZonedTimeZoneForEval(
-                MeasureProcessorTimeUtils.getDefaultMeasurementPeriod(measurementPeriodParams, context));
-
-        var session = new MeasureSession(context, measureLibraryIdEngineDetails, zonedMeasurementPeriod, parametersMap);
-
-        var plan =
-                new EvaluationPlan(List.of(measureDef), evalType, measureEvaluationOptions.getSupportingEvidenceMode());
+        var plan = new EvaluationPlan(cqlPlan, evalType, measureEvaluationOptions.getSupportingEvidenceMode());
         var pipeline =
                 new MeasurePipeline(fhirContext, plan, new Dstu3PopulationBasisValidator(), EvidenceEncoder.NONE);
 
@@ -159,17 +145,6 @@ public class Dstu3MeasureProcessor {
                 evalTypeToReportType(evalType),
                 () -> MeasureProcessorTimeUtils.getDefaultMeasurementPeriod(measurementPeriodParams, context));
         return reports.first(MemberResults.evaluatedBy(session, subjects));
-    }
-
-    private MultiLibraryIdMeasureEngineDetails buildLibraryIdEngineDetails(Measure measure, MeasureDef measureDef) {
-
-        var libraryVersionIdentifier = getLibraryVersionIdentifier(measure);
-
-        final LibraryEngine libraryEngine = getLibraryEngine();
-
-        return MultiLibraryIdMeasureEngineDetails.builder(libraryEngine)
-                .addLibraryIdToMeasureId(new VersionedIdentifier().withId(libraryVersionIdentifier.getId()), measureDef)
-                .build();
     }
 
     protected MeasureReportType evalTypeToReportType(MeasureEvalType measureEvalType) {

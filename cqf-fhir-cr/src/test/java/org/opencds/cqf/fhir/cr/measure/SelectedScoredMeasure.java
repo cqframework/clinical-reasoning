@@ -43,7 +43,7 @@ public record SelectedScoredMeasure<P>(ScoredMeasure value, P up) {
 
     public SelectedScoredMeasure<P> hasError(String part) {
         assertTrue(
-                value.errors().stream().anyMatch(error -> error.contains(part)),
+                value.errors().stream().anyMatch(error -> error.text().contains(part)),
                 () -> "Expected error: %s, but instead got: %s".formatted(part, value.errors()));
         return this;
     }

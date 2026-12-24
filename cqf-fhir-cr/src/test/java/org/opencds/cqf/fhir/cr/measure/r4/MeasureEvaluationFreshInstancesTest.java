@@ -410,7 +410,7 @@ class MeasureEvaluationFreshInstancesTest {
                 .getFirstMeasureReport()
                 .hasContainedOperationOutcome()
                 .hasContainedOperationOutcomeMsg(
-                        "continuous variable observation CQL \"MeasureObservation\" function result must be of type String or Integer but was: Encounter/male-1988-encounter-1");
+                        "continuous variable observation CQL \"MeasureObservation\" function result must be of type String or Integer but is declared as: FHIR.Encounter");
     }
 
     /** Without a period every item is excluded, so the function is never evaluated. */

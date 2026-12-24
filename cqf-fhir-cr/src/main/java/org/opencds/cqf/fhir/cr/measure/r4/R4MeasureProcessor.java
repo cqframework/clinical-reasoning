@@ -5,7 +5,6 @@ import ca.uhn.fhir.context.FhirVersionEnum;
 import ca.uhn.fhir.repository.IRepository;
 import ca.uhn.fhir.rest.server.exceptions.InvalidRequestException;
 import ca.uhn.fhir.rest.server.exceptions.ResourceNotFoundException;
-import com.google.common.collect.ImmutableListMultimap;
 import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
 import java.time.ZonedDateTime;
@@ -15,7 +14,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.function.Supplier;
 import org.hl7.elm.r1.VersionedIdentifier;
 import org.hl7.fhir.instance.model.api.IIdType;
@@ -33,13 +31,14 @@ import org.opencds.cqf.fhir.cql.VersionedIdentifiers;
 import org.opencds.cqf.fhir.cr.measure.MeasureEvaluationOptions;
 import org.opencds.cqf.fhir.cr.measure.common.CompositeEvaluationResultsPerMeasure;
 import org.opencds.cqf.fhir.cr.measure.common.CqlEvaluationResult;
+import org.opencds.cqf.fhir.cr.measure.common.CqlPlan;
+import org.opencds.cqf.fhir.cr.measure.common.CqlPlan.PlannedMeasure;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureDef;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureEvalType;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureProcessorTimeUtils;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureReference;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureReportType;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureSession;
-import org.opencds.cqf.fhir.cr.measure.common.MultiLibraryIdMeasureEngineDetails;
 import org.opencds.cqf.fhir.cr.measure.common.SupportingEvidenceMode;
 import org.opencds.cqf.fhir.cr.measure.pipeline.EvaluationPlan;
 import org.opencds.cqf.fhir.cr.measure.pipeline.MeasurePipeline;
@@ -149,7 +148,9 @@ public class R4MeasureProcessor {
             Supplier<Interval> measurementPeriod,
             List<String> subjectIds,
             CompositeEvaluationResultsPerMeasure results) {
-        return reports(List.of(measure), evalType, measurementPeriod)
+        var measures = List.of(measure);
+        var plan = new EvaluationPlan(definitionsOf(measures), evalType, supportingEvidenceMode());
+        return reports(measures, plan, measurementPeriod)
                 .first(MemberResults.of(results, subjectIds))
                 .report();
     }
@@ -157,20 +158,20 @@ public class R4MeasureProcessor {
     /** Reports on several measures, for any batch of subjects. */
     MeasureReports<Measure, MeasureReport> reports(
             List<Measure> measures,
+            CqlPlan plan,
             @Nullable ZonedDateTime periodStart,
             @Nullable ZonedDateTime periodEnd,
             MeasureEvalType evalType,
             CqlEngine context) {
         return reports(
                 measures,
-                evalType,
+                new EvaluationPlan(plan, evalType, supportingEvidenceMode()),
                 () -> MeasureProcessorTimeUtils.getMeasurementPeriod(periodStart, periodEnd, context));
     }
 
     private MeasureReports<Measure, MeasureReport> reports(
-            List<Measure> measures, MeasureEvalType evalType, Supplier<Interval> measurementPeriod) {
-        var reportType = r4EvalTypeToReportType(evalType, measures.get(0));
-        var plan = new EvaluationPlan(definitionsOf(measures), evalType, supportingEvidenceMode());
+            List<Measure> measures, EvaluationPlan plan, Supplier<Interval> measurementPeriod) {
+        var reportType = r4EvalTypeToReportType(plan.evalType(), measures.get(0));
         var pipeline = new MeasurePipeline(
                 fhirContext, plan, new R4PopulationBasisValidator(), R4SupportingEvidenceExtension::encode);
         return new MeasureReports<>(measures, pipeline, new R4MeasureReportBuilder(), reportType, measurementPeriod);
@@ -265,11 +266,23 @@ public class R4MeasureProcessor {
             Parameters parameters,
             CqlEngine context) {
 
-        measures.forEach(this::checkMeasureLibrary);
+        var prepared = new MultiMeasuresPreparedContext(plan(measures, periodStart, periodEnd, parameters));
+        // Now rather than with the first subject, so that a wrong measurement period is reported here
+        prepared.sessionFor(context);
+        return prepared;
+    }
 
-        var measurementPeriodParams = buildMeasurementPeriod(periodStart, periodEnd);
-        var zonedMeasurementPeriod = MeasureProcessorTimeUtils.getZonedTimeZoneForEval(
-                MeasureProcessorTimeUtils.getDefaultMeasurementPeriod(measurementPeriodParams, context));
+    /** Finds the measures' libraries, and says what to evaluate for each subject. */
+    public CqlPlan plan(
+            List<Measure> measures,
+            @Nullable ZonedDateTime periodStart,
+            @Nullable ZonedDateTime periodEnd,
+            @Nullable Parameters parameters) {
+
+        if (measures.isEmpty()) {
+            throw new InvalidRequestException("At least one Measure is required");
+        }
+        measures.forEach(this::checkMeasureLibrary);
 
         // Do this to be backwards compatible with the previous single-library evaluation:
         // Trigger first-pass validation on measure scoring as well as other aspects of the Measures
@@ -277,61 +290,37 @@ public class R4MeasureProcessor {
 
         // Also before the libraries are looked up, so that an invalid measure is reported as such
         var definitions = definitionsOf(measures);
-        var multiLibraryIdMeasureEngineDetails = getMultiLibraryIdMeasureEngineDetails(measures, definitions);
-
-        var measureUrls = measures.stream()
-                .map(Measure::getUrl)
-                .map(url -> Optional.ofNullable(url).orElse("Unknown Measure URL"))
-                .toList();
-
-        final Map<String, Object> parametersMap = new HashMap<>(resolveParameterMap(parameters));
-
-        MeasureProcessorTimeUtils.resolveMeasurementPeriodIntoParameters(
-                measurementPeriodParams,
-                context,
-                multiLibraryIdMeasureEngineDetails.getLibraryIdentifiers(),
-                measureUrls,
-                parametersMap);
-
-        return new MultiMeasuresPreparedContext(
-                zonedMeasurementPeriod, multiLibraryIdMeasureEngineDetails, parametersMap);
+        var planned = new ArrayList<PlannedMeasure>();
+        for (int i = 0; i < measures.size(); i++) {
+            var library = getLibraryVersionIdentifier(measures.get(i));
+            planned.add(new PlannedMeasure(definitions.get(i), library.getId()));
+        }
+        return CqlPlan.of(planned, buildMeasurementPeriod(periodStart, periodEnd), parameters);
     }
 
+    /** @param plan from a processor like this one, which can be in another process */
+    public MeasureSession open(CqlPlan plan, CqlEngine engine) {
+        var libraryEngine = new LibraryEngine(repository, measureEvaluationOptions.getEvaluationSettings());
+        return new MeasureSession(plan, engine, libraryEngine, resolveParameterMap((Parameters) plan.parameters()));
+    }
+
+    /** A plan, and the session that was last opened for it. */
     public class MultiMeasuresPreparedContext {
-        private final ZonedDateTime zonedMeasurementPeriod;
-
-        public ZonedDateTime getZonedMeasurementPeriod() {
-            return zonedMeasurementPeriod;
-        }
-
-        private final MultiLibraryIdMeasureEngineDetails multiLibraryIdMeasureEngineDetails;
-
-        public MultiLibraryIdMeasureEngineDetails getMultiLibraryIdMeasureEngineDetails() {
-            return multiLibraryIdMeasureEngineDetails;
-        }
-
-        private final Map<String, Object> parametersMap;
-
-        public Map<String, Object> getParametersMap() {
-            return parametersMap;
-        }
-
-        public MultiMeasuresPreparedContext(
-                ZonedDateTime zonedMeasurementPeriod,
-                MultiLibraryIdMeasureEngineDetails multiLibraryIdMeasureEngineDetails,
-                Map<String, Object> parametersMap) {
-            this.zonedMeasurementPeriod = zonedMeasurementPeriod;
-            this.multiLibraryIdMeasureEngineDetails = multiLibraryIdMeasureEngineDetails;
-            this.parametersMap = parametersMap;
-        }
-
+        private final CqlPlan plan;
         private MeasureSession session;
+
+        private MultiMeasuresPreparedContext(CqlPlan plan) {
+            this.plan = plan;
+        }
+
+        public CqlPlan plan() {
+            return plan;
+        }
 
         /** The session for this engine, kept so that evaluating subjects one call at a time stays cheap. */
         MeasureSession sessionFor(CqlEngine engine) {
             if (session == null || session.engine() != engine) {
-                session = new MeasureSession(
-                        engine, multiLibraryIdMeasureEngineDetails, zonedMeasurementPeriod, parametersMap);
+                session = open(plan, engine);
             }
             return session;
         }
@@ -375,25 +364,6 @@ public class R4MeasureProcessor {
 
         // populate results from Library $evaluate
         return preparedContext.sessionFor(context).evaluate(subjects);
-    }
-
-    private MultiLibraryIdMeasureEngineDetails getMultiLibraryIdMeasureEngineDetails(
-            List<Measure> measures, List<MeasureDef> definitions) {
-
-        var definitionsByLibrary = ImmutableListMultimap.<VersionedIdentifier, MeasureDef>builder();
-        for (int i = 0; i < measures.size(); i++) {
-            definitionsByLibrary.put(getLibraryVersionIdentifier(measures.get(i)), definitions.get(i));
-        }
-
-        var libraryEngine = new LibraryEngine(repository, this.measureEvaluationOptions.getEvaluationSettings());
-        var builder = MultiLibraryIdMeasureEngineDetails.builder(libraryEngine);
-        definitionsByLibrary
-                .build()
-                .entries()
-                .forEach(entry -> builder.addLibraryIdToMeasureId(
-                        new VersionedIdentifier().withId(entry.getKey().getId()), entry.getValue()));
-
-        return builder.build();
     }
 
     /**

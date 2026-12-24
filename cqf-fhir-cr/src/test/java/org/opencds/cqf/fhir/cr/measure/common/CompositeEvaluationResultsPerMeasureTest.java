@@ -45,14 +45,14 @@ class CompositeEvaluationResultsPerMeasureTest {
 
         CompositeEvaluationResultsPerMeasure.Builder builder = CompositeEvaluationResultsPerMeasure.builder();
         builder.addResult(measureDef1, "subject-123", er, List.of());
-        builder.addError(measureDef1, "oops-1");
-        builder.addError(measureDef2, "oops-2");
+        builder.addError(measureDef1, new EvaluationError(EvaluationError.Stage.BIND, null, "oops-1"));
+        builder.addError(measureDef2, new EvaluationError(EvaluationError.Stage.BIND, null, "oops-2"));
 
         CompositeEvaluationResultsPerMeasure composite = builder.build();
 
         // Act
         Map<MeasureDef, Map<String, CqlEvaluationResult>> resultsPerMeasure = composite.getResultsPerMeasure();
-        Map<MeasureDef, List<String>> errorsPerMeasure = composite.getErrorsPerMeasure();
+        Map<MeasureDef, List<EvaluationError>> errorsPerMeasure = composite.getErrorsPerMeasure();
 
         // Assert: results present for m1, none for m2
         assertTrue(resultsPerMeasure.containsKey(measureDef1));
@@ -62,8 +62,12 @@ class CompositeEvaluationResultsPerMeasureTest {
         assertTrue(m1Results.containsKey("subject-123"));
 
         // Assert: errors present for both measures
-        assertEquals(List.of("oops-1"), errorsPerMeasure.get(measureDef1));
-        assertEquals(List.of("oops-2"), errorsPerMeasure.get(measureDef2));
+        assertEquals(
+                List.of(new EvaluationError(EvaluationError.Stage.BIND, null, "oops-1")),
+                errorsPerMeasure.get(measureDef1));
+        assertEquals(
+                List.of(new EvaluationError(EvaluationError.Stage.BIND, null, "oops-2")),
+                errorsPerMeasure.get(measureDef2));
     }
 
     @Test
@@ -79,13 +83,13 @@ class CompositeEvaluationResultsPerMeasureTest {
 
         // Top-level maps should be unmodifiable
         Map<MeasureDef, Map<String, CqlEvaluationResult>> resultsPerMeasure = composite.getResultsPerMeasure();
-        Map<MeasureDef, List<String>> errorsPerMeasure = composite.getErrorsPerMeasure();
+        Map<MeasureDef, List<EvaluationError>> errorsPerMeasure = composite.getErrorsPerMeasure();
 
         final Map<String, CqlEvaluationResult> evalMap = Map.of("s", er);
 
         assertThrows(UnsupportedOperationException.class, () -> resultsPerMeasure.put(measureDef1, evalMap));
 
-        final List<String> evalList = List.of("err");
+        final List<EvaluationError> evalList = List.of(new EvaluationError(EvaluationError.Stage.CQL, "s", "err"));
 
         assertThrows(UnsupportedOperationException.class, () -> errorsPerMeasure.put(measureDef1, evalList));
     }
@@ -148,8 +152,13 @@ class CompositeEvaluationResultsPerMeasureTest {
                 new IdType(ResourceType.Measure.name(), "measure456"), "http://example.com/Measure/error-test");
 
         CompositeEvaluationResultsPerMeasure.Builder builder = CompositeEvaluationResultsPerMeasure.builder();
-        builder.addError(measureDef, "This is a very long error message that should be truncated");
-        builder.addError(measureDef, "Short error");
+        builder.addError(
+                measureDef,
+                new EvaluationError(
+                        EvaluationError.Stage.BIND,
+                        null,
+                        "This is a very long error message that should be truncated"));
+        builder.addError(measureDef, new EvaluationError(EvaluationError.Stage.BIND, null, "Short error"));
 
         CompositeEvaluationResultsPerMeasure composite = builder.build();
 
@@ -190,8 +199,8 @@ class CompositeEvaluationResultsPerMeasureTest {
 
         CompositeEvaluationResultsPerMeasure.Builder builder = CompositeEvaluationResultsPerMeasure.builder();
         builder.addResult(measureDef1, "patient-2", er, List.of());
-        builder.addError(measureDef1, "Error for measure 1");
-        builder.addError(measureDef2, "Another error message");
+        builder.addError(measureDef1, new EvaluationError(EvaluationError.Stage.BIND, null, "Error for measure 1"));
+        builder.addError(measureDef2, new EvaluationError(EvaluationError.Stage.BIND, null, "Another error message"));
 
         CompositeEvaluationResultsPerMeasure composite = builder.build();
 

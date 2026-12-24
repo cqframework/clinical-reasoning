@@ -9,6 +9,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.opencds.cqf.fhir.cr.measure.common.EvaluationError;
 import org.opencds.cqf.fhir.cr.measure.common.GroupDef;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureDef;
 import org.opencds.cqf.fhir.cr.measure.common.PopulationDef;
@@ -36,7 +37,7 @@ public final class MeasureAccumulator implements Serializable {
     private final MeasureDef definition;
     private final List<GroupTotals> groups;
     private final List<Map<String, SdeTotal>> sdes = new ArrayList<>();
-    private final List<String> errors = new ArrayList<>();
+    private final List<EvaluationError> errors = new ArrayList<>();
 
     @Nullable
     private IndividualDetails details;
@@ -90,7 +91,7 @@ public final class MeasureAccumulator implements Serializable {
         return definition;
     }
 
-    public List<String> errors() {
+    public List<EvaluationError> errors() {
         return errors;
     }
 

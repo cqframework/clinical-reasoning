@@ -11,6 +11,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import org.cqframework.cql.cql2elm.CqlCompilerException;
 import org.cqframework.cql.cql2elm.CqlSemanticException;
@@ -69,7 +70,7 @@ class MeasureLibraryPreValidatorTest {
 
     @Test
     void noLibraries_returnsEmptyFailedSet() {
-        var details = MultiLibraryIdMeasureEngineDetails.builder(null).build();
+        var details = Map.<VersionedIdentifier, List<MeasureDef>>of();
         var resultsBuilder = CompositeEvaluationResultsPerMeasure.builder();
 
         var failed = subject.validate(details, resultsBuilder);
@@ -108,8 +109,8 @@ class MeasureLibraryPreValidatorTest {
         assertEquals(Set.of(LIB_A), failed);
         var errorsForA = resultsBuilder.build().getErrorsPerMeasure().get(MEASURE_DEF_A);
         assertEquals(1, errorsForA.size());
-        assertTrue(errorsForA.get(0).contains("Exception for library: LibA"));
-        assertTrue(errorsForA.get(0).contains("symbol foo not defined"));
+        assertTrue(errorsForA.get(0).text().contains("Exception for library: LibA"));
+        assertTrue(errorsForA.get(0).text().contains("symbol foo not defined"));
     }
 
     @Test
@@ -147,8 +148,8 @@ class MeasureLibraryPreValidatorTest {
         assertEquals(Set.of(LIB_A), failed);
         var errorsForA = resultsBuilder.build().getErrorsPerMeasure().get(MEASURE_DEF_A);
         assertEquals(1, errorsForA.size());
-        assertTrue(errorsForA.get(0).contains("Exception for library: LibA"));
-        assertTrue(errorsForA.get(0).contains("Unable to locate ValueSet"));
+        assertTrue(errorsForA.get(0).text().contains("Exception for library: LibA"));
+        assertTrue(errorsForA.get(0).text().contains("Unable to locate ValueSet"));
     }
 
     @Test
@@ -206,11 +207,8 @@ class MeasureLibraryPreValidatorTest {
 
     @Test
     void multipleLibraries_isolation_onlyFailingOneFlagged() {
-        var details = MultiLibraryIdMeasureEngineDetails.builder(null)
-                .addLibraryIdToMeasureId(LIB_A, MEASURE_DEF_A)
-                .addLibraryIdToMeasureId(LIB_B, MEASURE_DEF_B)
-                .addLibraryIdToMeasureId(LIB_C, MEASURE_DEF_C)
-                .build();
+        var details =
+                Map.of(LIB_A, List.of(MEASURE_DEF_A), LIB_B, List.of(MEASURE_DEF_B), LIB_C, List.of(MEASURE_DEF_C));
         when(libraryManager.resolveLibrary(eq(LIB_A), anyList())).thenReturn(compiledWithoutValueSets());
         when(libraryManager.resolveLibrary(eq(LIB_B), anyList()))
                 .thenReturn(compiledWithValueSets("http://example.com/ValueSet/b-missing"));
@@ -229,13 +227,12 @@ class MeasureLibraryPreValidatorTest {
         assertFalse(errorsPerMeasure.containsKey(MEASURE_DEF_C));
         var errorsForB = errorsPerMeasure.get(MEASURE_DEF_B);
         assertEquals(1, errorsForB.size());
-        assertTrue(errorsForB.get(0).contains("Unable to locate ValueSet"));
+        assertTrue(errorsForB.get(0).text().contains("Unable to locate ValueSet"));
     }
 
-    private static MultiLibraryIdMeasureEngineDetails detailsFor(VersionedIdentifier libraryId, MeasureDef measureDef) {
-        return MultiLibraryIdMeasureEngineDetails.builder(null)
-                .addLibraryIdToMeasureId(libraryId, measureDef)
-                .build();
+    private static Map<VersionedIdentifier, List<MeasureDef>> detailsFor(
+            VersionedIdentifier libraryId, MeasureDef measureDef) {
+        return Map.of(libraryId, List.of(measureDef));
     }
 
     private static MeasureDef measureDef(String id) {

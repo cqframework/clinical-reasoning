@@ -15,6 +15,7 @@ dependencies {
         api(project(":cqf-fhir-cr"))
         api(project(":cqf-fhir-cr-cli"))
         api(project(":cqf-fhir-cr-hapi"))
+        api(project(":cqf-fhir-cr-measure"))
         api(project(":cqf-fhir-cr-spring"))
     }
 }

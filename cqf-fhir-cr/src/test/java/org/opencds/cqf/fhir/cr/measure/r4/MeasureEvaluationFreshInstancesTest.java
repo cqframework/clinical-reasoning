@@ -19,7 +19,7 @@ import org.hl7.fhir.r4.model.MeasureReport.MeasureReportStatus;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentMatchers;
 import org.mockito.stubbing.Answer;
-import org.opencds.cqf.fhir.cr.measure.common.HashSetForFhirResourcesAndCqlTypes;
+import org.opencds.cqf.fhir.cr.measure.common.CqlValueSet;
 import org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType;
 import org.opencds.cqf.fhir.utility.repository.ig.IgRepository;
 
@@ -28,7 +28,7 @@ import org.opencds.cqf.fhir.utility.repository.ig.IgRepository;
  * database queries, and returning new instances of resources each time, rather than the same
  * instance in memory. * It effectively copies tests that were failing when swapping the behaviour,
  * and running them under these conditions.  In other words, these tests prove the changes to use
- * {@link HashSetForFhirResourcesAndCqlTypes} actually work.
+ * {@link CqlValueSet} actually work.
  */
 @SuppressWarnings({"java:S2699"})
 class MeasureEvaluationFreshInstancesTest {

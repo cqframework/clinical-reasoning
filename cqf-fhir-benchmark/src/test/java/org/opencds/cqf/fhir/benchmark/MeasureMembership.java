@@ -5,7 +5,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
-import java.util.function.Function;
+import kotlin.jvm.functions.Function1;
 import org.hl7.fhir.r4.model.IdType;
 import org.hl7.fhir.r4.model.Measure;
 import org.hl7.fhir.r4.model.MeasureReport;
@@ -107,8 +107,9 @@ public class MeasureMembership {
         }
 
         @Override
-        public <T> T evaluate(String subjectId, List<CheckedMeasure> measures, Function<SubjectCql, T> use) {
-            return use.apply(results.get(subjectId));
+        public <T> T evaluate(
+                String subjectId, List<CheckedMeasure> measures, Function1<? super SubjectCql, ? extends T> use) {
+            return use.invoke(results.get(subjectId));
         }
     }
 

@@ -1,6 +1,7 @@
 package org.opencds.cqf.fhir.cr.measure.constant;
 
 import java.sql.Date;
+import org.opencds.cqf.fhir.cr.measure.common.SupportingEvidenceDef;
 
 /*
 constants used on MeasureReport resources
@@ -47,6 +48,5 @@ public class MeasureReportConstants {
     public static final String RESOURCE_TYPE_ORGANIZATION = "Organization";
     public static final String RESOURCE_TYPE_LOCATION = "Location";
     public static final String RESOURCE_TYPE_PATIENT = "Patient";
-    public static final String EXT_SUPPORTING_EVIDENCE_URL =
-            "http://hl7.org/fhir/StructureDefinition/cqf-supportingEvidence";
+    public static final String EXT_SUPPORTING_EVIDENCE_URL = SupportingEvidenceDef.EXTENSION_URL;
 }

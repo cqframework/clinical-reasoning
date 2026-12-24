@@ -1,6 +1,7 @@
 package org.opencds.cqf.fhir.cr.measure;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -20,8 +21,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
-import org.hl7.fhir.instance.model.api.IIdType;
-import org.hl7.fhir.r4.model.IdType;
 import org.junit.jupiter.api.Test;
 import org.opencds.cqf.fhir.cr.measure.common.CodeDef;
 import org.opencds.cqf.fhir.cr.measure.common.ConceptDef;
@@ -45,8 +44,11 @@ class ArchitectureTest {
 
     private static final Path SOURCES = Path.of("src/main/java/org/opencds/cqf/fhir/cr/measure");
 
+    /** All stages between the definitions and the scores. */
+    private static final Path CORE = Path.of("../cqf-fhir-cr-measure/src/commonMain/kotlin");
+
     /** What a definition can be made of, besides collections of these and other definitions. */
-    private static final Set<Class<?>> VALUES = Set.of(String.class, boolean.class, IIdType.class);
+    private static final Set<Class<?>> VALUES = Set.of(String.class, boolean.class);
 
     /**
      * Results on a definition would tie the evaluation of all members together in memory. Everything
@@ -66,8 +68,8 @@ class ArchitectureTest {
         assertTrue(Modifier.isFinal(definition.getModifiers()), definition + " can be extended");
         assertTrue(Serializable.class.isAssignableFrom(definition), definition + " cannot be sent to another process");
         for (var field : definition.getDeclaredFields()) {
-            // Such as those that the coverage agent adds
-            if (!field.isSynthetic()) {
+            // Synthetic are those that the coverage agent adds, and a companion only has constants
+            if (!field.isSynthetic() && !field.getName().equals("Companion")) {
                 assertTrue(Modifier.isFinal(field.getModifiers()), field + " can be reassigned");
                 checkType(field.getGenericType(), field, checked);
             }
@@ -117,8 +119,8 @@ class ArchitectureTest {
                 null,
                 basis);
         var sde = new SdeDef("id", code, "Data");
-        var measure = new MeasureDef(
-                new IdType("Measure/1"), null, null, new ArrayList<>(List.of(group)), new ArrayList<>(List.of(sde)));
+        var measure =
+                new MeasureDef("Measure/1", null, null, new ArrayList<>(List.of(group)), new ArrayList<>(List.of(sde)));
 
         for (var definition : List.of(measure, group, population, stratifier, code)) {
             int collections = 0;
@@ -145,6 +147,12 @@ class ArchitectureTest {
                         + "|static final .*\\b(Atomic\\w+|ThreadLocal|ConcurrentHashMap)\\b"),
                 List.of(),
                 SOURCES);
+        // Those of a file, or of an object in it. Those of a class are indented the same as the latter.
+        assertNoMatch(
+                Pattern.compile("^(\\w+ )*(var|lateinit) |\\b(Atomic\\w+|ThreadLocal|ConcurrentHashMap)\\b"),
+                List.of(),
+                CORE);
+        assertNoMatchInObjects(Pattern.compile("^\\s+(\\w+ )*var |= *(mutable\\w+Of|ArrayList|\\w*Hash(Map|Set))\\b"));
     }
 
     /** A FHIR version is mapped to the definitions at the start, and from the scores at the end. */
@@ -155,7 +163,13 @@ class ArchitectureTest {
                         + "(for|convertToFhir)(Dstu3|R4)|FhirVersionEnum\\.(DSTU|R\\d)"),
                 List.of(),
                 SOURCES.resolve("common"),
-                SOURCES.resolve("pipeline"));
+                CORE);
+    }
+
+    /** What reads FHIR with a library stays outside, so that the core can run where there is none. */
+    @Test
+    void theCoreHasNoFhirLibrary() throws IOException {
+        assertNoMatch(Pattern.compile("ca\\.uhn|org\\.hl7\\.fhir|import java"), List.of(), CORE);
     }
 
     /**
@@ -203,11 +217,9 @@ class ArchitectureTest {
      */
     @Test
     void oneSubjectIsEvaluatedAtATimeAndInOrder() throws IOException {
-        assertNoMatch(Pattern.compile("SubjectMembership\\.classify\\("), List.of("MeasurePipeline.java"), SOURCES);
+        assertNoMatch(Pattern.compile("SubjectMembership\\.classify\\("), List.of("MeasurePipeline.kt"), SOURCES, CORE);
         assertNoMatch(
-                Pattern.compile("Map<String, ?(CqlEvaluationResult|MeasureCql|SubjectCql)>"),
-                List.of("EvaluationResultFormatter.java"),
-                SOURCES);
+                Pattern.compile("Map<String, ?(CqlEvaluationResult|MeasureCql|SubjectCql)>"), List.of(), SOURCES, CORE);
     }
 
     /** What is wrong with a measure is found before any subject is evaluated, and in one place. */
@@ -215,20 +227,45 @@ class ArchitectureTest {
     void measuresAreCheckedOnce() throws IOException {
         assertNoMatch(
                 Pattern.compile("\\.(checkLibrary|check)\\("),
-                List.of("MeasureSession.java", "MeasurePipeline.java", "MeasureChecks.java"),
-                SOURCES);
-        assertNoMatch(Pattern.compile("getResultType\\("), List.of("MeasureChecks.java"), SOURCES);
+                List.of("MeasureSession.kt", "MeasurePipeline.kt", "MeasureChecks.kt"),
+                SOURCES,
+                CORE);
+        assertNoMatch(
+                Pattern.compile("\\b(getResultType\\(|resultType\\b)"), List.of("MeasureChecks.kt"), SOURCES, CORE);
     }
 
     private static Path[] mainSources() throws IOException {
         try (var directories = Files.list(Path.of(".."))) {
             var modules = directories
-                    .map(directory -> directory.resolve("src/main"))
+                    .flatMap(directory -> Stream.of("main", "commonMain", "jvmMain", "jsMain")
+                            .map(sources -> directory.resolve("src").resolve(sources)))
                     .filter(Files::isDirectory)
                     .toArray(Path[]::new);
             assertTrue(modules.length > 1, "no other modules found");
             return modules;
         }
+    }
+
+    /** Checks the bodies of objects in the core, which exist once, unlike those of classes. */
+    private static void assertNoMatchInObjects(Pattern forbidden) throws IOException {
+        var body = Pattern.compile("(?m)^( *)[\\w ]*\\bobject\\b[^\\n=]*\\{\\n(.*?)^\\1\\}", Pattern.DOTALL);
+        int objects = 0;
+        try (Stream<Path> sources = Files.walk(CORE)) {
+            for (var source :
+                    sources.filter(file -> file.toString().endsWith(".kt")).toList()) {
+                for (var match = body.matcher(String.join("\n", Files.readAllLines(source))); match.find(); ) {
+                    objects++;
+                    // Deeper lines are in functions, whose variables are their own
+                    var members = "^" + match.group(1) + " {4}\\S.*";
+                    match.group(2)
+                            .lines()
+                            .filter(line -> line.matches(members))
+                            .forEach(line -> assertFalse(
+                                    forbidden.matcher(line).find(), source.getFileName() + ": " + line.strip()));
+                }
+            }
+        }
+        assertTrue(objects > 0, "no objects found");
     }
 
     private static void assertNoMatch(Pattern forbidden, List<String> except, Path... directories) throws IOException {
@@ -237,7 +274,7 @@ class ArchitectureTest {
         int files = 0;
         for (var directory : directories) {
             try (Stream<Path> sources = Files.walk(directory)) {
-                for (var source : sources.filter(file -> file.toString().endsWith(".java"))
+                for (var source : sources.filter(file -> file.toString().matches(".*\\.(java|kt)"))
                         .toList()) {
                     files++;
                     for (var line : Files.readAllLines(source)) {

@@ -6,7 +6,7 @@ import java.util.List;
 import org.hl7.fhir.instance.model.api.IBase;
 import org.hl7.fhir.instance.model.api.IBaseParameters;
 import org.hl7.fhir.instance.model.api.IBaseResource;
-import org.opencds.cqf.fhir.cr.measure.common.FhirModel;
+import org.opencds.cqf.fhir.cr.measure.common.BaseHapiFhirModel;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureDef;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureEvalType;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureReference;
@@ -52,7 +52,7 @@ public interface MeasureVersion<M extends IBaseResource, R extends IBaseResource
     // In between
 
     /** What evaluation asks about CQL values of the version. */
-    FhirModel model();
+    BaseHapiFhirModel model();
 
     // The way out
 

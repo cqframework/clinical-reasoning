@@ -24,7 +24,7 @@ import org.opencds.cqf.fhir.cql.RepositoryEngineFactoryProvider;
 import org.opencds.cqf.fhir.cr.measure.common.EvaluationPlan;
 import org.opencds.cqf.fhir.cr.measure.common.EvaluationPlan.PlannedMeasure;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureEvalType;
-import org.opencds.cqf.fhir.cr.measure.common.MeasureSession;
+import org.opencds.cqf.fhir.cr.measure.common.MeasureSessions;
 import org.opencds.cqf.fhir.cr.measure.pipeline.MeasurePipeline;
 import org.opencds.cqf.fhir.cr.measure.pipeline.ScoredReport;
 import org.opencds.cqf.fhir.utility.model.FhirModelResolverCache;
@@ -127,7 +127,7 @@ public final class MeasureService<M extends IBaseResource, R extends IBaseResour
         for (int i = 0; i < measures.size(); i++) {
             planned.add(new PlannedMeasure(definitions.get(i), version.libraryName(measures.get(i), repository)));
         }
-        return EvaluationPlan.of(
+        return MeasureSessions.plan(
                 planned, period, (Serializable) parameters, evalType, options.getSupportingEvidenceMode());
     }
 
@@ -139,7 +139,7 @@ public final class MeasureService<M extends IBaseResource, R extends IBaseResour
      */
     public MeasureRun<M, R> open(List<M> measures, EvaluationPlan plan, CqlEngine engine) {
         var parameters = cqlParameters((IBaseParameters) plan.parameters());
-        var session = new MeasureSession(plan, engine, version.model(), parameters);
+        var session = MeasureSessions.open(plan, engine, version.model(), parameters);
         return new MeasureRun<>(measures, plan, version, session, cql -> {});
     }
 

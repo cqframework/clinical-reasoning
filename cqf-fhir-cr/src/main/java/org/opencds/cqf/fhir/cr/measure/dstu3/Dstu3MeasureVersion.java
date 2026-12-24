@@ -30,11 +30,12 @@ import org.hl7.fhir.instance.model.api.IBaseParameters;
 import org.opencds.cqf.fhir.cr.measure.MeasureRequest;
 import org.opencds.cqf.fhir.cr.measure.MeasureVersion;
 import org.opencds.cqf.fhir.cr.measure.SubjectProviderOptions;
-import org.opencds.cqf.fhir.cr.measure.common.FhirModel;
+import org.opencds.cqf.fhir.cr.measure.common.BaseHapiFhirModel;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureDef;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureEvalType;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureReference;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureReportBuilder;
+import org.opencds.cqf.fhir.cr.measure.common.MeasureRequests;
 import org.opencds.cqf.fhir.cr.measure.common.SubjectProvider;
 import org.opencds.cqf.fhir.cr.measure.common.SupportingEvidenceDef;
 
@@ -42,12 +43,7 @@ import org.opencds.cqf.fhir.cr.measure.common.SupportingEvidenceDef;
 @SuppressWarnings("UnstableApiUsage")
 public final class Dstu3MeasureVersion implements MeasureVersion<Measure, MeasureReport> {
 
-    private static final FhirModel MODEL = new FhirModel() {
-        @Override
-        public FhirContext context() {
-            return FhirContext.forDstu3Cached();
-        }
-
+    private static final BaseHapiFhirModel MODEL = new BaseHapiFhirModel(FhirContext.forDstu3Cached()) {
         /** Every measure is about patients, and there are no rules for what a stratifier returns. */
         @Override
         public boolean hasPopulationBasis() {
@@ -130,7 +126,7 @@ public final class Dstu3MeasureVersion implements MeasureVersion<Measure, Measur
     /** DSTU3 speaks of patients. It accepts the codes for subjects too. */
     @Override
     public MeasureEvalType evalType(@Nullable String reportType, @Nullable String members) {
-        var evalType = MeasureEvalType.getEvalType(null, reportType, Collections.singletonList(members));
+        var evalType = MeasureRequests.evalType(reportType, Collections.singletonList(members));
         return switch (evalType) {
             case SUBJECT, PATIENT -> MeasureEvalType.PATIENT;
             case SUBJECTLIST, PATIENTLIST -> MeasureEvalType.PATIENTLIST;
@@ -154,7 +150,7 @@ public final class Dstu3MeasureVersion implements MeasureVersion<Measure, Measur
     }
 
     @Override
-    public FhirModel model() {
+    public BaseHapiFhirModel model() {
         return MODEL;
     }
 

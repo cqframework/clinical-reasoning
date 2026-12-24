@@ -322,7 +322,7 @@ Each layer has one job at one level of abstraction. If you need "and" to describ
 - May use extended domain representations for internal concerns (e.g., CQL evaluation results, stratification state)
 - Contains no version-specific FHIR imports
 - Throws domain exceptions, never HTTP exceptions
-- Lives in `common/` packages
+- Lives in `common/` packages, and for measure evaluation in the module `cqf-fhir-cr-measure`
 
 **5. FHIR Translation - Outbound (Denormalization)**
 
@@ -378,7 +378,7 @@ Everything that depends on the FHIR version is behind one interface, `MeasureVer
 
 #### Measure Evaluation Pipeline
 
-Data flows in one direction:
+Data flows in one direction. The steps from the definition to the score are the module `cqf-fhir-cr-measure`, and `cqf-fhir-cr` has both ends:
 
 ```
 Measure ─ def builder ─> MeasureDef ─ check ─> CheckedMeasure             (FHIR version → neutral)
@@ -396,6 +396,7 @@ ScoredMeasure ─ report builder ─> MeasureReport                           (n
 - **A subject is a resource of any type.** `Patient/1` is evaluated in the context `Patient`, and `Encounter/1` in `Encounter`. Expressions about the whole population, in the context `Unfiltered`, are evaluated along with each. They need an engine that sees everybody's data, so whoever divides a cohort has to provide for that.
 - **Definitions do not change.** `MeasureDef` and its parts describe the measure and never hold results.
 - **Only the ends know a FHIR version.** Membership, strata, totals and scores are the same for all versions. Report builders write down a `ScoredMeasure` and calculate nothing.
+- **The core has no FHIR library.** `cqf-fhir-cr-measure` is common Kotlin, for the JVM and JavaScript, and only depends on the CQL engine. It reads FHIR values as CQL returns them. What takes a library, such as writing a resource as JSON, is behind `FhirModel`, which `BaseHapiFhirModel` implements.
 - **No CQL value or FHIR resource crosses a stage.** Rows and totals are serializable, so a cohort can be divided between processes and the totals merged in any order.
 
 | Type | Role |
@@ -413,7 +414,9 @@ An `EvaluationError` has the stage, the subject if it concerns only one, and the
 
 CQL evaluates each population's criteria on its own. How populations relate, such as that only items in the denominator count in the numerator, is decided after that by `SubjectMembership`, and always as the measure's scoring requires. There is no option to turn this off. To see intermediate results, observe the CQL results with `MeasureRun.observedBy`, or have expressions reported with the supporting evidence extension.
 
-`ArchitectureTest` fails the build when a FHIR version gets a measure service of its own, a definition gets mutable state, a measure is checked or membership decided in another place, the core depends on a FHIR version, or a report builder depends on evaluation. `SplitInvarianceTest` checks that merged parts give the same report as the whole, `MeasureChecksTest` which types are accepted, and `QICoreMeasureTest` evaluates a measure whose CQL uses QICore.
+`ArchitectureTest` fails the build when a FHIR version gets a measure service of its own, a definition gets mutable state, a measure is checked or membership decided in another place, the core depends on a FHIR version or library, or a report builder depends on evaluation. `SplitInvarianceTest` checks that merged parts give the same report as the whole, `MeasureChecksTest` which types are accepted, and `QICoreMeasureTest` evaluates a measure whose CQL uses QICore.
+
+How subjects are counted and scored is tested in `cqf-fhir-cr-measure`, on the JVM and on Node.js, with CQL values that the tests write themselves. Measures with real CQL and FHIR resources are tested in `cqf-fhir-cr`, where `FhirValuesContractTest` checks that the hand-written values are like those that CQL evaluation makes. Run the former with `./gradlew :cqf-fhir-cr-measure:allTests`. After a change to its npm dependencies, run `./gradlew kotlinUpgradeYarnLock` and commit `kotlin-js-store/yarn.lock`.
 
 #### Error Architecture
 

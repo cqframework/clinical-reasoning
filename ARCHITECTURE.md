@@ -85,6 +85,7 @@ Services like `MeasureService` and CRMI services like `R4ReleaseService` accept 
 cqf-fhir-bom/          Bill of Materials for downstream dependency management
 cqf-fhir-utility/      FHIR utilities, IRepository API, repository implementations
 cqf-fhir-cql/          FHIR ↔ CQL interop (library resolution, CQL evaluation via Repository)
+cqf-fhir-cr-measure/   Domain core of measure evaluation, in common Kotlin without HAPI FHIR
 cqf-fhir-cr/           Operation implementations ($evaluate-measure, $apply, etc.)
 cqf-fhir-cr-spring/    Base Spring configuration for clinical reasoning (not HAPI-specific)
 cqf-fhir-cr-hapi/      HAPI FHIR integration: provider registration, Spring configs, JPA wiring
@@ -92,7 +93,7 @@ cqf-fhir-cr-cli/       CLI transport adapter (Spring Boot fat JAR)
 cqf-fhir-test/         Test utilities and fixtures for clinical reasoning operations
 ```
 
-**Domain core** refers to version-agnostic logic and types that have no dependency on a specific FHIR version or transport mechanism. The boundary is architectural, not organizational: if code imports version-specific FHIR types or transport types, it is outside the domain core. Today this logic lives in `common` packages within `cqf-fhir-cr` and in shared abstractions in `cqf-fhir-utility` and `cqf-fhir-cql`. A cleaner separation, e.g. extracting `measure` and `plandefinition` common code into dedicated packages, is a standing goal. When evaluating whether code belongs in the domain core, apply the key invariants below.
+**Domain core** refers to version-agnostic logic and types that have no dependency on a specific FHIR version or transport mechanism. The boundary is architectural, not organizational: if code imports version-specific FHIR types or transport types, it is outside the domain core. For measure evaluation it is the module `cqf-fhir-cr-measure`. For other operations it lives in `common` packages within `cqf-fhir-cr` and in shared abstractions in `cqf-fhir-utility` and `cqf-fhir-cql`. A cleaner separation, e.g. extracting `plandefinition` common code in the same way, is a standing goal. When evaluating whether code belongs in the domain core, apply the key invariants below.
 
 ## Operation Pipeline
 

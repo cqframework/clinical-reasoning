@@ -20,7 +20,7 @@ import org.opencds.cqf.fhir.cql.VersionedIdentifiers;
 import org.opencds.cqf.fhir.cr.measure.MeasureRequest;
 import org.opencds.cqf.fhir.cr.measure.MeasureVersion;
 import org.opencds.cqf.fhir.cr.measure.SubjectProviderOptions;
-import org.opencds.cqf.fhir.cr.measure.common.FhirModel;
+import org.opencds.cqf.fhir.cr.measure.common.BaseHapiFhirModel;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureDef;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureEvalType;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureReference;
@@ -35,12 +35,7 @@ import org.opencds.cqf.fhir.utility.search.Searches;
 @SuppressWarnings("UnstableApiUsage")
 public final class R4MeasureVersion implements MeasureVersion<Measure, MeasureReport> {
 
-    private static final FhirModel MODEL = new FhirModel() {
-        @Override
-        public FhirContext context() {
-            return FhirContext.forR4Cached();
-        }
-
+    private static final BaseHapiFhirModel MODEL = new BaseHapiFhirModel(FhirContext.forR4Cached()) {
         @Override
         public boolean hasPopulationBasis() {
             return true;
@@ -105,7 +100,7 @@ public final class R4MeasureVersion implements MeasureVersion<Measure, MeasureRe
     }
 
     @Override
-    public FhirModel model() {
+    public BaseHapiFhirModel model() {
         return MODEL;
     }
 

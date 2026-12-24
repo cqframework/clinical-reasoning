@@ -21,6 +21,8 @@ include("cqf-fhir-test")
 
 include("cqf-fhir-cql")
 
+include("cqf-fhir-cr-measure")
+
 include("cqf-fhir-cr")
 
 include("cqf-fhir-bom")

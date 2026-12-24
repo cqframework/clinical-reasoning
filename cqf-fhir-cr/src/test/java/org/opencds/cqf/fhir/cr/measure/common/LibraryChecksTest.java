@@ -55,7 +55,7 @@ class LibraryChecksTest {
 
     @Test
     void cleanLibrary_withNoValueSets_passes() {
-        when(libraryManager.resolveLibrary(eq(LIB_A), anyList())).thenReturn(compiledWithoutValueSets());
+        when(libraryManager.resolveLibrary(eq(LIB_A), anyList(), any())).thenReturn(compiledWithoutValueSets());
 
         var failed = subject.checkLibrary(LIB_A, environment);
 
@@ -67,7 +67,7 @@ class LibraryChecksTest {
     void fatalCompileError_flagsLibraryAndRecordsError() {
         var compileError = new CqlSemanticException(
                 "symbol foo not defined", null, CqlCompilerException.ErrorSeverity.Error, null);
-        when(libraryManager.resolveLibrary(eq(LIB_A), anyList())).thenAnswer(inv -> {
+        when(libraryManager.resolveLibrary(eq(LIB_A), anyList(), any())).thenAnswer(inv -> {
             List<CqlCompilerException> errors = inv.getArgument(1);
             errors.add(compileError);
             return compiledWithoutValueSets();
@@ -84,7 +84,7 @@ class LibraryChecksTest {
         var warning =
                 new CqlSemanticException("deprecated function", null, CqlCompilerException.ErrorSeverity.Warning, null);
         var info = new CqlSemanticException("info note", null, CqlCompilerException.ErrorSeverity.Info, null);
-        when(libraryManager.resolveLibrary(eq(LIB_A), anyList())).thenAnswer(inv -> {
+        when(libraryManager.resolveLibrary(eq(LIB_A), anyList(), any())).thenAnswer(inv -> {
             List<CqlCompilerException> errors = inv.getArgument(1);
             errors.add(warning);
             errors.add(info);
@@ -98,7 +98,7 @@ class LibraryChecksTest {
 
     @Test
     void unresolvableValueSet_flagsLibraryAndRecordsError() {
-        when(libraryManager.resolveLibrary(eq(LIB_A), anyList()))
+        when(libraryManager.resolveLibrary(eq(LIB_A), anyList(), any()))
                 .thenReturn(compiledWithValueSets("http://example.com/ValueSet/missing"));
         when(terminologyProvider.expand(any(ValueSetInfo.class)))
                 .thenThrow(
@@ -112,7 +112,7 @@ class LibraryChecksTest {
 
     @Test
     void resolveLibraryThrowing_fallsThroughToRuntime() {
-        when(libraryManager.resolveLibrary(eq(LIB_A), anyList()))
+        when(libraryManager.resolveLibrary(eq(LIB_A), anyList(), any()))
                 .thenThrow(new IllegalStateException("hard library-resolution failure"));
 
         var failed = subject.checkLibrary(LIB_A, environment);
@@ -123,7 +123,7 @@ class LibraryChecksTest {
 
     @Test
     void firstValueSetFailure_shortCircuitsRemainingChecks() {
-        when(libraryManager.resolveLibrary(eq(LIB_A), anyList()))
+        when(libraryManager.resolveLibrary(eq(LIB_A), anyList(), any()))
                 .thenReturn(compiledWithValueSets(
                         "http://example.com/ValueSet/missing-1", "http://example.com/ValueSet/missing-2"));
         when(terminologyProvider.expand(any(ValueSetInfo.class)))
@@ -144,7 +144,7 @@ class LibraryChecksTest {
         library.setValueSets(valueSets);
         var compiled = new CompiledLibrary();
         compiled.setLibrary(library);
-        when(libraryManager.resolveLibrary(eq(LIB_A), anyList())).thenReturn(compiled);
+        when(libraryManager.resolveLibrary(eq(LIB_A), anyList(), any())).thenReturn(compiled);
 
         var failed = subject.checkLibrary(LIB_A, environment);
 

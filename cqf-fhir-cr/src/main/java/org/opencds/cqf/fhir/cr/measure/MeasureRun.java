@@ -9,6 +9,7 @@ import org.opencds.cqf.cql.engine.execution.CqlEngine;
 import org.opencds.cqf.fhir.cr.measure.common.EvaluationPlan;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureEvalType;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureReportType;
+import org.opencds.cqf.fhir.cr.measure.common.MeasureRequests;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureSession;
 import org.opencds.cqf.fhir.cr.measure.common.SubjectCql;
 import org.opencds.cqf.fhir.cr.measure.pipeline.MeasureAccumulator;
@@ -44,7 +45,8 @@ public final class MeasureRun<M extends IBaseResource, R extends IBaseResource> 
         this.version = version;
         this.session = session;
         this.observer = observer;
-        this.pipeline = new MeasurePipeline(session, plan.evalType(), plan.evidenceMode(), version.model(), observer);
+        this.pipeline =
+                new MeasurePipeline(session, plan.evalType(), plan.evidenceMode(), version.model(), observer::accept);
     }
 
     /**
@@ -73,8 +75,10 @@ public final class MeasureRun<M extends IBaseResource, R extends IBaseResource> 
      */
     public List<ScoredReport<R>> reports(Iterable<String> subjects) {
         var reports = new ArrayList<ScoredReport<R>>();
-        pipeline.evaluate(subjects, (subject, scored) -> reports.addAll(write(subject, scored)));
-        return reports;
+        return MeasureRequests.checked(() -> {
+            pipeline.evaluate(subjects, (subject, scored) -> reports.addAll(write(subject, scored)));
+            return reports;
+        });
     }
 
     /** The first report, or one that is about nobody if there are no subjects. */
@@ -89,12 +93,12 @@ public final class MeasureRun<M extends IBaseResource, R extends IBaseResource> 
      * merged}, and the reports are written once.
      */
     public List<MeasureAccumulator> totals(Iterable<String> subjects) {
-        return pipeline.totals(subjects);
+        return MeasureRequests.checked(() -> pipeline.totals(subjects));
     }
 
     /** One report for each measure, about all the subjects that are in the totals. */
     public List<ScoredReport<R>> reportsOf(List<MeasureAccumulator> totals) {
-        return write(null, MeasurePipeline.score(totals));
+        return MeasureRequests.checked(() -> write(null, MeasurePipeline.score(totals)));
     }
 
     private List<ScoredReport<R>> write(@Nullable String subject, List<ScoredMeasure> scored) {
@@ -107,7 +111,7 @@ public final class MeasureRun<M extends IBaseResource, R extends IBaseResource> 
                                     measures.get(i),
                                     scored.get(i),
                                     reportTypeOf(plan.evalType()),
-                                    session.reportPeriods().get(i),
+                                    session.getReportPeriods().get(i),
                                     subject)));
         }
         return reports;

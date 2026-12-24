@@ -14,25 +14,30 @@ import org.opencds.cqf.cql.engine.runtime.DateTime;
 import org.opencds.cqf.cql.engine.runtime.Interval;
 import org.opencds.cqf.cql.engine.runtime.Precision;
 import org.opencds.cqf.fhir.cql.Engines;
-import org.opencds.cqf.fhir.cql.LibraryEngine;
 import org.opencds.cqf.fhir.cql.engine.parameters.CqlFhirParametersConverter;
-import org.opencds.cqf.fhir.cr.measure.common.CqlPlan.PlannedMeasure;
-import org.opencds.cqf.fhir.cr.measure.common.CqlPlan.PlannedPeriod;
+import org.opencds.cqf.fhir.cr.measure.common.EvaluationPlan.PlannedMeasure;
+import org.opencds.cqf.fhir.cr.measure.common.EvaluationPlan.PlannedPeriod;
 
-/** Makes plans, and opens sessions for them that evaluate CQL through a {@link LibraryEngine}. */
+/** Makes plans, and opens sessions for them on an engine. */
 public final class MeasureSessions {
 
     private MeasureSessions() {}
 
     /** @param period of {@link DateTime}s, or null for the default of the CQL */
-    public static CqlPlan plan(
-            List<PlannedMeasure> measures, @Nullable Interval period, @Nullable Serializable parameters) {
+    public static EvaluationPlan plan(
+            List<PlannedMeasure> measures,
+            @Nullable Interval period,
+            @Nullable Serializable parameters,
+            MeasureEvalType evalType,
+            SupportingEvidenceMode evidenceMode) {
         var now = MeasureProcessorTimeUtils.getZonedTimeZoneForEval(period);
-        return new CqlPlan(
+        return new EvaluationPlan(
                 List.copyOf(measures),
                 period == null ? null : toPlanned(period),
                 (now == null ? ZonedDateTime.now() : now).toString(),
-                parameters);
+                parameters,
+                evalType,
+                evidenceMode);
     }
 
     /**
@@ -42,7 +47,7 @@ public final class MeasureSessions {
      * @param parameters the plan's, as values for CQL
      */
     public static MeasureSession open(
-            CqlPlan plan, CqlEngine engine, LibraryEngine libraryEngine, Map<String, Object> parameters) {
+            EvaluationPlan plan, CqlEngine engine, BaseHapiFhirModel model, Map<String, Object> parameters) {
         var requested = periodOf(plan);
         var libraries = plan.measures().stream()
                 .map(measure -> new VersionedIdentifier().withId(measure.library()))
@@ -51,34 +56,21 @@ public final class MeasureSessions {
                 requested,
                 engine,
                 libraries.stream().distinct().toList(),
-                plan.definitions().stream()
-                        .map(measure -> Objects.requireNonNullElse(measure.url(), "Unknown Measure URL"))
+                plan.measures().stream()
+                        .map(measure ->
+                                Objects.requireNonNullElse(measure.definition().url(), "Unknown Measure URL"))
                         .toList(),
                 parameters);
-        var evaluationDateTime = ZonedDateTime.parse(plan.evaluationDateTime());
-        var converter = Engines.getCqlFhirParametersConverter(
-                libraryEngine.getRepository().fhirContext());
-        var isOnlyGroup = periods.groups().size() == 1;
-        var groups = periods.groups().stream()
-                .map(group -> new LibraryGroup(
-                        group.libraries(),
-                        isOnlyGroup ? Map.of() : converter.toCqlParameters(group.parameters()),
-                        (evaluated, subjectId) -> libraryEngine.getEvaluationResult(
-                                evaluated,
-                                subjectId,
-                                null,
-                                group.parameters(),
-                                null,
-                                null,
-                                converter,
-                                evaluationDateTime,
-                                engine)))
+        var converter = Engines.getCqlFhirParametersConverter(model.context());
+        var batches = periods.groups().stream()
+                .map(group -> new LibraryBatch(group.libraries(), converter.toCqlParameters(group.parameters())))
                 .toList();
         var reportPeriods = new ArrayList<Interval>();
         for (var library : libraries) {
             reportPeriods.add(requested != null ? requested : toInterval(periods.periodOf(library), converter));
         }
-        return new MeasureSession(plan, engine, reportPeriods, groups);
+        return new MeasureSession(
+                plan, engine, model, ZonedDateTime.parse(plan.evaluationDateTime()), reportPeriods, batches);
     }
 
     @Nullable
@@ -101,7 +93,7 @@ public final class MeasureSessions {
 
     /** The plan's period, or null for the default of the CQL. */
     @Nullable
-    public static Interval periodOf(CqlPlan plan) {
+    public static Interval periodOf(EvaluationPlan plan) {
         var period = plan.period();
         if (period == null) {
             return null;

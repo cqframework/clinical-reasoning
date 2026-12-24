@@ -6,7 +6,7 @@ import org.opencds.cqf.fhir.cr.measure.common.JvmSerializable
 import org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType
 
 /**
- * One member's results for one measure, as keys, flags and numbers. It holds no CQL values or FHIR
+ * One subject's results for one measure, as keys, flags and numbers. It holds no CQL values or FHIR
  * objects, so it can be stored, or sent to another process to be aggregated.
  *
  * Lists are in the order of the measure's definition: a group result for each group, and a
@@ -21,25 +21,25 @@ data class MeasureResult(
     @get:JvmName("details") val details: IndividualDetails?,
 ) : JvmSerializable {
 
-    /** @param members for each population, only for subject lists, or else empty */
+    /** @param listed for each population, only for subject lists, or else empty */
     data class GroupResult(
         @get:JvmName("items") val items: List<ItemRow>,
         @get:JvmName("observations") val observations: List<ObservationRow>,
         @get:JvmName("stratifiers") val stratifiers: List<StratifierResult>,
-        @get:JvmName("members") val members: List<Members>,
+        @get:JvmName("listed") val listed: List<Listed>,
     ) : JvmSerializable
 
     /**
-     * Who and what a population or stratum contains.
+     * Who and what a subject list names in a population or stratum.
      *
      * @param resources references to the items that are resources
      */
-    data class Members(
+    data class Listed(
         @get:JvmName("subjects") val subjects: Set<String>,
         @get:JvmName("resources") val resources: List<String>,
     ) : JvmSerializable {
         internal companion object {
-            val NONE = Members(emptySet(), emptyList())
+            val NONE = Listed(emptySet(), emptyList())
         }
     }
 
@@ -83,22 +83,22 @@ data class MeasureResult(
         @get:JvmName("strata") val strata: List<StratumRow>,
     ) : JvmSerializable
 
-    /** The member's part of one stratum. */
+    /** The subject's part of one stratum. */
     data class StratumRow(
         @get:JvmName("values") val values: Set<StratumValue>,
         @get:JvmName("populations") val populations: List<StratumPopulationRow>,
     ) : JvmSerializable
 
     /**
-     * @param count how many times the member counts in the stratum's population
+     * @param count how many times the subject counts in the stratum's population
      * @param criteriaItems for a criteria stratifier, the items behind the count, or else empty
-     * @param members only for subject lists, or else empty
+     * @param listed only for subject lists, or else empty
      */
     data class StratumPopulationRow(
         @get:JvmName("count") val count: Int,
         @get:JvmName("criteriaItems") val criteriaItems: Set<String>,
         @get:JvmName("observations") val observations: List<ObservedValue>,
-        @get:JvmName("members") val members: Members,
+        @get:JvmName("listed") val listed: Listed,
     ) : JvmSerializable
 
     /**
@@ -121,7 +121,7 @@ data class MeasureResult(
      * A distinct supplemental data value.
      *
      * @param sde the position of the supplemental data element in its measure
-     * @param count how many times the member has the value
+     * @param count how many times the subject has the value
      * @param resource set when the value is a resource
      */
     data class SdeRow(
@@ -143,7 +143,7 @@ data class MeasureResult(
     ) : JvmSerializable
 
     internal companion object {
-        /** For a member about whom nothing is known but these. */
+        /** For a subject about whom nothing is known but these. */
         fun ofErrors(errors: List<EvaluationError>) =
             MeasureResult(emptyList(), emptyList(), errors, null)
     }

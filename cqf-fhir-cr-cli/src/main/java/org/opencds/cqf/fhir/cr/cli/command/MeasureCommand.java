@@ -27,7 +27,6 @@ import org.opencds.cqf.fhir.cr.measure.MeasureService;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureEvalType;
 import org.opencds.cqf.fhir.cr.measure.common.SubjectCql;
 import org.opencds.cqf.fhir.cr.measure.helper.DateHelper;
-import org.opencds.cqf.fhir.cr.measure.pipeline.MemberResults;
 import org.opencds.cqf.fhir.cr.measure.r4.R4MeasureVersion;
 import picocli.CommandLine.ArgGroup;
 import picocli.CommandLine.Command;
@@ -111,18 +110,16 @@ public class MeasureCommand implements Callable<Integer> {
         // The same for every subject, so done once. Subjects are evaluated as the stream is consumed.
         var measures = List.of(measure);
         var period = start == null || end == null ? null : DateHelper.buildMeasurementPeriodInterval(start, end);
-        var plan = service.plan(measures, period, new Parameters());
-        var session = service.open(plan, engine);
-        var reports = service.reports(measures, plan, MeasureEvalType.SUBJECT, session);
+        var plan = service.plan(measures, period, new Parameters(), MeasureEvalType.SUBJECT);
+        var run = service.open(measures, plan, engine);
 
         var measureResults = subjectContexts
                 .map(sc -> {
-                    var members = MemberResults.evaluatedBy(session, List.of(sc.subjectId()));
-                    if (txtOutput != null) {
-                        members = members.onEach(cql -> writeCqlResultsToFile(cql, sc.value(), txtOutput));
-                    }
+                    var observed = txtOutput == null
+                            ? run
+                            : run.observedBy(cql -> writeCqlResultsToFile(cql, sc.value(), txtOutput));
                     return new SubjectAndReport(
-                            sc.value(), reports.first(members).report());
+                            sc.value(), observed.first(List.of(sc.subjectId())).report());
                 })
                 .map(sr -> {
                     if (reportOutput != null) {

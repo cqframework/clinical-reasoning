@@ -5,7 +5,7 @@ import org.opencds.cqf.cql.engine.util.Date
 import org.opencds.cqf.fhir.cr.measure.common.JvmSerializable
 
 /**
- * What only individual reports show: why a member is in each population. It is kept apart from the
+ * What only individual reports show: why a subject is in each population. It is kept apart from the
  * membership rows, which are the same for every kind of report.
  *
  * @param groups by group and then population, in the order of the measure's definition
@@ -22,7 +22,8 @@ data class IndividualDetails(
     /**
      * @param evaluatedReferences the resources that the criteria used
      * @param evidence the results of the population's supporting evidence, in its order, each
-     *   encoded by an [EvidenceEncoder], or null if it cannot be shown
+     *   encoded by a [FhirModel][org.opencds.cqf.fhir.cr.measure.common.FhirModel], or null if it
+     *   cannot be shown
      */
     data class PopulationDetails(
         @get:JvmName("evaluatedReferences") val evaluatedReferences: Set<String>,

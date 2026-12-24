@@ -7,12 +7,12 @@ import org.opencds.cqf.fhir.cr.measure.common.EvaluationError.Stage
 private val logger = KotlinLogging.logger {}
 
 /**
- * What went wrong for one member and measure. A failure costs the member only the part that failed,
- * and never reaches the other members.
+ * What went wrong for one subject and measure. A failure costs the subject only the part that
+ * failed, and never reaches the other subjects.
  *
- * @param earlier errors from before the member's rows are made
+ * @param earlier errors from CQL
  */
-internal class MemberErrors(private val subjectId: String, earlier: List<EvaluationError>) {
+internal class SubjectErrors(private val subjectId: String, earlier: List<EvaluationError>) {
 
     private val errors = earlier.toMutableList()
 

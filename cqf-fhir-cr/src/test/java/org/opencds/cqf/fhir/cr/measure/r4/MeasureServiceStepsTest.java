@@ -15,7 +15,6 @@ import org.opencds.cqf.fhir.cr.measure.MeasureEvaluationOptions;
 import org.opencds.cqf.fhir.cr.measure.MeasureService;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureEvalType;
 import org.opencds.cqf.fhir.cr.measure.common.SubjectCql;
-import org.opencds.cqf.fhir.cr.measure.pipeline.MemberResults;
 
 /** How a caller with an engine of its own takes subjects through the pipeline. */
 class MeasureServiceStepsTest {
@@ -24,7 +23,7 @@ class MeasureServiceStepsTest {
 
     @ParameterizedTest
     @CsvSource({"SUBJECT, INDIVIDUAL", "SUBJECTLIST, SUBJECTLIST", "POPULATION, SUMMARY"})
-    void aSessionEvaluatesWhatWasPlanned(MeasureEvalType evalType, MeasureReportType reportType) {
+    void aRunEvaluatesWhatWasPlanned(MeasureEvalType evalType, MeasureReportType reportType) {
         var repository =
                 MultiMeasure.given().repositoryFor("MinimalMeasureEvaluation").getRepository();
         var service =
@@ -33,10 +32,8 @@ class MeasureServiceStepsTest {
         var measures =
                 List.of(repository.read(Measure.class, new IdType("Measure", "MinimalCohortBooleanBasisSingleGroup")));
 
-        var plan = service.plan(measures, null, null);
-        var session = service.open(plan, engine);
-        var members = MemberResults.evaluatedBy(session, List.of(SUBJECT_ID));
-        var reports = service.reports(measures, plan, evalType, session).all(members);
+        var plan = service.plan(measures, null, null, evalType);
+        var reports = service.open(measures, plan, engine).reports(List.of(SUBJECT_ID));
 
         assertEquals(1, reports.size());
         var report = reports.get(0).report();
@@ -56,11 +53,9 @@ class MeasureServiceStepsTest {
         var measures =
                 List.of(repository.read(Measure.class, new IdType("Measure", "MinimalCohortBooleanBasisSingleGroup")));
 
-        var plan = service.plan(measures, null, null);
+        var plan = service.plan(measures, null, null, MeasureEvalType.POPULATION);
         var seen = new ArrayList<SubjectCql>();
-        var session = service.open(plan, engine);
-        var members = MemberResults.evaluatedBy(session, List.of(SUBJECT_ID)).onEach(seen::add);
-        service.reports(measures, plan, MeasureEvalType.POPULATION, session).all(members);
+        service.open(measures, plan, engine).observedBy(seen::add).reports(List.of(SUBJECT_ID));
 
         assertEquals(1, seen.size());
         assertEquals(SUBJECT_ID, seen.get(0).subjectId());

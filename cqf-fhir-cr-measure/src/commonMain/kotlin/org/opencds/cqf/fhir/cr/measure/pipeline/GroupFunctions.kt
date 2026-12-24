@@ -4,13 +4,15 @@ import org.opencds.cqf.cql.engine.runtime.ClassInstance
 import org.opencds.cqf.cql.engine.runtime.Integer
 import org.opencds.cqf.cql.engine.runtime.String as CqlString
 import org.opencds.cqf.cql.engine.util.createIdentityHashMap
-import org.opencds.cqf.fhir.cr.measure.common.CqlEvaluationResult
 import org.opencds.cqf.fhir.cr.measure.common.EvaluationResultFormatter
 import org.opencds.cqf.fhir.cr.measure.common.FunctionResultEntry
 import org.opencds.cqf.fhir.cr.measure.common.GroupDef
 import org.opencds.cqf.fhir.cr.measure.common.ItemFunctions
+import org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType.DENOMINATOR
 import org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType.INITIALPOPULATION
 import org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType.MEASUREOBSERVATION
+import org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType.NUMERATOR
+import org.opencds.cqf.fhir.cr.measure.common.MeasureScoring
 import org.opencds.cqf.fhir.cr.measure.common.MeasureValidationException
 import org.opencds.cqf.fhir.cr.measure.common.ObservationEntry
 import org.opencds.cqf.fhir.cr.measure.common.PopulationDef
@@ -20,15 +22,11 @@ import org.opencds.cqf.fhir.cr.measure.common.SubjectMembership
 import org.opencds.cqf.fhir.cr.measure.common.reference
 
 /**
- * What the functions of a group returned for one member's items. They are called after membership
+ * What the functions of a group returned for one subject's items. They are called after membership
  * is decided, and only for the items that count.
  */
 internal class GroupFunctions
-private constructor(
-    private val group: GroupDef,
-    private val subjectType: String,
-    private val results: CqlEvaluationResult,
-) {
+private constructor(private val group: GroupDef, private val current: SubjectMeasure) {
     /** @param references to the resources that the function read */
     class Observations(val entries: List<ObservationEntry>, val references: Set<String>)
 
@@ -66,7 +64,7 @@ private constructor(
 
     /**
      * Gives each item of the initial population its value, which all the others are within. A
-     * component that is not a function has one value for the member, which is the result of the
+     * component that is not a function has one value for the subject, which is the result of the
      * expression itself.
      */
     private fun stratify(stratifier: StratifierDef, functions: ItemFunctions) {
@@ -91,15 +89,16 @@ private constructor(
             checkNotNull(population?.expression) {
                 "PopulationDef criteria reference: expression name is missing for continuous variable observation"
             }
+        val results = current.results
         val result =
             results[expression]
                 ?: throw MeasureValidationException(
                     "Could not find expression result for expression: $expression. Available expressions: ${results.expressionResults.map { it.expressionName }}"
                 )
-        return SubjectMembership.criteriaItems(subjectType, result, results)
+        return SubjectMembership.criteriaItems(current.subjectType, result, results)
     }
 
-    /** A function about the member as a whole has no parameter. */
+    /** A function about the subject as a whole has no parameter. */
     private fun argument(item: Any?): Any? = if (group.isBooleanBasis) null else item
 
     /** CQL can only return a string or an integer here, and never a FHIR Quantity. */
@@ -121,20 +120,20 @@ private constructor(
         private val NOTHING_OBSERVED = Observations(emptyList(), emptySet())
 
         /**
-         * Calls the functions, which is only possible during the member's turn.
+         * Calls the functions, which is only possible while the subject is being evaluated.
          *
          * @param functions null if none can be called, and then nothing is observed
          */
         fun call(
             group: GroupDef,
-            subjectType: String,
-            results: CqlEvaluationResult,
+            current: SubjectMeasure,
             membership: SubjectMembership,
             functions: ItemFunctions?,
         ): GroupFunctions {
-            val returned = GroupFunctions(group, subjectType, results)
-            if (functions != null) {
-                for (observation in group.getPopulationDefs(MEASUREOBSERVATION)) {
+            val returned = GroupFunctions(group, current)
+            // Nothing is asked about a group whose criteria are wrong
+            if (functions != null && membership !== SubjectMembership.NONE) {
+                for (observation in observationsThatCount(group)) {
                     returned.observations[observation] =
                         returned.observe(observation, membership, functions)
                 }
@@ -143,6 +142,22 @@ private constructor(
                     .forEach { returned.stratify(it, functions) }
             }
             return returned
+        }
+
+        /** A ratio needs one for each of its sides, which refer to different populations. */
+        private fun observationsThatCount(group: GroupDef): List<PopulationDef> {
+            val observations = group.getPopulationDefs(MEASUREOBSERVATION)
+            return when (group.measureScoring) {
+                MeasureScoring.RATIO -> {
+                    val sides =
+                        listOf(NUMERATOR, DENOMINATOR).mapNotNull {
+                            group.findRatioObservationPopulationDef(observations, it)
+                        }
+                    if (sides.size == 2) sides else emptyList()
+                }
+                MeasureScoring.CONTINUOUSVARIABLE -> observations
+                else -> emptyList()
+            }
         }
     }
 }

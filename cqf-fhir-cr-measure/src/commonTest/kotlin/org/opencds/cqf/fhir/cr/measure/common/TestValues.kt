@@ -51,5 +51,11 @@ fun encounter(id: String?): ClassInstance = fhir("Encounter", "id" to id)
 object TestModel : FhirModel {
     override fun isResource(value: ClassInstance): Boolean = value.isAnyResource
 
+    override fun isResourceType(name: String): Boolean = name in RESOURCE_TYPES
+
+    override fun hasPopulationBasis(): Boolean = true
+
+    override fun encodeEvidence(evidence: SupportingEvidenceDef, result: Any?): String? = null
+
     override fun toJson(resource: ClassInstance): String = "JSON of ${resource.reference}"
 }

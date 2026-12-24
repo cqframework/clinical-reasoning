@@ -28,8 +28,9 @@ import org.opencds.cqf.cql.engine.runtime.ClassInstance;
 import org.opencds.cqf.cql.engine.runtime.Code;
 import org.opencds.cqf.cql.engine.runtime.Value;
 import org.opencds.cqf.fhir.cql.Engines;
+import org.opencds.cqf.fhir.cr.measure.common.BaseHapiFhirModel;
 import org.opencds.cqf.fhir.cr.measure.common.CqlValueSet;
-import org.opencds.cqf.fhir.cr.measure.common.HapiFhirModel;
+import org.opencds.cqf.fhir.cr.measure.common.SupportingEvidenceDef;
 
 /**
  * The pipeline reads FHIR values as CQL evaluation makes them, without a FHIR library, and its own
@@ -42,7 +43,7 @@ class FhirValuesContractTest {
     private record Version(FhirContext context, FhirModelResolver<?, ?, ?, ?, ?, ?, ?, ?> resolver, FhirValues values) {
 
         Version(FhirContext context, FhirModelResolver<?, ?, ?, ?, ?, ?, ?, ?> resolver) {
-            this(context, resolver, new FhirValues(new HapiFhirModel(context)));
+            this(context, resolver, new FhirValues(model(context)));
         }
 
         Value cql(IBase value) {
@@ -53,6 +54,21 @@ class FhirValuesContractTest {
         public String toString() {
             return context.getVersion().getVersion().name();
         }
+    }
+
+    /** The rules of the versions make no difference here. */
+    private static BaseHapiFhirModel model(FhirContext context) {
+        return new BaseHapiFhirModel(context) {
+            @Override
+            public boolean hasPopulationBasis() {
+                return true;
+            }
+
+            @Override
+            public String encodeEvidence(SupportingEvidenceDef evidence, Object result) {
+                return null;
+            }
+        };
     }
 
     private static final Version DSTU3 = new Version(FhirContext.forDstu3Cached(), new Dstu3FhirModelResolver());
@@ -307,6 +323,6 @@ class FhirValuesContractTest {
     private static String json(Version version, IBase resource) {
         var described = version.values().describe(version.cql(resource)).getResource();
         assertNotNull(described);
-        return new HapiFhirModel(version.context()).toJson(described);
+        return model(version.context()).toJson(described);
     }
 }

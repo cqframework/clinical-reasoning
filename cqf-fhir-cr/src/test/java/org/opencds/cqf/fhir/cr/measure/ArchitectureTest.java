@@ -182,9 +182,7 @@ class ArchitectureTest {
                 Pattern.compile("CqlEvaluationResult|CqlExpressionValue|ClassInstance|MeasureScoreCalculator|"
                         + "MeasureSession|SubjectCql|MeasureAccumulator|MeasurePipeline|MeasureScorer"),
                 List.of(
-                        // These tell the pipeline about CQL values of their version
-                        "R4PopulationBasisValidator.java",
-                        "Dstu3PopulationBasisValidator.java",
+                        // Shows CQL values as the version does
                         "R4SupportingEvidenceExtension.java"),
                 SOURCES.resolve("r4"),
                 SOURCES.resolve("dstu3"));
@@ -213,15 +211,27 @@ class ArchitectureTest {
     }
 
     /**
-     * A member is taken through CQL, membership, functions and rows in one turn. To decide membership in
-     * another place means that something runs out of order, and to collect CQL results by member that
-     * these are kept for the whole cohort.
+     * A subject is taken through CQL, membership, functions and rows before the next one. To decide
+     * membership in another place means that something runs out of order, and to collect CQL results by
+     * subject that these are kept for the whole cohort.
      */
     @Test
-    void oneMemberIsEvaluatedAtATimeAndInOrder() throws IOException {
-        assertNoMatch(Pattern.compile("SubjectMembership\\.classify\\("), List.of("MemberEvaluator.kt"), SOURCES, CORE);
+    void oneSubjectIsEvaluatedAtATimeAndInOrder() throws IOException {
+        assertNoMatch(Pattern.compile("SubjectMembership\\.classify\\("), List.of("MeasurePipeline.kt"), SOURCES, CORE);
         assertNoMatch(
                 Pattern.compile("Map<String, ?(CqlEvaluationResult|MeasureCql|SubjectCql)>"), List.of(), SOURCES, CORE);
+    }
+
+    /** What is wrong with a measure is found before any subject is evaluated, and in one place. */
+    @Test
+    void measuresAreCheckedOnce() throws IOException {
+        assertNoMatch(
+                Pattern.compile("\\.(checkLibrary|check)\\("),
+                List.of("MeasureSession.kt", "MeasurePipeline.kt", "MeasureChecks.kt"),
+                SOURCES,
+                CORE);
+        assertNoMatch(
+                Pattern.compile("\\b(getResultType\\(|resultType\\b)"), List.of("MeasureChecks.kt"), SOURCES, CORE);
     }
 
     private static Path[] mainSources() throws IOException {

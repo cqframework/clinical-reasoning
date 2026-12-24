@@ -26,8 +26,8 @@ import org.opencds.cqf.fhir.cr.measure.pipeline.ScoredMeasure.Stratifier
 import org.opencds.cqf.fhir.cr.measure.pipeline.ScoredMeasure.Stratum
 
 /**
- * Scores totals. The totals of one member give an individual score, and those of a cohort give the
- * cohort's score. A cohort's score cannot be made from the scores of its members or parts.
+ * Scores totals. The totals of one subject give an individual score, and those of a cohort give the
+ * cohort's score. A cohort's score cannot be made from the scores of its subjects or parts.
  *
  * | Scoring                 | Score                                                |
  * |-------------------------|------------------------------------------------------|
@@ -99,7 +99,7 @@ object MeasureScorer {
         stratifier: StratifierDef,
         totals: StratifierTotals,
     ): Stratifier {
-        // For these the same item can be in the stratum through several members, and counts once
+        // For these the same item can be in the stratum through several subjects, and counts once
         val countsDistinctItems = stratifier.isCriteriaStratifier && !group.isBooleanBasis
         return Stratifier(
             stratifier,
@@ -110,7 +110,7 @@ object MeasureScorer {
                             if (countsDistinctItems) its.distinctCriteriaItems else its.count
                         population(group, group.populations[i], its, count, null)
                     }
-                // Members in an exclusion are not taken out here, as they are for the group
+                // Subjects in an exclusion are not taken out here, as they are for the group
                 Stratum(values, score(group, populations, 0, 0), populations)
             },
         )

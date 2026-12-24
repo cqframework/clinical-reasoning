@@ -25,7 +25,7 @@ constructor(
         get() = stratifierType == MeasureStratifierType.NON_SUBJECT_VALUE
 }
 
-/** One of the values that together decide a member's stratum. */
+/** One of the values that together decide a subject's stratum. */
 data class StratifierComponentDef(
     @get:JvmName("id") val id: String?,
     @get:JvmName("code") val code: ConceptDef?,

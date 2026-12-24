@@ -1,6 +1,7 @@
 package org.opencds.cqf.fhir.cr.measure.pipeline
 
 import kotlin.jvm.JvmName
+import org.opencds.cqf.fhir.cr.measure.common.CheckedMeasure
 import org.opencds.cqf.fhir.cr.measure.common.EvaluationError
 import org.opencds.cqf.fhir.cr.measure.common.GroupDef
 import org.opencds.cqf.fhir.cr.measure.common.JvmSerializable
@@ -8,7 +9,7 @@ import org.opencds.cqf.fhir.cr.measure.common.MeasureDef
 import org.opencds.cqf.fhir.cr.measure.common.PopulationDef
 import org.opencds.cqf.fhir.cr.measure.common.StratifierDef
 import org.opencds.cqf.fhir.cr.measure.pipeline.MeasureResult.GroupResult
-import org.opencds.cqf.fhir.cr.measure.pipeline.MeasureResult.Members
+import org.opencds.cqf.fhir.cr.measure.pipeline.MeasureResult.Listed
 import org.opencds.cqf.fhir.cr.measure.pipeline.MeasureResult.SdeResource
 import org.opencds.cqf.fhir.cr.measure.pipeline.MeasureResult.SdeRow
 import org.opencds.cqf.fhir.cr.measure.pipeline.MeasureResult.StratifierResult
@@ -16,14 +17,14 @@ import org.opencds.cqf.fhir.cr.measure.pipeline.MeasureResult.StratumPopulationR
 import org.opencds.cqf.fhir.cr.measure.pipeline.MeasureResult.StratumValue
 
 /**
- * Totals for one measure over any number of members. A cohort can be split, each part accumulated
+ * Totals for one measure over any number of subjects. A cohort can be split, each part accumulated
  * separately, and the parts merged in any order: the totals are the same as for the whole.
  *
- * One member's rows are totals too, of a cohort of one.
+ * One subject's rows are totals too, of a cohort of one.
  *
  * Its size depends on the number of strata and distinct supplemental data values and not on the
- * number of members, except for subject lists, medians, and criteria stratifiers with a non-boolean
- * basis.
+ * number of subjects, except for subject lists, medians, and criteria stratifiers with a
+ * non-boolean basis.
  */
 class MeasureAccumulator(@get:JvmName("definition") val definition: MeasureDef) : JvmSerializable {
 
@@ -35,11 +36,17 @@ class MeasureAccumulator(@get:JvmName("definition") val definition: MeasureDef) 
     internal var details: IndividualDetails? = null
         private set
 
-    private val allErrors = ArrayList<EvaluationError>()
+    // Each part of a cohort finds the same error in a measure
+    private val allErrors = LinkedHashSet<EvaluationError>()
 
     @get:JvmName("errors")
     val errors: List<EvaluationError>
-        get() = allErrors
+        get() = allErrors.toList()
+
+    /** A measure with an error keeps it, however many subjects there are. */
+    constructor(measure: CheckedMeasure) : this(measure.definition) {
+        measure.error?.let { allErrors += it }
+    }
 
     fun add(result: MeasureResult): MeasureAccumulator {
         result.groups.forEachIndexed { i, group -> groups[i].add(group) }
@@ -56,7 +63,7 @@ class MeasureAccumulator(@get:JvmName("definition") val definition: MeasureDef) 
 
     private fun addDetails(other: IndividualDetails?) {
         if (other != null) {
-            check(details == null) { "An individual report has only one member" }
+            check(details == null) { "An individual report has only one subject" }
             details = other
         }
     }
@@ -88,7 +95,7 @@ class MeasureAccumulator(@get:JvmName("definition") val definition: MeasureDef) 
         val resources = ArrayList<String>()
         private val criteriaItems = HashSet<String>()
 
-        /** The number of distinct criteria items, which can be the same for several members. */
+        /** The number of distinct criteria items, which can be the same for several subjects. */
         val distinctCriteriaItems: Int
             get() = criteriaItems.size
 
@@ -105,12 +112,12 @@ class MeasureAccumulator(@get:JvmName("definition") val definition: MeasureDef) 
             count += row.count
             criteriaItems += row.criteriaItems
             row.observations.forEach(observations::add)
-            add(row.members)
+            add(row.listed)
         }
 
-        fun add(members: Members) {
-            subjects += members.subjects
-            resources += members.resources
+        fun add(listed: Listed) {
+            subjects += listed.subjects
+            resources += listed.resources
         }
 
         fun merge(other: PopulationTotals) {
@@ -140,7 +147,7 @@ class MeasureAccumulator(@get:JvmName("definition") val definition: MeasureDef) 
                 }
                 totals.addCount(if (group.isBooleanBasis) minOf(counted, 1) else counted)
             }
-            result.members.forEachIndexed { i, members -> populations[i].add(members) }
+            result.listed.forEachIndexed { i, listed -> populations[i].add(listed) }
             result.stratifiers.forEachIndexed { i, stratifier -> stratifiers[i].add(stratifier) }
         }
 
@@ -154,9 +161,9 @@ class MeasureAccumulator(@get:JvmName("definition") val definition: MeasureDef) 
         JvmSerializable {
         private var anyPerItem = false
 
-        // Once any member has values per item, members that have none are left out of the
+        // Once any subject has values per item, subjects that have none are left out of the
         // stratifier.
-        // That is only known when all members have been added, so their strata are kept apart.
+        // That is only known when all subjects have been added, so their strata are kept apart.
         private val perItem = LinkedHashMap<Set<StratumValue>, List<PopulationTotals>>()
         private val perSubject = LinkedHashMap<Set<StratumValue>, List<PopulationTotals>>()
 
@@ -165,7 +172,7 @@ class MeasureAccumulator(@get:JvmName("definition") val definition: MeasureDef) 
 
         init {
             if (stratifier.isCriteriaStratifier) {
-                // Always has its one stratum, even if no member is in it
+                // Always has its one stratum, even if no subject is in it
                 stratum(perSubject, emptySet())
             }
         }
@@ -204,7 +211,7 @@ class MeasureAccumulator(@get:JvmName("definition") val definition: MeasureDef) 
         constructor(row: SdeRow) : this(row.display, row.count, row.resource)
 
         fun plus(other: SdeTotal): SdeTotal {
-            // A resource that any member's criteria used is referred to and not contained
+            // A resource that any subject's criteria used is referred to and not contained
             val merged = if (resource?.json == null) resource else other.resource
             return SdeTotal(display, count + other.count, merged)
         }

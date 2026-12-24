@@ -9,6 +9,7 @@ import static org.opencds.cqf.fhir.cr.measure.constant.MeasureReportConstants.ME
 import static org.opencds.cqf.fhir.cr.measure.constant.MeasureReportConstants.US_COUNTRY_CODE;
 import static org.opencds.cqf.fhir.cr.measure.constant.MeasureReportConstants.US_COUNTRY_DISPLAY;
 
+import ca.uhn.fhir.context.FhirContext;
 import ca.uhn.fhir.repository.IRepository;
 import ca.uhn.fhir.rest.server.exceptions.InvalidRequestException;
 import jakarta.annotation.Nullable;
@@ -29,18 +30,32 @@ import org.hl7.fhir.instance.model.api.IBaseParameters;
 import org.opencds.cqf.fhir.cr.measure.MeasureRequest;
 import org.opencds.cqf.fhir.cr.measure.MeasureVersion;
 import org.opencds.cqf.fhir.cr.measure.SubjectProviderOptions;
+import org.opencds.cqf.fhir.cr.measure.common.BaseHapiFhirModel;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureDef;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureEvalType;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureReference;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureReportBuilder;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureRequests;
-import org.opencds.cqf.fhir.cr.measure.common.PopulationBasisValidator;
 import org.opencds.cqf.fhir.cr.measure.common.SubjectProvider;
-import org.opencds.cqf.fhir.cr.measure.pipeline.EvidenceEncoder;
+import org.opencds.cqf.fhir.cr.measure.common.SupportingEvidenceDef;
 
 /** Measures and reports of FHIR DSTU3. */
 @SuppressWarnings("UnstableApiUsage")
 public final class Dstu3MeasureVersion implements MeasureVersion<Measure, MeasureReport> {
+
+    private static final BaseHapiFhirModel MODEL = new BaseHapiFhirModel(FhirContext.forDstu3Cached()) {
+        /** Every measure is about patients, and there are no rules for what a stratifier returns. */
+        @Override
+        public boolean hasPopulationBasis() {
+            return false;
+        }
+
+        @Nullable
+        @Override
+        public String encodeEvidence(SupportingEvidenceDef evidence, @Nullable Object result) {
+            return null;
+        }
+    };
 
     public static final List<ContactDetail> CQI_CONTACT_DETAIL = Collections.singletonList(new ContactDetail()
             .addTelecom(new ContactPoint()
@@ -135,13 +150,8 @@ public final class Dstu3MeasureVersion implements MeasureVersion<Measure, Measur
     }
 
     @Override
-    public PopulationBasisValidator populationBasisValidator() {
-        return new Dstu3PopulationBasisValidator();
-    }
-
-    @Override
-    public EvidenceEncoder evidenceEncoder() {
-        return EvidenceEncoder.NONE;
+    public BaseHapiFhirModel model() {
+        return MODEL;
     }
 
     @Override

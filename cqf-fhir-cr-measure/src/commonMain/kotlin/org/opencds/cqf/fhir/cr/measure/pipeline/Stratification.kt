@@ -7,7 +7,7 @@ import org.opencds.cqf.fhir.cr.measure.common.ObservationEntry
 import org.opencds.cqf.fhir.cr.measure.common.PopulationDef
 import org.opencds.cqf.fhir.cr.measure.common.StratifierComponentDef
 import org.opencds.cqf.fhir.cr.measure.common.StratifierDef
-import org.opencds.cqf.fhir.cr.measure.pipeline.MeasureResult.Members
+import org.opencds.cqf.fhir.cr.measure.pipeline.MeasureResult.Listed
 import org.opencds.cqf.fhir.cr.measure.pipeline.MeasureResult.ObservedValue
 import org.opencds.cqf.fhir.cr.measure.pipeline.MeasureResult.StratifierResult
 import org.opencds.cqf.fhir.cr.measure.pipeline.MeasureResult.StratumPopulationRow
@@ -17,51 +17,51 @@ import org.opencds.cqf.fhir.cr.measure.pipeline.MeasureResult.StratumValue
 private val logger = KotlinLogging.logger {}
 
 /**
- * Decides which strata one member is in, and how it counts in each.
+ * Decides which strata one subject is in, and how it counts in each.
  * - A criteria stratifier has one stratum, with the items that its criteria returned. In each
  *   population, those count that are also in the population.
  * - Any other stratifier has a stratum for each combination of its components' values. For a
- *   boolean basis the member as a whole is in one stratum. Otherwise a function gives each item a
- *   value, and the items are divided between strata. A component with a single value for the member
- *   has that value in all of them.
+ *   boolean basis the subject as a whole is in one stratum. Otherwise a function gives each item a
+ *   value, and the items are divided between strata. A component with a single value for the
+ *   subject has that value in all of them.
  */
-internal class Stratification(
-    private val evaluation: GroupEvaluation,
-    private val values: FhirValues,
-) {
-    fun stratify(stratifier: StratifierDef): StratifierResult =
-        if (stratifier.isCriteriaStratifier) byCriteria(stratifier) else byValue(stratifier)
+internal class Stratification(private val group: GroupRows, private val values: FhirValues) {
+    fun stratify(stratifier: StratifierDef): StratifierResult {
+        group.checkTypes(stratifier)
+        return if (stratifier.isCriteriaStratifier) byCriteria(stratifier) else byValue(stratifier)
+    }
 
     private fun byCriteria(stratifier: StratifierDef): StratifierResult {
-        val result = evaluation.results[stratifier.expression]
+        val result = group.resultOf(stratifier.expression)
         if (result == null || result.isNull) {
             logger.warn { "Stratifier expression '${stratifier.expression}' returned null result" }
         }
         val stratumItems = result?.valueAsSet()
         val populations =
-            evaluation.group.populations.map { population ->
+            group.definition.populations.map { population ->
                 val common =
-                    evaluation
+                    group
                         .itemsIn(population)
                         .mapNotNull { it.raw }
                         .filter { stratumItems != null && it in stratumItems }
-                // The same item can be in the stratum through several members, and then counts once
+                // The same item can be in the stratum through several subjects, and then counts
+                // once
                 val keys =
-                    if (evaluation.group.isBooleanBasis) emptySet()
+                    if (group.definition.isBooleanBasis) emptySet()
                     else common.mapNotNullTo(HashSet(), values::itemKey)
-                StratumPopulationRow(common.size, keys, emptyList(), Members.NONE)
+                StratumPopulationRow(common.size, keys, emptyList(), Listed.NONE)
             }
         return StratifierResult(false, listOf(StratumRow(emptySet(), populations)))
     }
 
     /**
      * What a combination of values is about. If only the element is set, it is one of several
-     * values of the member, which has no item.
+     * values of the subject, which has no item.
      *
-     * @param item the key of an item, or null for the member as a whole
-     * @param element the position of the value among several for the same item or member, or else
+     * @param item the key of an item, or null for the subject as a whole
+     * @param element the position of the value among several for the same item or subject, or else
      *   -1
-     * @param text tells values of the member at the same position apart
+     * @param text tells values of the subject at the same position apart
      */
     private data class Unit(val item: String?, val element: Int = -1, val text: String? = null)
 
@@ -69,7 +69,7 @@ internal class Stratification(
      * The result of a component.
      *
      * @param byFunction the value of each item, or null if the component is not a function
-     * @param value otherwise the one of the member, which can be a list
+     * @param value otherwise the one of the subject, which can be a list
      */
     private class ComponentResult(
         val byFunction: List<FunctionResultEntry>?,
@@ -110,27 +110,27 @@ internal class Stratification(
             strata.map { (combination, itsUnits) ->
                 StratumRow(
                     combination,
-                    evaluation.group.populations.map { populationRow(it, itsUnits) },
+                    group.definition.populations.map { populationRow(it, itsUnits) },
                 )
             },
         )
     }
 
-    /** @return null if the member is to be left out of the component */
+    /** @return null if the subject is to be left out of the component */
     private fun resultOf(component: StratifierComponentDef): ComponentResult? {
-        evaluation.valuesOf(component.expression)?.let {
+        group.valuesOf(component.expression)?.let {
             return ComponentResult(it, CqlExpressionValue.empty())
         }
-        val result = evaluation.results[component.expression]
+        val result = group.resultOf(component.expression)
         if (result != null && !result.isNull) {
             return ComponentResult(null, result)
         }
         logger.warn {
             "Stratifier component expression '${component.expression}' returned null result"
         }
-        // Otherwise the member's items would be in none of the strata, and they belong in a "null"
+        // Otherwise the subject's items would be in none of the strata, and they belong in a "null"
         // one
-        return if (evaluation.group.isBooleanBasis) null
+        return if (group.definition.isBooleanBasis) null
         else ComponentResult(null, CqlExpressionValue.empty())
     }
 
@@ -170,7 +170,7 @@ internal class Stratification(
         allUnits: Set<Unit>,
     ): Map<Unit, Any?> {
         if (!perItem) {
-            return mapOf(MEMBER to result.value.raw)
+            return mapOf(SUBJECT to result.value.raw)
         }
         if (!result.hasOwnUnits) {
             return allUnits.associateWith { result.value.raw }
@@ -189,21 +189,21 @@ internal class Stratification(
     }
 
     private fun populationRow(population: PopulationDef, units: List<Unit>): StratumPopulationRow {
-        if (!evaluation.isMemberIn(population)) {
-            return StratumPopulationRow(0, emptySet(), emptyList(), Members.NONE)
+        if (!group.isIn(population)) {
+            return StratumPopulationRow(0, emptySet(), emptyList(), Listed.NONE)
         }
-        val observations = evaluation.observationsIn(population)
-        if (evaluation.group.isBooleanBasis) {
+        val observations = group.observationsIn(population)
+        if (group.definition.isBooleanBasis) {
             return StratumPopulationRow(
                 1,
                 emptySet(),
                 observed(observations),
-                evaluation.members(emptyList()),
+                group.listed(emptyList()),
             )
         }
-        val populationItems = evaluation.itemKeys(population)
+        val populationItems = group.itemKeys(population)
         val unitItems = units.mapNotNull { it.item }
-        // Values that are not about particular items hold for all of the member's
+        // Values that are not about particular items hold for all of the subject's
         val items =
             if (unitItems.isEmpty()) populationItems
             else {
@@ -220,14 +220,14 @@ internal class Stratification(
                         values.itemKey(it.inputResource) in counted
                 }
             ),
-            evaluation.members(items),
+            group.listed(items),
         )
     }
 
     private fun observed(observations: List<ObservationEntry>): List<ObservedValue> =
-        observations.mapNotNull { it.observation }.map(GroupEvaluation::observed)
+        observations.mapNotNull { it.observation }.map(GroupRows::observed)
 
     private companion object {
-        val MEMBER = Unit(null)
+        val SUBJECT = Unit(null)
     }
 }

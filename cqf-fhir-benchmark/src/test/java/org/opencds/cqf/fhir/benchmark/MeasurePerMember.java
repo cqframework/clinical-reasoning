@@ -22,10 +22,9 @@ import org.opencds.cqf.fhir.cql.KnowledgeEnvironment;
 import org.opencds.cqf.fhir.cql.SubjectDataSource;
 import org.opencds.cqf.fhir.cql.engine.retrieve.RetrieveCachingDataProvider;
 import org.opencds.cqf.fhir.cr.measure.MeasureEvaluationOptions;
+import org.opencds.cqf.fhir.cr.measure.MeasureRun;
 import org.opencds.cqf.fhir.cr.measure.MeasureService;
-import org.opencds.cqf.fhir.cr.measure.common.CqlPlan;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureEvalType;
-import org.opencds.cqf.fhir.cr.measure.pipeline.MemberResults;
 import org.opencds.cqf.fhir.cr.measure.pipeline.ScoredReport;
 import org.opencds.cqf.fhir.cr.measure.r4.R4MeasureVersion;
 import org.openjdk.jmh.annotations.Benchmark;
@@ -83,11 +82,9 @@ public class MeasurePerMember {
     public List<MeasureReport> rebuiltPerMeasure() {
         var reports = new ArrayList<MeasureReport>();
         for (int i = 0; i < MEMBERS; i++) {
-            var subjects = List.of("Patient/" + SyntheticCohort.memberId(i));
             for (Measure measure : measures) {
-                var service = service(charts.get(i));
                 var engine = Engines.forRepository(charts.get(i), options.getEvaluationSettings());
-                reports.addAll(reports(service, List.of(measure), plan(service, List.of(measure)), subjects, engine));
+                add(reports, open(service(charts.get(i)), List.of(measure), engine), i);
             }
         }
         return reports;
@@ -96,15 +93,13 @@ public class MeasurePerMember {
     /** One plan and one knowledge environment for the run, and one engine for each member. */
     @Benchmark
     public List<MeasureReport> sharedKnowledge() {
-        var service = service(knowledgeRepository);
         var settings = options.getEvaluationSettings();
         var knowledge = KnowledgeEnvironment.forRepository(knowledgeRepository, settings);
-        var plan = plan(service, measures);
+        var run = open(service(knowledgeRepository), measures, engineOver(knowledgeRepository, knowledge, settings));
 
         var reports = new ArrayList<MeasureReport>();
         for (int i = 0; i < MEMBERS; i++) {
-            var subjects = List.of("Patient/" + SyntheticCohort.memberId(i));
-            reports.addAll(reports(service, measures, plan, subjects, engineOver(charts.get(i), knowledge, settings)));
+            add(reports, run.on(engineOver(charts.get(i), knowledge, settings)), i);
         }
         return reports;
     }
@@ -113,29 +108,22 @@ public class MeasurePerMember {
         return new MeasureService<>(new R4MeasureVersion(), repository, options);
     }
 
-    private static CqlPlan plan(MeasureService<Measure, MeasureReport> service, List<Measure> measures) {
-        return service.plan(measures, SyntheticOptions.period(), new Parameters());
+    private static MeasureRun<Measure, MeasureReport> open(
+            MeasureService<Measure, MeasureReport> service, List<Measure> measures, CqlEngine engine) {
+        var plan = service.plan(measures, SyntheticOptions.period(), new Parameters(), MeasureEvalType.SUBJECT);
+        return service.open(measures, plan, engine);
+    }
+
+    private static void add(List<MeasureReport> reports, MeasureRun<Measure, MeasureReport> run, int member) {
+        run.reports(List.of("Patient/" + SyntheticCohort.memberId(member))).stream()
+                .map(ScoredReport::report)
+                .forEach(reports::add);
     }
 
     private static CqlEngine engineOver(IRepository data, KnowledgeEnvironment knowledge, EvaluationSettings settings) {
         var source = SubjectDataSource.forRepository(
                 data, knowledge.getTerminologyProvider(), settings.getRetrieveSettings());
         return new CqlEngineFactory(knowledge, source, List.of(RetrieveCachingDataProvider::new)).engineFor(null);
-    }
-
-    private static List<MeasureReport> reports(
-            MeasureService<Measure, MeasureReport> service,
-            List<Measure> measures,
-            CqlPlan plan,
-            List<String> subjects,
-            CqlEngine engine) {
-        var session = service.open(plan, engine);
-        return service
-                .reports(measures, plan, MeasureEvalType.SUBJECT, session)
-                .all(MemberResults.evaluatedBy(session, subjects))
-                .stream()
-                .map(ScoredReport::report)
-                .toList();
     }
 
     private static List<String> counts(List<MeasureReport> reports) {

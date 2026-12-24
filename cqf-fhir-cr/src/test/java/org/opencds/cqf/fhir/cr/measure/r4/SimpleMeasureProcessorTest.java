@@ -219,7 +219,8 @@ class SimpleMeasureProcessorTest {
                     .then()
                     .hasStatus(MeasureReportStatus.ERROR)
                     .hasContainedOperationOutcome()
-                    .hasContainedOperationOutcomeMsg("Patient/numer-EXM108")
+                    .hasContainedOperationOutcomeMsg(
+                            "Exception for measure: http://hl7.org/fhir/us/cqfmeasures/Measure/EXM108-basis-boolean")
                     .report();
         }
 
@@ -235,7 +236,8 @@ class SimpleMeasureProcessorTest {
                     .then()
                     .hasStatus(MeasureReportStatus.ERROR)
                     .hasContainedOperationOutcome()
-                    .hasContainedOperationOutcomeMsg("Patient/denom-EXM108")
+                    .hasContainedOperationOutcomeMsg(
+                            "Exception for measure: http://hl7.org/fhir/us/cqfmeasures/Measure/EXM108-basis-boolean")
                     .report();
         }
 
@@ -251,7 +253,8 @@ class SimpleMeasureProcessorTest {
                     .then()
                     .hasStatus(MeasureReportStatus.ERROR)
                     .hasContainedOperationOutcome()
-                    .hasContainedOperationOutcomeMsg("Patient/numer-EXM108")
+                    .hasContainedOperationOutcomeMsg(
+                            "Exception for measure: http://hl7.org/fhir/us/cqfmeasures/Measure/EXM108-basis-boolean")
                     .report();
         }
 
@@ -267,7 +270,8 @@ class SimpleMeasureProcessorTest {
                     .then()
                     .hasStatus(MeasureReportStatus.ERROR)
                     .hasContainedOperationOutcome()
-                    .hasContainedOperationOutcomeMsg("Patient/denom-EXM108")
+                    .hasContainedOperationOutcomeMsg(
+                            "Exception for measure: http://hl7.org/fhir/us/cqfmeasures/Measure/EXM108-basis-boolean")
                     .report();
         }
 
@@ -313,7 +317,8 @@ class SimpleMeasureProcessorTest {
                     .then()
                     .hasStatus(MeasureReportStatus.ERROR)
                     .hasContainedOperationOutcome()
-                    .hasContainedOperationOutcomeMsg("Patient/numer-EXM108")
+                    .hasContainedOperationOutcomeMsg(
+                            "Exception for measure: http://hl7.org/fhir/us/cqfmeasures/Measure/EXM108-basis-boolean")
                     .report();
         }
 
@@ -329,7 +334,8 @@ class SimpleMeasureProcessorTest {
                     .then()
                     .hasStatus(MeasureReportStatus.ERROR)
                     .hasContainedOperationOutcome()
-                    .hasContainedOperationOutcomeMsg("Patient/numer-EXM108")
+                    .hasContainedOperationOutcomeMsg(
+                            "Exception for measure: http://hl7.org/fhir/us/cqfmeasures/Measure/EXM108-basis-boolean")
                     .report();
         }
     }

@@ -32,7 +32,7 @@ object SupportingEvidenceValueFilter {
                     isSupported(value.high, model, depth + 1)
             value is Tuple -> value.elements.values.all { isSupported(it, model, depth + 1) }
             // Anything that is not an engine value did not come from a top-level define, e.g. the
-            // accumulators FunctionEvaluationHandler merges into the per-subject results.
+            // accumulators that were once merged into the per-subject results.
             else -> value is Value
         }
 }

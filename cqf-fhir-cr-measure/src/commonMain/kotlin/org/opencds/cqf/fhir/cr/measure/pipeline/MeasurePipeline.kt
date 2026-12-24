@@ -1,135 +1,198 @@
 package org.opencds.cqf.fhir.cr.measure.pipeline
 
+import kotlin.jvm.JvmOverloads
 import kotlin.jvm.JvmStatic
+import org.opencds.cqf.fhir.cr.measure.common.CheckedMeasure
+import org.opencds.cqf.fhir.cr.measure.common.EvaluationError.Stage
 import org.opencds.cqf.fhir.cr.measure.common.FhirModel
-import org.opencds.cqf.fhir.cr.measure.common.PopulationBasisValidator
+import org.opencds.cqf.fhir.cr.measure.common.ItemFunctions
+import org.opencds.cqf.fhir.cr.measure.common.MeasureCql
+import org.opencds.cqf.fhir.cr.measure.common.MeasureDef
+import org.opencds.cqf.fhir.cr.measure.common.MeasureEvalType
 import org.opencds.cqf.fhir.cr.measure.common.SubjectCql
+import org.opencds.cqf.fhir.cr.measure.common.SubjectCqlSource
+import org.opencds.cqf.fhir.cr.measure.common.SubjectMembership
+import org.opencds.cqf.fhir.cr.measure.common.SupportingEvidenceMode
 
 /**
- * Measure evaluation from end to end. `MeasureService` in the module `cqf-fhir-cr` connects it to
- * the operations of a server. A batch of members goes in, and every member is evaluated against
- * every measure of the plan, one member at a time:
+ * Measure evaluation from end to end:
  * ```
- *               one member's turn
- *           ┌───────────┴────────────┐
- * members ─ CQL ─ membership ─ functions ─ rows ─┬─ individuals ─────────── score ─ report for each member and measure
- *                                                └─ aggregate ─ (merge) ─── score ─ report for each measure
+ * check measures ─> subjects × measures ─> populations ─> aggregate ─> score
  * ```
- * 1. **CQL**: [MemberResults] gives each member a turn, in which a
- *    [MeasureSession][org.opencds.cqf.fhir.cr.measure.common.MeasureSession] evaluates the CQL of
- *    all measures at once.
- * 2. **Membership, functions, rows**: [MemberEvaluator.evaluate] decides which items count, calls
- *    the functions for those, and makes a [MeasureResult]. That ends the turn, and no CQL value
- *    gets further.
- * 3. **Aggregate**: [MeasureAccumulator] has the totals of rows, or of other totals.
- * 4. **Score**: [MeasureScorer] makes a [ScoredMeasure] of totals.
- * 5. **Report**: `MeasureReports`, also in `cqf-fhir-cr`, has it written in a FHIR version.
  *
- * An individual report leaves the flow early, with only its member's rows. All other reports need
- * the rows of every member, but only as totals, and nothing is kept of a member once its rows have
- * been added to those. One member, or one measure, is a batch of one.
+ * [evaluate] is that line, and everything below it is one of its steps, in order. `MeasureRun` in
+ * the module `cqf-fhir-cr` has the scores written as reports.
  *
- * Rows and totals are serializable, so a cohort can be divided between processes.
+ * One subject, or one measure, is a list of one. Subjects are taken one at a time, and nothing but
+ * rows is kept of them, which are added to the totals right away. All measures are evaluated for a
+ * subject before the next one, because they share what CQL has cached for it.
  *
- * @param model of the FHIR version of the CQL results, which are reduced to rows that no longer
- *   depend on it
+ * @param model of the CQL results, which are reduced to rows that no longer depend on it
+ * @param observer sees what CQL returned for each subject, before it is decided which of it counts
+ *   in which population. Use this to write raw results elsewhere, such as for comparing them with
+ *   those of another system. It gets a subject again if a caller evaluates it again.
  */
-class MeasurePipeline(
+class MeasurePipeline
+@JvmOverloads
+constructor(
+    private val cql: SubjectCqlSource,
+    private val evalType: MeasureEvalType,
+    private val evidenceMode: SupportingEvidenceMode,
     model: FhirModel,
-    private val plan: EvaluationPlan,
-    validator: PopulationBasisValidator,
-    evidenceEncoder: EvidenceEncoder,
+    private val observer: Observer = Observer {},
 ) {
-    private val evaluator = MemberEvaluator(model, validator, plan, evidenceEncoder)
+    private val values = FhirValues(model)
 
-    /** Takes the rows of one member after another. */
-    fun interface RowConsumer {
-        fun accept(rows: SubjectResult)
+    /** Sees what CQL returned for one subject after another. */
+    fun interface Observer {
+        fun accept(cql: SubjectCql)
     }
 
-    /** Takes scores for the measures of the plan, in its order. */
+    /** Takes scores of the measures, in their order. */
     fun interface ScoreConsumer {
-        /**
-         * @param subjectId the member that they are about, or null if they are about all members
-         */
+        /** @param subjectId who they are about, or null if they are about all subjects */
         fun accept(subjectId: String?, scores: List<ScoredMeasure>)
     }
 
-    /** Evaluates every measure for each member in turn. */
-    fun evaluate(members: MemberResults, rows: RowConsumer) {
-        members.forEach(::toRows, rows::accept)
+    /**
+     * Evaluates every measure for every subject.
+     *
+     * @param subjects references to resources of any type, such as `Patient/123`
+     * @param scored called once for each subject if reports are individual, and otherwise once for
+     *   all of them
+     */
+    fun evaluate(subjects: Iterable<String>, scored: ScoreConsumer) {
+        val measures = cql.check()
+        for (cohort in cohorts(subjects)) {
+            val populations = cohort.subjects.map { populationsOf(it, measures) }
+            val totals = aggregate(measures, populations)
+            scored.accept(cohort.subjectId, score(totals))
+        }
+    }
+
+    /** Who each report is about: one subject, or all of them. */
+    private fun cohorts(subjects: Iterable<String>): Sequence<Cohort> =
+        if (evalType.isIndividual) subjects.asSequence().map { Cohort(it, sequenceOf(it)) }
+        else sequenceOf(Cohort(null, subjects.asSequence()))
+
+    /** @param subjectId null if it is not about one subject */
+    private class Cohort(val subjectId: String?, val subjects: Sequence<String>)
+
+    /**
+     * The same up to the totals, for a part of the subjects. The totals of all the parts are
+     * [merged][MeasureAccumulator.merge], and then [scored][score].
+     */
+    fun totals(subjects: Iterable<String>): List<MeasureAccumulator> {
+        val measures = cql.check()
+        return aggregate(measures, subjects.asSequence().map { populationsOf(it, measures) })
+    }
+
+    /** One subject × every measure. Functions can be called until this returns. */
+    private fun populationsOf(subject: String, measures: List<CheckedMeasure>): SubjectResult =
+        cql.evaluate(subject, measures) { results ->
+            observer.accept(results)
+            SubjectResult(
+                subject,
+                measures.zip(results.measures) { measure, cql ->
+                    populationsOf(subject, measure.definition, cql)
+                },
+            )
+        }
+
+    /**
+     * One subject, one measure: which items count, what functions return for those, and rows of
+     * both.
+     */
+    private fun populationsOf(
+        subject: String,
+        measure: MeasureDef,
+        cql: MeasureCql,
+    ): MeasureResult {
+        val results = cql.results ?: return MeasureResult.ofErrors(cql.errors)
+        val current = SubjectMeasure(subject, measure, results, SubjectErrors(subject, cql.errors))
+        val membership = classify(current)
+        // Without its observations or strata, the subject would be counted wrongly
+        val functions =
+            callFunctions(current, membership, cql.functions)
+                ?: return MeasureResult.ofErrors(current.errors.all())
+        return toRows(current, membership, functions)
     }
 
     /**
-     * Takes the members through to scores, by the way out that the plan's kind of report needs.
-     *
-     * @param scored called once for each member if reports are individual, and otherwise once
+     * Which items count in which populations, for each group. Nothing does if its criteria are
+     * wrong.
      */
-    fun run(members: MemberResults, scored: ScoreConsumer) {
-        if (plan.isIndividual()) {
-            individuals(members, scored)
-        } else {
-            scored.accept(null, total(members))
-        }
-    }
-
-    /** Scores of all the members together, whatever kind of report the plan is for. */
-    fun total(members: MemberResults): List<ScoredMeasure> =
-        aggregate(members).map(MeasureScorer::score)
-
-    private fun individuals(members: MemberResults, scored: ScoreConsumer) {
-        // Errors that belong to no member, such as a library that cannot be used, concern every
-        // member
-        val shared = ArrayList<SubjectResult>()
-        evaluate(members) { rows ->
-            if (rows.subjectId == null) {
-                shared += rows
-            } else {
-                val own = newAccumulators(plan)
-                shared.forEach { add(own, it) }
-                add(own, rows)
-                scored.accept(rows.subjectId, own.map(MeasureScorer::score))
+    private fun classify(current: SubjectMeasure): List<SubjectMembership> =
+        current.measure.groups.map { group ->
+            current.errors.orElse(SubjectMembership.NONE, Stage.MEMBERSHIP) {
+                group.populations.forEach {
+                    values.types.checkItems(
+                        current.measure.url,
+                        group,
+                        it,
+                        current.results[it.expression],
+                    )
+                }
+                SubjectMembership.classify(group, current.subjectType, current.results)
             }
         }
-    }
 
-    /** @return totals over all the members, for each measure of the plan in its order */
-    fun aggregate(members: MemberResults): List<MeasureAccumulator> {
-        val totals = newAccumulators(plan)
-        evaluate(members) { add(totals, it) }
-        return totals
-    }
+    /** What functions return for the items that count, for each group, or null if one failed. */
+    private fun callFunctions(
+        current: SubjectMeasure,
+        membership: List<SubjectMembership>,
+        functions: ItemFunctions?,
+    ): List<GroupFunctions>? =
+        current.errors.orElse(null, Stage.CQL) {
+            current.measure.groups.zip(membership) { group, counted ->
+                GroupFunctions.call(group, current, counted, functions)
+            }
+        }
 
-    /** One member's turn: its CQL results become rows, and nothing else is kept of them. */
-    private fun toRows(cql: SubjectCql): SubjectResult =
-        SubjectResult(
-            cql.subjectId,
-            plan.measures.zip(cql.measures) { measure, results ->
-                if (cql.subjectId == null) MeasureResult.ofErrors(results.errors)
-                else evaluator.evaluate(measure, cql.subjectId, results)
-            },
-        )
+    private fun toRows(
+        current: SubjectMeasure,
+        membership: List<SubjectMembership>,
+        functions: List<GroupFunctions>,
+    ): MeasureResult {
+        val groups =
+            current.measure.groups.mapIndexed { i, group ->
+                GroupRows(
+                    current,
+                    group,
+                    membership[i],
+                    functions[i],
+                    values,
+                    evalType.listsSubjects,
+                )
+            }
+        val rows = groups.map { it.rows() }
+        val supplementalData = SupplementalData(current, values)
+        val sdes = supplementalData.rows(groups)
+        val details =
+            if (evalType.isIndividual)
+                IndividualDetails(
+                    groups.map { it.details(evidenceMode) },
+                    supplementalData.references(),
+                    supplementalData.undeclaredEvidence(evidenceMode),
+                )
+            else null
+        return MeasureResult(rows, sdes, current.errors.all(), details)
+    }
 
     companion object {
-        /** Empty totals for each measure of the plan, in its order. */
-        @JvmStatic
-        fun newAccumulators(plan: EvaluationPlan): List<MeasureAccumulator> =
-            plan.measures.map(::MeasureAccumulator)
-
-        /** Adds a member's rows to the totals of the same plan. */
-        @JvmStatic
-        fun add(totals: List<MeasureAccumulator>, rows: SubjectResult) {
-            totals.forEachIndexed { i, total -> total.add(rows.measures[i]) }
-        }
-
-        /** Adds totals to those of another part of the cohort. */
-        @JvmStatic
-        fun merge(
-            into: List<MeasureAccumulator>,
-            from: List<MeasureAccumulator>,
+        private fun aggregate(
+            measures: List<CheckedMeasure>,
+            subjects: Sequence<SubjectResult>,
         ): List<MeasureAccumulator> {
-            into.forEachIndexed { i, total -> total.merge(from[i]) }
-            return into
+            val totals = measures.map(::MeasureAccumulator)
+            for (subject in subjects) {
+                totals.zip(subject.measures) { total, rows -> total.add(rows) }
+            }
+            return totals
         }
+
+        @JvmStatic
+        fun score(totals: List<MeasureAccumulator>): List<ScoredMeasure> =
+            totals.map(MeasureScorer::score)
     }
 }

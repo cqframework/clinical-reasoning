@@ -21,7 +21,6 @@ import org.opencds.cqf.fhir.cr.measure.MeasureEvaluationOptions;
 import org.opencds.cqf.fhir.cr.measure.MeasureService;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureEvalType;
 import org.opencds.cqf.fhir.cr.measure.helper.DateHelper;
-import org.opencds.cqf.fhir.cr.measure.pipeline.MemberResults;
 import org.opencds.cqf.fhir.utility.Ids;
 
 @SuppressWarnings("squid:S107")
@@ -86,18 +85,16 @@ public class R4CollectDataService {
                 ? null
                 : DateHelper.buildMeasurementPeriodInterval(periodStart, periodEnd);
         var measures = List.of(repository.read(Measure.class, measureId));
-        var plan = measureService.plan(measures, period, null);
-        var session = measureService.open(plan, context);
-        var members = MemberResults.evaluatedBy(session, subjects);
-        var reports = measureService.reports(measures, plan, MeasureEvalType.SUBJECT, session);
+        var plan = measureService.plan(measures, period, null, MeasureEvalType.SUBJECT);
+        var run = measureService.open(measures, plan, context);
 
         if (subjects.isEmpty()) {
-            addReport(reports.first(members).report(), "no-subjectId", parameters);
+            addReport(run.first(subjects).report(), "no-subjectId", parameters);
         } else {
             // One for each subject, in their order
-            var reportsBySubject = reports.all(members);
+            var reports = run.reports(subjects);
             for (int i = 0; i < subjects.size(); i++) {
-                addReport(reportsBySubject.get(i).report(), subjects.get(i).replace("Patient/", ""), parameters);
+                addReport(reports.get(i).report(), subjects.get(i).replace("Patient/", ""), parameters);
             }
         }
         return parameters;

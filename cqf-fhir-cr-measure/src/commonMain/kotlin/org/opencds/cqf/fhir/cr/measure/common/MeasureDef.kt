@@ -6,7 +6,7 @@ import kotlin.jvm.JvmStatic
 /**
  * What a measure defines, in terms that are the same for every FHIR version. It is immutable and
  * has no results: evaluation reads it, and what evaluation produces is kept in rows and totals. It
- * is serializable so that it can be sent to the processes that evaluate members.
+ * is serializable so that it can be sent to the processes that evaluate subjects.
  *
  * @param qualifiedId such as `Measure/measure123`, without a server or version
  */

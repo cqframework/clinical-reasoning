@@ -8,7 +8,7 @@ import org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType.INITIALPOPUL
 import org.opencds.cqf.fhir.cr.measure.common.MeasureScoring
 import org.opencds.cqf.fhir.cr.measure.pipeline.MeasureResult.GroupResult
 import org.opencds.cqf.fhir.cr.measure.pipeline.MeasureResult.ItemRow
-import org.opencds.cqf.fhir.cr.measure.pipeline.MeasureResult.Members
+import org.opencds.cqf.fhir.cr.measure.pipeline.MeasureResult.Listed
 import org.opencds.cqf.fhir.cr.measure.pipeline.MeasureResult.StratifierResult
 import org.opencds.cqf.fhir.cr.measure.pipeline.MeasureResult.StratumPopulationRow
 import org.opencds.cqf.fhir.cr.measure.pipeline.MeasureResult.StratumRow
@@ -57,7 +57,7 @@ class MeasureAccumulatorTest {
         val stratum =
             StratumRow(
                 setOf(StratumValue(0, value, value)),
-                listOf(StratumPopulationRow(1, emptySet(), emptyList(), Members.NONE)),
+                listOf(StratumPopulationRow(1, emptySet(), emptyList(), Listed.NONE)),
             )
         val group =
             GroupResult(

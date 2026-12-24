@@ -1,5 +1,6 @@
 package org.opencds.cqf.fhir.cr.measure.r4;
 
+import ca.uhn.fhir.context.FhirContext;
 import ca.uhn.fhir.repository.IRepository;
 import ca.uhn.fhir.rest.server.exceptions.InvalidRequestException;
 import ca.uhn.fhir.rest.server.exceptions.ResourceNotFoundException;
@@ -19,13 +20,13 @@ import org.opencds.cqf.fhir.cql.VersionedIdentifiers;
 import org.opencds.cqf.fhir.cr.measure.MeasureRequest;
 import org.opencds.cqf.fhir.cr.measure.MeasureVersion;
 import org.opencds.cqf.fhir.cr.measure.SubjectProviderOptions;
+import org.opencds.cqf.fhir.cr.measure.common.BaseHapiFhirModel;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureDef;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureEvalType;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureReference;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureReportBuilder;
-import org.opencds.cqf.fhir.cr.measure.common.PopulationBasisValidator;
 import org.opencds.cqf.fhir.cr.measure.common.SubjectProvider;
-import org.opencds.cqf.fhir.cr.measure.pipeline.EvidenceEncoder;
+import org.opencds.cqf.fhir.cr.measure.common.SupportingEvidenceDef;
 import org.opencds.cqf.fhir.cr.measure.r4.utils.R4MeasureServiceUtils;
 import org.opencds.cqf.fhir.utility.Ids;
 import org.opencds.cqf.fhir.utility.search.Searches;
@@ -33,6 +34,19 @@ import org.opencds.cqf.fhir.utility.search.Searches;
 /** Measures and reports of FHIR R4. */
 @SuppressWarnings("UnstableApiUsage")
 public final class R4MeasureVersion implements MeasureVersion<Measure, MeasureReport> {
+
+    private static final BaseHapiFhirModel MODEL = new BaseHapiFhirModel(FhirContext.forR4Cached()) {
+        @Override
+        public boolean hasPopulationBasis() {
+            return true;
+        }
+
+        @Nullable
+        @Override
+        public String encodeEvidence(SupportingEvidenceDef evidence, @Nullable Object result) {
+            return R4SupportingEvidenceExtension.encode(evidence, result);
+        }
+    };
 
     @Override
     public List<Measure> read(List<MeasureReference> references, IRepository repository) {
@@ -86,13 +100,8 @@ public final class R4MeasureVersion implements MeasureVersion<Measure, MeasureRe
     }
 
     @Override
-    public PopulationBasisValidator populationBasisValidator() {
-        return new R4PopulationBasisValidator();
-    }
-
-    @Override
-    public EvidenceEncoder evidenceEncoder() {
-        return R4SupportingEvidenceExtension::encode;
+    public BaseHapiFhirModel model() {
+        return MODEL;
     }
 
     @Override

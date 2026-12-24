@@ -1,8 +1,11 @@
 package org.opencds.cqf.fhir.benchmark;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.TimeUnit;
+import kotlin.jvm.functions.Function1;
 import org.hl7.fhir.r4.model.IdType;
 import org.hl7.fhir.r4.model.Measure;
 import org.hl7.fhir.r4.model.MeasureReport;
@@ -13,12 +16,16 @@ import org.opencds.cqf.fhir.benchmark.measure.synthetic.SyntheticCohort;
 import org.opencds.cqf.fhir.benchmark.measure.synthetic.SyntheticMeasures;
 import org.opencds.cqf.fhir.benchmark.measure.synthetic.SyntheticOptions;
 import org.opencds.cqf.fhir.benchmark.measure.synthetic.SyntheticRepository;
-import org.opencds.cqf.fhir.cr.measure.MeasureService;
+import org.opencds.cqf.fhir.cr.measure.common.CheckedMeasure;
 import org.opencds.cqf.fhir.cr.measure.common.CqlEvaluationResult;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureCql;
+import org.opencds.cqf.fhir.cr.measure.common.MeasureDef;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureEvalType;
+import org.opencds.cqf.fhir.cr.measure.common.MeasureReportType;
 import org.opencds.cqf.fhir.cr.measure.common.SubjectCql;
-import org.opencds.cqf.fhir.cr.measure.pipeline.MemberResults;
+import org.opencds.cqf.fhir.cr.measure.common.SubjectCqlSource;
+import org.opencds.cqf.fhir.cr.measure.common.SupportingEvidenceMode;
+import org.opencds.cqf.fhir.cr.measure.pipeline.MeasurePipeline;
 import org.opencds.cqf.fhir.cr.measure.r4.R4MeasureVersion;
 import org.openjdk.jmh.annotations.Benchmark;
 import org.openjdk.jmh.annotations.BenchmarkMode;
@@ -48,29 +55,62 @@ public class MeasureMembership {
     @Param({"1000", "4000", "16000"})
     public int members;
 
-    private MeasureService<Measure, MeasureReport> service;
+    private final R4MeasureVersion version = new R4MeasureVersion();
     private Measure measure;
-    private List<SubjectCql> results;
+    private Map<String, SubjectCql> results;
 
     @Setup(Level.Trial)
     public void setup() {
         var repository = new SyntheticRepository(SyntheticMeasures.knowledge(1), List.of());
-        service = new MeasureService<>(new R4MeasureVersion(), repository, SyntheticOptions.create());
         measure = repository.read(Measure.class, new IdType("Measure", SyntheticMeasures.proportionId(0)));
 
-        results = new ArrayList<>();
+        results = new LinkedHashMap<>();
         for (int i = 0; i < members; i++) {
             var subject = "Patient/" + SyntheticCohort.memberId(i);
-            results.add(new SubjectCql(subject, List.of(MeasureCql.ofResults(result(i)))));
+            results.put(subject, new SubjectCql(subject, List.of(MeasureCql.ofResults(result(i)))));
         }
         MeasurePopulation.requireResults(evaluate());
     }
 
     @Benchmark
     public MeasureReport evaluate() {
-        return service.reports(List.of(measure), SyntheticOptions.period(), MeasureEvalType.POPULATION)
-                .first(MemberResults.of(results))
-                .report();
+        var definition = version.define(List.of(measure)).get(0);
+        var reports = new ArrayList<MeasureReport>();
+        new MeasurePipeline(
+                        new Returned(definition),
+                        MeasureEvalType.POPULATION,
+                        SupportingEvidenceMode.OFF,
+                        version.model())
+                .evaluate(
+                        results.keySet(),
+                        (subject, scored) -> reports.add(version.reportBuilder()
+                                .build(
+                                        measure,
+                                        scored.get(0),
+                                        MeasureReportType.SUMMARY,
+                                        SyntheticOptions.period(),
+                                        subject)));
+        return reports.get(0);
+    }
+
+    /** What CQL returned earlier, in place of an engine. */
+    private final class Returned implements SubjectCqlSource {
+        private final MeasureDef definition;
+
+        private Returned(MeasureDef definition) {
+            this.definition = definition;
+        }
+
+        @Override
+        public List<CheckedMeasure> check() {
+            return List.of(new CheckedMeasure(definition, null));
+        }
+
+        @Override
+        public <T> T evaluate(
+                String subjectId, List<CheckedMeasure> measures, Function1<? super SubjectCql, ? extends T> use) {
+            return use.invoke(results.get(subjectId));
+        }
     }
 
     private static CqlEvaluationResult result(int index) {

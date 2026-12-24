@@ -2,23 +2,25 @@ package org.opencds.cqf.fhir.cr.measure.pipeline
 
 import org.opencds.cqf.cql.engine.runtime.ClassInstance
 import org.opencds.cqf.fhir.cr.measure.MeasureStratifierType
+import org.opencds.cqf.fhir.cr.measure.common.CheckedMeasure
 import org.opencds.cqf.fhir.cr.measure.common.CodeDef
 import org.opencds.cqf.fhir.cr.measure.common.ContinuousVariableObservationAggregateMethod
 import org.opencds.cqf.fhir.cr.measure.common.CqlEvaluationResult
 import org.opencds.cqf.fhir.cr.measure.common.CqlExpressionValue
 import org.opencds.cqf.fhir.cr.measure.common.GroupDef
 import org.opencds.cqf.fhir.cr.measure.common.ItemFunctions
+import org.opencds.cqf.fhir.cr.measure.common.MeasureChecks
 import org.opencds.cqf.fhir.cr.measure.common.MeasureCql
 import org.opencds.cqf.fhir.cr.measure.common.MeasureDef
 import org.opencds.cqf.fhir.cr.measure.common.MeasureEvalType
 import org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType
 import org.opencds.cqf.fhir.cr.measure.common.MeasureScoring
-import org.opencds.cqf.fhir.cr.measure.common.PopulationBasisValidator
 import org.opencds.cqf.fhir.cr.measure.common.PopulationDef
 import org.opencds.cqf.fhir.cr.measure.common.SdeDef
 import org.opencds.cqf.fhir.cr.measure.common.StratifierComponentDef
 import org.opencds.cqf.fhir.cr.measure.common.StratifierDef
 import org.opencds.cqf.fhir.cr.measure.common.SubjectCql
+import org.opencds.cqf.fhir.cr.measure.common.SubjectCqlSource
 import org.opencds.cqf.fhir.cr.measure.common.SupportingEvidenceMode
 import org.opencds.cqf.fhir.cr.measure.common.TestModel
 import org.opencds.cqf.fhir.cr.measure.common.cql
@@ -172,23 +174,28 @@ class TestMeasure(private val scoring: MeasureScoring?, basis: String) {
 
     fun all(
         evalType: MeasureEvalType,
-        observer: MemberResults.Observer = MemberResults.Observer {},
+        observer: MeasurePipeline.Observer = MeasurePipeline.Observer {},
     ): List<ScoredMeasure> {
-        val definition = definition()
-        val plan = EvaluationPlan(listOf(definition), evalType, SupportingEvidenceMode.OFF)
-        val pipeline = MeasurePipeline(TestModel, plan, Validator, EvidenceEncoder.NONE)
-        val members =
-            MemberResults.of(
-                this.members.map { (id, member) -> SubjectCql(id, listOf(member.cql())) }
-            )
         val scored = ArrayList<ScoredMeasure>()
-        pipeline.run(members.onEach(observer)) { _, measures -> scored += measures }
+        MeasurePipeline(Returned(), evalType, SupportingEvidenceMode.OFF, TestModel, observer)
+            .evaluate(members.keys) { _, measures -> scored += measures }
         return scored
     }
 
-    private object Validator : PopulationBasisValidator {
-        override fun allowedStratifierValueTypes(): Set<String> = setOf("FHIR.Identifier")
+    /** What CQL returned for each member, in place of an engine. */
+    private inner class Returned : SubjectCqlSource {
+        override fun check(): List<CheckedMeasure> =
+            listOf(MeasureChecks(TestModel).check(definition(), null))
 
-        override fun isResourceType(name: String): Boolean = name == "Encounter"
+        override fun <T> evaluate(
+            subjectId: String,
+            measures: List<CheckedMeasure>,
+            use: (SubjectCql) -> T,
+        ): T {
+            val cql =
+                if (measures.single().isUsable) members.getValue(subjectId).cql()
+                else MeasureCql.NONE
+            return use(SubjectCql(subjectId, listOf(cql)))
+        }
     }
 }

@@ -1,5 +1,6 @@
 package org.opencds.cqf.fhir.cr.measure.common
 
+import kotlin.jvm.JvmName
 import kotlin.jvm.JvmStatic
 
 /**
@@ -38,6 +39,14 @@ enum class MeasureEvalType(private val code: String, val display: String, val de
     );
 
     fun toCode(): String = code
+
+    /** Whether there is a report for each subject. */
+    val isIndividual: Boolean
+        get() = this == SUBJECT || this == PATIENT
+
+    /** Whether the report says who is in each population. */
+    val listsSubjects: Boolean
+        @JvmName("listsSubjects") get() = this == SUBJECTLIST || this == PATIENTLIST
 
     companion object {
         /** Null if there is none with the code. */

@@ -29,11 +29,10 @@ import org.opencds.cqf.fhir.cql.Engines;
 import org.opencds.cqf.fhir.cr.measure.MeasureEvaluationOptions;
 import org.opencds.cqf.fhir.cr.measure.MeasureService;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureEvalType;
-import org.opencds.cqf.fhir.cr.measure.pipeline.MemberResults;
 import org.opencds.cqf.fhir.utility.repository.InMemoryFhirRepository;
 
 /**
- * What a member can be, and what its CQL can be about. The pipeline takes a reference to a resource of
+ * What a subject can be, and what its CQL can be about. The pipeline takes a reference to a resource of
  * any type, and CQL decides whether it asks about that or about everybody.
  */
 class SubjectScopeTest {
@@ -121,11 +120,8 @@ class SubjectScopeTest {
                 new MeasureService<>(new R4MeasureVersion(), repository, MeasureEvaluationOptions.defaultOptions());
         var engine = Engines.forRepository(repository);
         var measures = List.of(measure);
-        var plan = service.plan(measures, null, null);
-        var session = service.open(plan, engine);
-        var report = service.reports(measures, plan, type, session)
-                .first(MemberResults.evaluatedBy(session, subjects))
-                .report();
+        var plan = service.plan(measures, null, null, type);
+        var report = service.open(measures, plan, engine).first(subjects).report();
         assertEquals(List.of(), report.getContained(), "errors");
         return report;
     }

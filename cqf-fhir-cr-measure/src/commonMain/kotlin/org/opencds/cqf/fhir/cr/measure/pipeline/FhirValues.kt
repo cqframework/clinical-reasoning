@@ -9,6 +9,7 @@ import org.opencds.cqf.cql.engine.runtime.Long as CqlLong
 import org.opencds.cqf.cql.engine.runtime.String as CqlString
 import org.opencds.cqf.fhir.cr.measure.common.FhirModel
 import org.opencds.cqf.fhir.cr.measure.common.MeasureValidationException
+import org.opencds.cqf.fhir.cr.measure.common.ResultTypes
 import org.opencds.cqf.fhir.cr.measure.common.firstOf
 import org.opencds.cqf.fhir.cr.measure.common.isFhirPrimitive
 import org.opencds.cqf.fhir.cr.measure.common.isFhirType
@@ -21,7 +22,10 @@ import org.opencds.cqf.fhir.cr.measure.common.typeName
  * Reduces CQL results to the keys and text that rows hold. After this nothing in the pipeline
  * depends on the FHIR version, until a report is rendered.
  */
-class FhirValues(private val model: FhirModel) {
+class FhirValues(internal val model: FhirModel) {
+
+    /** What types the values can have. */
+    internal val types = ResultTypes(model)
 
     /**
      * A value as strata and supplemental data show it.
@@ -38,16 +42,14 @@ class FhirValues(private val model: FhirModel) {
      * What an item of a population is counted by: the reference of a resource, and otherwise the
      * value as text.
      */
-    internal fun itemKey(item: Any?): String? =
-        (item as? ClassInstance)?.reference ?: item?.toString()
+    fun itemKey(item: Any?): String? = (item as? ClassInstance)?.reference ?: item?.toString()
 
     /** Whether [itemKey] of the value identifies it wherever it occurs. */
-    internal fun hasId(value: Any?): Boolean = (value as? ClassInstance)?.reference != null
+    fun hasId(value: Any?): Boolean = (value as? ClassInstance)?.reference != null
 
-    internal fun isResource(value: Any?): Boolean =
-        value is ClassInstance && model.isResource(value)
+    fun isResource(value: Any?): Boolean = value is ClassInstance && model.isResource(value)
 
-    internal fun toJson(resource: ClassInstance): String = model.toJson(resource)
+    fun toJson(resource: ClassInstance): String = model.toJson(resource)
 
     private fun key(value: Any?): String =
         when {
@@ -84,7 +86,7 @@ class FhirValues(private val model: FhirModel) {
         }
 
     /**
-     * CQL's own text form of a value adds formatting, such as the quotes around a string. Members
+     * CQL's own text form of a value adds formatting, such as the quotes around a string. Subjects
      * with a null, or an empty list, are in a stratum of their own.
      */
     private fun plainText(value: Any?): String =

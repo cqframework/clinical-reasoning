@@ -1,19 +1,19 @@
 package org.opencds.cqf.fhir.cr.measure.common
 
+import kotlin.jvm.JvmField
 import kotlin.jvm.JvmName
 import kotlin.jvm.JvmStatic
 
 /**
  * What CQL returned for one subject. It holds CQL values and can call functions, so it is only of
- * use during the subject's turn.
+ * use while the subject is being evaluated.
  *
  * @param subjectId a reference to a resource of any type, such as `Patient/123` or `Encounter/1`.
- *   The type is the context that CQL is evaluated in. Null for errors that belong to no subject,
- *   such as a library that cannot be used.
+ *   The type is the context that CQL is evaluated in.
  * @param measures for each measure of the plan, in its order
  */
 class SubjectCql(
-    @get:JvmName("subjectId") val subjectId: String?,
+    @get:JvmName("subjectId") val subjectId: String,
     @get:JvmName("measures") val measures: List<MeasureCql>,
 )
 
@@ -31,7 +31,7 @@ class MeasureCql(
     @get:JvmName("functions") val functions: ItemFunctions?,
 ) {
     companion object {
-        internal val NONE = MeasureCql(null, emptyList(), null)
+        @JvmField val NONE = MeasureCql(null, emptyList(), null)
 
         internal fun failed(error: EvaluationError): MeasureCql =
             MeasureCql(null, listOf(error), null)
@@ -45,7 +45,7 @@ class MeasureCql(
 
 /**
  * The functions of a measure's library, for the subject that is being evaluated. Their bodies can
- * retrieve the subject's data, so they can only be called during its turn.
+ * retrieve the subject's data, so they can only be called until the next one.
  */
 interface ItemFunctions {
 

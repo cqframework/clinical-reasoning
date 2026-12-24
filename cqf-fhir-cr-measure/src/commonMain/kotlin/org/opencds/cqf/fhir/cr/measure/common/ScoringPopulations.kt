@@ -1,7 +1,5 @@
-package org.opencds.cqf.fhir.cr.measure.pipeline
+package org.opencds.cqf.fhir.cr.measure.common
 
-import org.opencds.cqf.fhir.cr.measure.common.GroupDef
-import org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType
 import org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType.DATEOFCOMPLIANCE
 import org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType.DENOMINATOR
 import org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType.DENOMINATOREXCEPTION
@@ -12,8 +10,6 @@ import org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType.MEASUREPOPUL
 import org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType.MEASUREPOPULATIONEXCLUSION
 import org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType.NUMERATOR
 import org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType.NUMERATOREXCLUSION
-import org.opencds.cqf.fhir.cr.measure.common.MeasureScoring
-import org.opencds.cqf.fhir.cr.measure.common.MeasureValidationException
 
 /** Which populations a group must have, and which others it can have, for its kind of scoring. */
 internal enum class ScoringPopulations(
@@ -49,7 +45,7 @@ internal enum class ScoringPopulations(
                 null -> throw MeasureValidationException("The group has no scoring")
             }
 
-        fun validate(group: GroupDef) {
+        fun check(group: GroupDef) {
             val populations = of(group.measureScoring)
             for (population in group.populations) {
                 val type = population.type

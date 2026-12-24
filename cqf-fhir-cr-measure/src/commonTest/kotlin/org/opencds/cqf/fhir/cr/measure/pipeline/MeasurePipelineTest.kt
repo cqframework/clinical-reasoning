@@ -127,7 +127,9 @@ class MembershipTest {
         assertTrue(error.startsWith("Exception for subjectId: Patient/1, Message: "), error)
     }
 
-    /** An identifier without a value cannot be told apart from others, in a stratum or as data. */
+    /**
+     * A resource is not a stratum, and an identifier without a value cannot be told from others.
+     */
     @Test
     fun whatFailsForOneMemberConcernsNothingElse() {
         val measure =
@@ -139,20 +141,22 @@ class MembershipTest {
         measure
             .member("1")
             .isIn(INITIALPOPULATION)
-            .returned("Id", fhir("Identifier"))
+            .returned("Id", encounter("1"))
             .returned("Data", fhir("Identifier"))
             .returned("Other data", "a")
             .and("2")
             .isIn(INITIALPOPULATION)
-            .returned("Id", fhir("Identifier", "value" to "x"))
+            .returned("Id", "x")
             .returned("Data", fhir("Identifier", "value" to "x"))
             .returned("Other data", "a")
 
         val scored = measure.score()
-        val error = scored.errors.single()
-        assertEquals("Patient/1", error.subjectId)
-        assertEquals(Stage.STRATIFICATION, error.stage)
-        assertEquals("found a null key for a value of type: Identifier", error.message)
+        assertEquals(listOf<String?>("Patient/1", "Patient/1"), scored.errors.map { it.subjectId })
+        assertEquals(
+            listOf(Stage.STRATIFICATION, Stage.SUPPLEMENTAL_DATA),
+            scored.errors.map { it.stage },
+        )
+        assertEquals("found a null key for a value of type: Identifier", scored.errors[1].message)
         val group = scored.groups[0]
         assertEquals(2, group.populations[0].count)
         assertEquals(1, group.stratifiers[0].strata.size)
@@ -160,7 +164,7 @@ class MembershipTest {
         assertEquals(2, scored.sdes[1].values[0].count)
 
         val individuals = measure.all(MeasureEvalType.SUBJECT)
-        assertEquals(1, individuals[0].errors.size)
+        assertEquals(2, individuals[0].errors.size)
         assertEquals(emptyList(), individuals[1].errors)
     }
 }
@@ -471,13 +475,5 @@ class SupplementalDataTest {
         assertEquals(mapOf<String?, Long>("Encounter/a" to 3, "Encounter/b" to 1), values())
         val resource = measure.score().sdes[0].values[0].resource!!
         assertNotNull(resource.json, "no criteria used it, so the report has to contain it")
-    }
-
-    @Test
-    fun aMissingExpressionIsAnError() {
-        measure.member("1").isIn(INITIALPOPULATION)
-        val scored = measure.score()
-        assertEquals(1, scored.errors.size)
-        assertEquals(0, count(scored, INITIALPOPULATION))
     }
 }

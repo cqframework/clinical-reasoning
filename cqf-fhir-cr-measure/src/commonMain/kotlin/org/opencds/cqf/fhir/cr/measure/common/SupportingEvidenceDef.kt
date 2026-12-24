@@ -1,7 +1,7 @@
 package org.opencds.cqf.fhir.cr.measure.common
 
 /**
- * How a measure defines an expression whose result explains why a member is in a population
+ * How a measure defines an expression whose result explains why a subject is in a population
  *
  * @param expression CQL expression name found in the library where the expression resides.
  * @param systemUrl the url that will be used on MeasureReport to signify results as 'Supporting

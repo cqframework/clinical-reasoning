@@ -28,15 +28,8 @@ import org.opencds.cqf.fhir.cql.KnowledgeEnvironment;
 import org.opencds.cqf.fhir.cql.SubjectDataSource;
 import org.opencds.cqf.fhir.cr.measure.MeasureEvaluationOptions;
 import org.opencds.cqf.fhir.cr.measure.MeasureService;
-import org.opencds.cqf.fhir.cr.measure.common.CqlPlan;
-import org.opencds.cqf.fhir.cr.measure.common.HapiFhirModel;
+import org.opencds.cqf.fhir.cr.measure.common.EvaluationPlan;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureEvalType;
-import org.opencds.cqf.fhir.cr.measure.common.SupportingEvidenceMode;
-import org.opencds.cqf.fhir.cr.measure.pipeline.EvaluationPlan;
-import org.opencds.cqf.fhir.cr.measure.pipeline.EvidenceEncoder;
-import org.opencds.cqf.fhir.cr.measure.pipeline.MeasurePipeline;
-import org.opencds.cqf.fhir.cr.measure.pipeline.MeasureResult.ObservationRow;
-import org.opencds.cqf.fhir.cr.measure.pipeline.MemberResults;
 import org.opencds.cqf.fhir.utility.repository.InMemoryFhirRepository;
 
 /**
@@ -71,24 +64,25 @@ class FunctionEvaluationInputsTest {
         // Without a cache for retrieves, each is one time that the engine evaluated the expression
         var engine = new CqlEngineFactory(knowledge, data, List.of(this::recorded)).engineFor(null);
         var service = new MeasureService<>(new R4MeasureVersion(), repository, options);
-        var planned = service.plan(List.of(measure), null, null);
-        var cql = new CqlPlan(planned.measures(), planned.period(), "2001-02-03T00:00:00Z", planned.parameters());
+        var planned = service.plan(List.of(measure), null, null, MeasureEvalType.POPULATION);
+        var plan = new EvaluationPlan(
+                planned.measures(),
+                planned.period(),
+                "2001-02-03T00:00:00Z",
+                planned.parameters(),
+                planned.evalType(),
+                planned.evidenceMode());
 
-        var observed = new ArrayList<Double>();
-        new MeasurePipeline(
-                        new HapiFhirModel(FHIR_CONTEXT),
-                        new EvaluationPlan(cql, MeasureEvalType.POPULATION, SupportingEvidenceMode.OFF),
-                        new R4PopulationBasisValidator(),
-                        EvidenceEncoder.NONE)
-                .evaluate(
-                        MemberResults.evaluatedBy(service.open(cql, engine), List.of("Patient/1")),
-                        rows -> rows.measures().get(0).groups().get(0).observations().stream()
-                                .map(ObservationRow::observed)
-                                .forEach(value -> observed.add(value.value())));
+        var score = service.open(List.of(measure), plan, engine)
+                .first(List.of("Patient/1"))
+                .measure()
+                .groups()
+                .get(0)
+                .score();
 
         var evaluations = retrieved.stream().filter("Observation"::equals).count();
         assertAll(
-                () -> assertEquals(List.of(2003.0, 2003.0, 2003.0), observed),
+                () -> assertEquals(3 * 2003.0, score),
                 () -> assertEquals(1, evaluations, "evaluations of the shared expression"));
     }
 

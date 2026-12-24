@@ -346,7 +346,7 @@ The `$evaluate-measure` operation demonstrates how these layers apply concretely
 | Operation | `MeasureService` | `MeasureRequest` | Reports |
 | Environment Resolution | `MeasureEnvironment` | Endpoint params (`dataEndpoint`, `terminologyEndpoint`, ...) | Configured `ProxyRepository` |
 | Normalization | `R4MeasureVersion`, `R4MeasureDefBuilder` | R4 `Measure` resource | `MeasureDef` (domain) |
-| Domain Core | `MeasureSession`, `MeasurePipeline`, `MeasureScorer` | `MeasureDef` + configured `IRepository` | `ScoredMeasure` |
+| Domain Core | `MeasurePipeline` | `MeasureDef` + configured `IRepository` | `ScoredMeasure` |
 | Denormalization | `R4MeasureVersion`, `R4MeasureReportBuilder` | `ScoredMeasure` | R4 `MeasureReport` |
 | Data Access | `IRepository` (via `ProxyRepository`, `FederatedRepository`) | FHIR search/read calls | FHIR resources |
 
@@ -354,60 +354,69 @@ DSTU3 has the same layers, with `Dstu3MeasureVersion` and its builders at the tw
 
 #### Measure Evaluation, from Request to Report
 
-To follow an evaluation through the code, read these four classes in order. They are the same for every FHIR version, and for one measure as for many:
+The evaluation is one line, which is the first method of `MeasurePipeline`:
 
 ```
-MeasureOperationsProvider ─ MeasureRequest ─> MeasureService ─ members ─> MeasurePipeline ─ ScoredMeasure ─> MeasureReports ─> MeasureReport
+check measures ─> subjects × measures ─> populations ─> aggregate ─> score
+```
+
+These four classes connect it to a request and a report. They are the same for every FHIR version, and for one measure as for many:
+
+```
+MeasureOperationsProvider ─ MeasureRequest ─> MeasureService ─> MeasureRun ─ subjects ─> MeasurePipeline
+                                                                    └── MeasureReport <─ ScoredMeasure ──┘
 ```
 
 | Stop | What it does |
 |------|--------------|
 | 1. `MeasureOperationsProvider` | The HAPI operations of one FHIR version, `$evaluate-measure` and `$evaluate`. They turn HTTP parameters into a `MeasureRequest`, and reports into a response. Nothing is evaluated here |
-| 2. `MeasureService` | Reads the measures, makes the plan, opens an engine, finds the members, and connects them to the pipeline. The CLI, `$care-gaps` and `$collect-data` start here |
-| 3. `MeasurePipeline` | The evaluation itself, described below. `MemberEvaluator.evaluate` has the steps for one member |
-| 4. `MeasureReports` | Gives each `ScoredMeasure` to the report builder of the FHIR version |
+| 2. `MeasureService` | Reads the measures, makes the plan, and finds the subjects. The CLI, `$care-gaps` and `$collect-data` start here |
+| 3. `MeasureRun` | Measures that are ready on an engine, for any subjects. Has the scores written as reports of the FHIR version |
+| 4. `MeasurePipeline` | The evaluation itself. Its methods are the steps, in order |
 
 Everything that depends on the FHIR version is behind one interface, `MeasureVersion`, which has a way in (measures, parameters, subjects) and a way out (reports). `R4MeasureVersion` and `Dstu3MeasureVersion` implement it, and other versions are not supported yet. To add one, implement `MeasureVersion` and an operation provider. Do not add a service for a version, or for a number of measures: `ArchitectureTest` rejects it.
 
 #### Measure Evaluation Pipeline
 
-The pipeline is a flow of data in one direction. The stages from the definition to the score are the module `cqf-fhir-cr-measure`, and `cqf-fhir-cr` has both ends:
+Data flows in one direction. The steps from the definition to the score are the module `cqf-fhir-cr-measure`, and `cqf-fhir-cr` has both ends:
 
 ```
-Measure ─ def builder ─> MeasureDef                                       (FHIR version → neutral)
+Measure ─ def builder ─> MeasureDef ─ check ─> CheckedMeasure             (FHIR version → neutral)
 
-members ─ CQL ─> results ─ membership ─ functions ─> rows ─┬─ individuals ─────────┬─ score ─> ScoredMeasure
-          └──────────── one member's turn ──────────────┘  └─ aggregate (─ merge) ─┘
+subjects ─ CQL ─> results ─ membership ─ functions ─> rows ─ aggregate (─ merge) ─ score ─> ScoredMeasure
+          └──────────── one subject at a time ─────────────┘
 
 ScoredMeasure ─ report builder ─> MeasureReport                           (neutral → FHIR version)
 ```
 
-- **A batch is the primitive.** Every kind of report, for R4 and DSTU3, takes the same way for a batch of members. One member or one measure is a batch of one, and a single report is the first of a batch.
-- **An individual report is an early exit.** Its rows are scored without those of other members. All other reports need totals over the rows. Nothing else is kept of a member, so memory does not grow with the CQL results of the whole cohort.
-- **A member has one turn.** During it, CQL is evaluated for all measures, membership decides which items count, functions are called for those items, and the result becomes rows. The engine is in the member's context until then, because the functions of a measure can retrieve data. Nothing but rows is left of the turn.
-- **A member is a resource of any type.** `Patient/1` is evaluated in the context `Patient`, and `Encounter/1` in `Encounter`. Expressions about the whole population, in the context `Unfiltered`, are evaluated in the same turn. They need an engine that sees everybody's data, so whoever divides a cohort has to provide for that.
+- **Measures are checked first.** What is wrong with a measure whoever it is about, such as a missing expression, or populations of another type than the population basis, is known from the measure and the types that its CQL declares. Such a measure gets one error and is not evaluated. A type can also be left open, as in `if ... then an Encounter else 'none'`, or name a profile. Then a subject is left out when its result turns out to be wrong.
+- **A batch is the primitive.** Every kind of report, for R4 and DSTU3, takes the same way for a batch of subjects. One subject or one measure is a batch of one, and a single report is the first of a batch.
+- **An individual report is for a cohort of one.** Its rows go through the same steps without those of other subjects.
+- **Subjects are evaluated one at a time.** CQL is evaluated for all measures, so that they share what the engine has cached. Then membership decides which items count, functions are called for those items, and the result becomes rows. The engine stays in the subject's context until then, because the functions of a measure can retrieve data. Nothing but rows is kept, so memory does not grow with the CQL results of the whole cohort.
+- **A subject is a resource of any type.** `Patient/1` is evaluated in the context `Patient`, and `Encounter/1` in `Encounter`. Expressions about the whole population, in the context `Unfiltered`, are evaluated along with each. They need an engine that sees everybody's data, so whoever divides a cohort has to provide for that.
 - **Definitions do not change.** `MeasureDef` and its parts describe the measure and never hold results.
 - **Only the ends know a FHIR version.** Membership, strata, totals and scores are the same for all versions. Report builders write down a `ScoredMeasure` and calculate nothing.
-- **The core has no FHIR library.** `cqf-fhir-cr-measure` is common Kotlin, for the JVM and JavaScript, and only depends on the CQL engine. It reads FHIR values as CQL returns them. What takes a library, such as writing a resource as JSON, is behind `FhirModel`, which `HapiFhirModel` implements.
+- **The core has no FHIR library.** `cqf-fhir-cr-measure` is common Kotlin, for the JVM and JavaScript, and only depends on the CQL engine. It reads FHIR values as CQL returns them. What takes a library, such as writing a resource as JSON, is behind `FhirModel`, which `BaseHapiFhirModel` implements.
 - **No CQL value or FHIR resource crosses a stage.** Rows and totals are serializable, so a cohort can be divided between processes and the totals merged in any order.
 
 | Type | Role |
 |------|------|
-| `EvaluationPlan`, `CqlPlan` | What to evaluate: the measures, their libraries, the period, the parameters and the kind of report. It is made once, holds only names and values, and can be sent to another process |
-| `MeasureSession` | Evaluates a `CqlPlan` on one engine. It finds what the plan names, and checks each measure before the first member |
-| `SubjectCql`, `MeasureCql` | What CQL returned for one member, and a way to call functions for it. Only of use during the member's turn. `MemberResults.onEach` shows it to an observer |
-| `SubjectResult`, `MeasureResult` | One member's rows: items with the populations they count in, observations, strata, supplemental data and errors |
-| `IndividualDetails` | Evidence and evaluated resources of one member, apart from the rows, for individual reports |
+| `EvaluationPlan` | What to evaluate: the measures, their libraries, the period, the parameters and the kind of report. It is made once, holds only names and values, and can be sent to another process |
+| `CheckedMeasure` | A definition, and what is wrong with it if anything is. `MeasureChecks` has the rules |
+| `SubjectCqlSource` | Where the pipeline gets CQL results. `MeasureSession` evaluates a plan on one engine, and tests can say what CQL returned |
+| `SubjectCql`, `MeasureCql` | What CQL returned for one subject, and a way to call functions for it. Only of use until the next subject. `MeasureRun.observedBy` shows it to an observer |
+| `SubjectResult`, `MeasureResult` | One subject's rows: items with the populations they count in, observations, strata, supplemental data and errors |
+| `IndividualDetails` | Evidence and evaluated resources of one subject, apart from the rows, for individual reports |
 | `MeasureAccumulator` | Totals for one measure. `merge` combines the totals of parts of a cohort |
 | `ScoredMeasure` | Counts, scores, strata and supplemental data, for a report builder to write |
 
-An `EvaluationError` has the stage, the member if it concerns only one, and the message. What is wrong with a measure is reported once, and leaves the other measures alone. What is wrong for one member leaves the other members alone.
+An `EvaluationError` has the stage, the subject if it concerns only one, and the message. What is wrong with a measure is reported once, and leaves the other measures alone. What is wrong for one subject leaves the other subjects alone, and a wrong value of a stratifier costs the subject only its place in that stratifier.
 
-CQL evaluates each population's criteria on its own. How populations relate, such as that only items in the denominator count in the numerator, is decided after that by `SubjectMembership`, and always as the measure's scoring requires. There is no option to turn this off. To see intermediate results, observe the CQL results with `MemberResults.onEach`, or have expressions reported with the supporting evidence extension.
+CQL evaluates each population's criteria on its own. How populations relate, such as that only items in the denominator count in the numerator, is decided after that by `SubjectMembership`, and always as the measure's scoring requires. There is no option to turn this off. To see intermediate results, observe the CQL results with `MeasureRun.observedBy`, or have expressions reported with the supporting evidence extension.
 
-`ArchitectureTest` fails the build when a FHIR version gets a measure service of its own, a definition gets mutable state, the core depends on a FHIR version or library, or a report builder depends on evaluation. `SplitInvarianceTest` checks that merged parts give the same report as the whole.
+`ArchitectureTest` fails the build when a FHIR version gets a measure service of its own, a definition gets mutable state, a measure is checked or membership decided in another place, the core depends on a FHIR version or library, or a report builder depends on evaluation. `SplitInvarianceTest` checks that merged parts give the same report as the whole, `MeasureChecksTest` which types are accepted, and `QICoreMeasureTest` evaluates a measure whose CQL uses QICore.
 
-How members are counted and scored is tested in `cqf-fhir-cr-measure`, on the JVM and on Node.js, with CQL values that the tests write themselves. Measures with real CQL and FHIR resources are tested in `cqf-fhir-cr`, where `FhirValuesContractTest` checks that the hand-written values are like those that CQL evaluation makes. Run the former with `./gradlew :cqf-fhir-cr-measure:allTests`. After a change to its npm dependencies, run `./gradlew kotlinUpgradeYarnLock` and commit `kotlin-js-store/yarn.lock`.
+How subjects are counted and scored is tested in `cqf-fhir-cr-measure`, on the JVM and on Node.js, with CQL values that the tests write themselves. Measures with real CQL and FHIR resources are tested in `cqf-fhir-cr`, where `FhirValuesContractTest` checks that the hand-written values are like those that CQL evaluation makes. Run the former with `./gradlew :cqf-fhir-cr-measure:allTests`. After a change to its npm dependencies, run `./gradlew kotlinUpgradeYarnLock` and commit `kotlin-js-store/yarn.lock`.
 
 #### Error Architecture
 

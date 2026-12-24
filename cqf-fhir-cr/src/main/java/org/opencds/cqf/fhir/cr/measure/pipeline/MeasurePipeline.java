@@ -11,7 +11,8 @@ import org.opencds.cqf.fhir.cr.measure.common.SubjectCql;
 
 /**
  * Measure evaluation from end to end. {@link org.opencds.cqf.fhir.cr.measure.MeasureService} connects it to
- * the operations of a server. A batch of members goes in, and every member is evaluated against every measure of the plan, one member at a time:
+ * the operations of a server. A batch of members goes in, and every member is evaluated against every
+ * measure of the plan, one member at a time:
  * <pre>
  *               one member's turn
  *           ┌───────────┴────────────┐

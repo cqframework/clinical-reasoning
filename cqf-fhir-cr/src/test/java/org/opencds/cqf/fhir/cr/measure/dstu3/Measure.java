@@ -7,7 +7,6 @@ import static org.opencds.cqf.fhir.test.Resources.getResourcePath;
 import ca.uhn.fhir.context.FhirContext;
 import ca.uhn.fhir.repository.IRepository;
 import java.nio.file.Path;
-import java.util.Collections;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import org.hl7.fhir.dstu3.model.Bundle;
@@ -23,9 +22,15 @@ import org.opencds.cqf.fhir.cql.engine.retrieve.RetrieveSettings.SEARCH_FILTER_M
 import org.opencds.cqf.fhir.cql.engine.retrieve.RetrieveSettings.TERMINOLOGY_FILTER_MODE;
 import org.opencds.cqf.fhir.cql.engine.terminology.TerminologySettings.VALUESET_EXPANSION_MODE;
 import org.opencds.cqf.fhir.cr.measure.MeasureEvaluationOptions;
+import org.opencds.cqf.fhir.cr.measure.MeasureRequest;
+import org.opencds.cqf.fhir.cr.measure.MeasureService;
+import org.opencds.cqf.fhir.cr.measure.SelectedScoredMeasure;
+import org.opencds.cqf.fhir.cr.measure.common.MeasureEnvironment;
+import org.opencds.cqf.fhir.cr.measure.common.MeasureProcessorTimeUtils;
+import org.opencds.cqf.fhir.cr.measure.common.MeasureReference;
 import org.opencds.cqf.fhir.cr.measure.constant.MeasureConstants;
 import org.opencds.cqf.fhir.cr.measure.dstu3.Measure.SelectedGroup.SelectedReference;
-import org.opencds.cqf.fhir.cr.measure.dstu3.selected.def.SelectedMeasureDef;
+import org.opencds.cqf.fhir.cr.measure.pipeline.ScoredReport;
 import org.opencds.cqf.fhir.utility.repository.ig.IgRepository;
 
 public class Measure {
@@ -88,26 +93,22 @@ public class Measure {
             return this;
         }
 
-        private Dstu3MeasureProcessor buildProcessor() {
-            return new Dstu3MeasureProcessor(repository, evaluationOptions, new Dstu3RepositorySubjectProvider());
-        }
-
         public IRepository getRepository() {
             return repository;
         }
 
         public When when() {
-            return new When(buildProcessor(), repository);
+            return new When(repository, evaluationOptions);
         }
     }
 
     public static class When {
-        private final Dstu3MeasureProcessor processor;
         private final IRepository repository;
+        private final MeasureEvaluationOptions evaluationOptions;
 
-        When(Dstu3MeasureProcessor processor, IRepository repository) {
-            this.processor = processor;
+        When(IRepository repository, MeasureEvaluationOptions evaluationOptions) {
             this.repository = repository;
+            this.evaluationOptions = evaluationOptions;
         }
 
         private String measureId;
@@ -121,7 +122,7 @@ public class Measure {
         private Bundle additionalData;
         private Parameters parameters;
 
-        private Supplier<MeasureDefAndDstu3MeasureReport> operation;
+        private Supplier<ScoredReport<MeasureReport>> operation;
 
         public When measureId(String measureId) {
             this.measureId = measureId;
@@ -159,15 +160,20 @@ public class Measure {
         }
 
         public When evaluate() {
-            this.operation = () -> processor.evaluateMeasureCaptureDefs(
-                    new IdType("Measure", measureId),
-                    periodStart,
-                    periodEnd,
-                    reportType,
-                    Collections.singletonList(this.subjectId),
-                    additionalData,
-                    parameters);
+            this.operation = this::run;
             return this;
+        }
+
+        private ScoredReport<MeasureReport> run() {
+            var environment = new MeasureEnvironment(null, null, null, additionalData);
+            return new MeasureService<>(new Dstu3MeasureVersion(), environment.resolve(repository), evaluationOptions)
+                    .evaluateFirst(
+                            MeasureRequest.forMeasure(new MeasureReference.ById(new IdType("Measure", measureId)))
+                                    .period(MeasureProcessorTimeUtils.buildMeasurementPeriod(periodStart, periodEnd))
+                                    .reportType(reportType)
+                                    .subject(subjectId)
+                                    .parameters(parameters)
+                                    .build());
         }
 
         public Then then() {
@@ -181,9 +187,9 @@ public class Measure {
     }
 
     public static class Then {
-        private final MeasureDefAndDstu3MeasureReport evaluation;
+        private final ScoredReport<MeasureReport> evaluation;
 
-        Then(MeasureDefAndDstu3MeasureReport evaluation) {
+        Then(ScoredReport<MeasureReport> evaluation) {
             this.evaluation = evaluation;
         }
 
@@ -193,7 +199,7 @@ public class Measure {
          * @return SelectedReport for fluent MeasureReport assertions
          */
         public SelectedReport report() {
-            return new SelectedReport(evaluation.measureReport());
+            return new SelectedReport(evaluation.report());
         }
 
         /**
@@ -202,16 +208,12 @@ public class Measure {
          * @return raw MeasureReport
          */
         public MeasureReport measureReport() {
-            return evaluation.measureReport();
+            return evaluation.report();
         }
 
-        /**
-         * Access the MeasureDef hierarchy for pre-scoring assertions.
-         *
-         * @return SelectedMeasureDef for fluent MeasureDef assertions
-         */
-        public SelectedMeasureDef<Then> def() {
-            return new SelectedMeasureDef<>(evaluation.measureDef(), this);
+        /** What the pipeline calculated, before it was written as a report. */
+        public SelectedScoredMeasure<Then> scored() {
+            return new SelectedScoredMeasure<>(evaluation.measure(), this);
         }
 
         // Backward compatibility - delegate to report()

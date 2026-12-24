@@ -2,14 +2,12 @@ package org.opencds.cqf.fhir.cr.measure.common;
 
 import ca.uhn.fhir.rest.server.exceptions.InvalidRequestException;
 import jakarta.annotation.Nullable;
-import java.util.HashMap;
-import java.util.Map;
-import java.util.Set;
+import java.io.Serializable;
 
 /**
- * FHIR agnostic Object to store Measure Population supporting evidence definition and expression results
+ * How a measure defines an expression whose result explains why a subject is in a population
  */
-public class SupportingEvidenceDef {
+public final class SupportingEvidenceDef implements Serializable {
     private final String expression;
     private final String systemUrl;
     private final String name;
@@ -23,10 +21,7 @@ public class SupportingEvidenceDef {
     @Nullable
     private final ConceptDef code;
 
-    protected Map<String, Set<Object>> subjectResources = new HashMap<>();
-
     /**
-     * Supporting Evidence Def used to store fhir agnostic supporting evidence definition and results
      * @param expression CQL expression name found in the library where the expression resides.
      * @param systemUrl the url that will be used on MeasureReport to signify results as 'Supporting Evidence'
      * @param expressionDescription the text describing any context as to how the result is supporting evidence
@@ -51,17 +46,12 @@ public class SupportingEvidenceDef {
         this.code = code;
     }
 
-    // Getter method
     public String getSystemUrl() {
         return this.systemUrl;
     }
 
     public String getExpression() {
         return this.expression;
-    }
-
-    public Map<String, Set<Object>> getSubjectResources() {
-        return subjectResources;
     }
 
     @Nullable
@@ -78,20 +68,9 @@ public class SupportingEvidenceDef {
         return this.expressionLanguage;
     }
 
-    public Set<Object> getResourcesForSubject(String subjectId) {
-        return subjectResources.getOrDefault(subjectId, new HashSetForFhirResourcesAndCqlTypes<>());
-    }
-
     @Nullable
     public ConceptDef getCode() {
         return this.code;
-    }
-
-    // Add an element to Set<Object> under a key (Creates a new set if key is missing)
-    public void addResource(String key, Object value) {
-        subjectResources
-                .computeIfAbsent(key, k -> new HashSetForFhirResourcesAndCqlTypes<>())
-                .add(value);
     }
 
     private static String requireNonBlank(String value, String fieldName) {

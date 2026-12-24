@@ -28,8 +28,8 @@ class MeasureScoringTypeProportionTest {
                 .evaluate()
                 .then()
                 .hasSupplementalDataSearchParameter()
-                // MeasureDef assertions (pre-scoring) - verify internal state after processing
-                .def()
+                // what the pipeline calculated
+                .scored()
                 .hasNoErrors()
                 .firstGroup()
                 .population(MeasurePopulationType.INITIALPOPULATION)
@@ -53,7 +53,7 @@ class MeasureScoringTypeProportionTest {
                 .hasScore(0.3333333333333333)
                 .up()
                 .up()
-                // MeasureReport assertions (post-scoring) - verify FHIR resource output
+                // how the report shows it
                 .report()
                 .firstGroup()
                 .population(MeasurePopulationType.INITIALPOPULATION)
@@ -87,8 +87,8 @@ class MeasureScoringTypeProportionTest {
                 .subject("Patient/patient-9")
                 .evaluate()
                 .then()
-                // MeasureDef assertions (pre-scoring) - verify internal state after processing
-                .def()
+                // what the pipeline calculated
+                .scored()
                 .hasNoErrors()
                 .firstGroup()
                 .population(MeasurePopulationType.INITIALPOPULATION)
@@ -112,7 +112,7 @@ class MeasureScoringTypeProportionTest {
                 .hasScore(1.0)
                 .up()
                 .up()
-                // MeasureReport assertions (post-scoring) - verify FHIR resource output
+                // how the report shows it
                 .report()
                 .firstGroup()
                 .population(MeasurePopulationType.INITIALPOPULATION)
@@ -145,8 +145,8 @@ class MeasureScoringTypeProportionTest {
                 .measureId("ProportionResourceAllPopulations")
                 .evaluate()
                 .then()
-                // MeasureDef assertions (pre-scoring) - verify internal state after processing
-                .def()
+                // what the pipeline calculated
+                .scored()
                 .hasNoErrors()
                 .firstGroup()
                 .population(MeasurePopulationType.INITIALPOPULATION)
@@ -170,7 +170,7 @@ class MeasureScoringTypeProportionTest {
                 .hasScore(0.3333333333333333)
                 .up()
                 .up()
-                // MeasureReport assertions (post-scoring) - verify FHIR resource output
+                // how the report shows it
                 .report()
                 .firstGroup()
                 .population(MeasurePopulationType.INITIALPOPULATION)
@@ -216,8 +216,8 @@ class MeasureScoringTypeProportionTest {
                 .subject("Patient/patient-9")
                 .evaluate()
                 .then()
-                // MeasureDef assertions (pre-scoring) - verify internal state after processing
-                .def()
+                // what the pipeline calculated
+                .scored()
                 .hasNoErrors()
                 .firstGroup()
                 .population(MeasurePopulationType.INITIALPOPULATION)
@@ -241,7 +241,7 @@ class MeasureScoringTypeProportionTest {
                 .hasScore(1.0)
                 .up()
                 .up()
-                // MeasureReport assertions (post-scoring) - verify FHIR resource output
+                // how the report shows it
                 .report()
                 .firstGroup()
                 .population(MeasurePopulationType.INITIALPOPULATION)
@@ -287,8 +287,8 @@ class MeasureScoringTypeProportionTest {
                 .measureId("ProportionBooleanGroupScoringDef")
                 .evaluate()
                 .then()
-                // MeasureDef assertions (pre-scoring) - verify internal state after processing
-                .def()
+                // what the pipeline calculated
+                .scored()
                 .hasNoErrors()
                 .firstGroup()
                 .population(MeasurePopulationType.INITIALPOPULATION)
@@ -312,7 +312,7 @@ class MeasureScoringTypeProportionTest {
                 .hasScore(0.3333333333333333)
                 .up()
                 .up()
-                // MeasureReport assertions (post-scoring) - verify FHIR resource output
+                // how the report shows it
                 .report()
                 .firstGroup()
                 .population(MeasurePopulationType.INITIALPOPULATION)

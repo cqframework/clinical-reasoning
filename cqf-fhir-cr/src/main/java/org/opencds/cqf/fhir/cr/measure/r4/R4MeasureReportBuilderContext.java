@@ -4,18 +4,27 @@ import static org.opencds.cqf.fhir.cr.measure.constant.MeasureConstants.EXT_CRIT
 import static org.opencds.cqf.fhir.cr.measure.constant.MeasureConstants.EXT_POPULATION_DESCRIPTION_URL;
 
 import ca.uhn.fhir.rest.server.exceptions.InvalidRequestException;
+import java.util.Collection;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.UUID;
+import org.apache.commons.lang3.StringUtils;
 import org.hl7.fhir.r4.model.Element;
 import org.hl7.fhir.r4.model.Extension;
+import org.hl7.fhir.r4.model.ListResource;
 import org.hl7.fhir.r4.model.Measure;
+import org.hl7.fhir.r4.model.Measure.MeasureGroupPopulationComponent;
 import org.hl7.fhir.r4.model.MeasureReport;
 import org.hl7.fhir.r4.model.OperationOutcome;
 import org.hl7.fhir.r4.model.OperationOutcome.IssueType;
 import org.hl7.fhir.r4.model.Reference;
 import org.hl7.fhir.r4.model.Resource;
 import org.hl7.fhir.r4.model.StringType;
-import org.opencds.cqf.fhir.cr.measure.common.MeasureDef;
+import org.opencds.cqf.fhir.cr.measure.common.SdeDef;
+import org.opencds.cqf.fhir.cr.measure.pipeline.ScoredMeasure;
+import org.opencds.cqf.fhir.cr.measure.pipeline.ScoredMeasure.Population;
 
 /**
  * Package-private context class for building R4 MeasureReports.
@@ -23,16 +32,16 @@ import org.opencds.cqf.fhir.cr.measure.common.MeasureDef;
  */
 class R4MeasureReportBuilderContext {
     private final Measure measure;
-    private final MeasureDef measureDef;
+    private final ScoredMeasure scored;
     private final MeasureReport measureReport;
 
     private final HashMap<String, Reference> evaluatedResourceReferences = new HashMap<>();
     private final HashMap<String, Reference> supplementalDataReferences = new HashMap<>();
     private final Map<String, Resource> contained = new HashMap<>();
 
-    public R4MeasureReportBuilderContext(Measure measure, MeasureDef measureDef, MeasureReport measureReport) {
+    public R4MeasureReportBuilderContext(Measure measure, ScoredMeasure scored, MeasureReport measureReport) {
         this.measure = measure;
-        this.measureDef = measureDef;
+        this.scored = scored;
         this.measureReport = measureReport;
     }
 
@@ -57,8 +66,40 @@ class R4MeasureReportBuilderContext {
         return this.measureReport;
     }
 
-    public MeasureDef measureDef() {
-        return this.measureDef;
+    public ScoredMeasure scored() {
+        return this.scored;
+    }
+
+    boolean isIndividual() {
+        return this.measureReport.getType() == MeasureReport.MeasureReportType.INDIVIDUAL;
+    }
+
+    boolean isSubjectList() {
+        return this.measureReport.getType() == MeasureReport.MeasureReportType.SUBJECTLIST;
+    }
+
+    /** What the scored measure says about a population of the measure. */
+    Population find(List<Population> populations, MeasureGroupPopulationComponent measurePopulation) {
+        return populations.stream()
+                .filter(population -> Objects.equals(population.def().id(), measurePopulation.getId()))
+                .findFirst()
+                .orElseThrow(() -> new InvalidRequestException(
+                        "Invalid population definition for measure: %s since it's missing %s"
+                                .formatted(
+                                        getMeasureUrl(),
+                                        measurePopulation
+                                                .getCode()
+                                                .getCodingFirstRep()
+                                                .getCode())));
+    }
+
+    /** Contains a list of the references in the report, and returns the reference to it. */
+    Reference addContainedList(Collection<String> references) {
+        var list = new ListResource();
+        list.setId(UUID.randomUUID().toString());
+        references.forEach(reference -> list.addEntry().setItem(new Reference(reference)));
+        addContained(list);
+        return new Reference("#" + list.getId());
     }
 
     public Map<String, Reference> evaluatedResourceReferences() {
@@ -79,29 +120,25 @@ class R4MeasureReportBuilderContext {
         return this.evaluatedResourceReferences().computeIfAbsent(id, x -> new Reference(id));
     }
 
-    public boolean hasEvaluatedResource(String id) {
-        validateReference(id);
-        return this.evaluatedResourceReferences().containsKey(id);
-    }
-
     public void addCriteriaExtensionToReference(Reference reference, String criteriaId) {
         if (criteriaId == null) throw new AssertionError("CriteriaId is required for extension references");
         var ext = new Extension(EXT_CRITERIA_REFERENCE_URL, new StringType(criteriaId));
         addExtensionIfNotExists(reference, ext);
     }
 
-    public void addCriteriaExtensionToSupplementalData(Resource resource, String criteriaId, String description) {
-        var id = getId(resource);
+    /** For a value that only the report has, or that no criteria used, so that the report contains it. */
+    public void addContainedSupplementalData(Resource resource, SdeDef sde) {
+        addContained(resource);
+        addSupplementalData("#" + resource.getIdElement().getIdPart(), sde);
+    }
 
-        // This is not an evaluated resource, so add it to the contained resources
-        if (!hasEvaluatedResource(id)) {
-            this.addContained(resource);
-            id = "#" + resource.getIdElement().getIdPart();
-        }
+    /** @param id a reference to a resource, contained or not */
+    public void addSupplementalData(String id, SdeDef sde) {
         var ref = addSupplementalDataReference(id);
-        addCriteriaExtensionToReference(ref, criteriaId);
-        if (description != null && !description.isEmpty()) {
-            addExtensionIfNotExists(ref, new Extension(EXT_POPULATION_DESCRIPTION_URL, new StringType(description)));
+        addCriteriaExtensionToReference(ref, sde.id());
+        if (StringUtils.isNotEmpty(sde.description())) {
+            addExtensionIfNotExists(
+                    ref, new Extension(EXT_POPULATION_DESCRIPTION_URL, new StringType(sde.description())));
         }
     }
 
@@ -142,13 +179,13 @@ class R4MeasureReportBuilderContext {
     }
 
     public void addOperationOutcomes() {
-        var errorMsgs = this.measureDef.errors();
+        var errorMsgs = this.scored.errors();
         // Each error needs a unique id: addContained keys the contained map by resource type + id, so
         // id-less OperationOutcomes would all collapse onto the same key and only the first error (which
         // one is arbitrary, since it depends on subject evaluation order) would survive. Index-based ids
         // keep the result deterministic while preserving every per-subject error.
         for (int i = 0; i < errorMsgs.size(); i++) {
-            addContained(createOperationOutcome("error-" + i, errorMsgs.get(i)));
+            addContained(createOperationOutcome("error-" + i, errorMsgs.get(i).text()));
         }
     }
 

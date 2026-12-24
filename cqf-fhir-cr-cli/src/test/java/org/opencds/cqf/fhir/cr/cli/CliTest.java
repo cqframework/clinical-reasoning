@@ -628,7 +628,6 @@ class CliTest {
             "-cv=123",
             "-c=Patient",
             "-cv=456",
-            "--apply-scoring=false",
             "--measure=%s".formatted(measureId),
         };
 

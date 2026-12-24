@@ -5,9 +5,10 @@ import jakarta.annotation.Nullable;
 import java.time.ZonedDateTime;
 import java.util.List;
 import org.hl7.fhir.r4.model.Parameters;
+import org.opencds.cqf.fhir.cql.EngineFactoryProvider;
+import org.opencds.cqf.fhir.cql.RepositoryEngineFactoryProvider;
 import org.opencds.cqf.fhir.cr.measure.CareGapsProperties;
 import org.opencds.cqf.fhir.cr.measure.MeasureEvaluationOptions;
-import org.opencds.cqf.fhir.cr.measure.common.MeasurePeriodValidator;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureReference;
 
 /**
@@ -20,11 +21,25 @@ public class R4CareGapsService implements R4CareGapsServiceInterface {
             CareGapsProperties careGapsProperties,
             IRepository repository,
             MeasureEvaluationOptions measureEvaluationOptions,
-            String serverBase,
-            MeasurePeriodValidator measurePeriodEvalutator) {
+            String serverBase) {
+        this(
+                careGapsProperties,
+                repository,
+                measureEvaluationOptions,
+                serverBase,
+                new RepositoryEngineFactoryProvider());
+    }
 
-        r4CareGapsProcessor = new R4CareGapsProcessor(
-                careGapsProperties, repository, measureEvaluationOptions, serverBase, measurePeriodEvalutator);
+    /** @param engines creates the CQL engine for each request */
+    public R4CareGapsService(
+            CareGapsProperties careGapsProperties,
+            IRepository repository,
+            MeasureEvaluationOptions measureEvaluationOptions,
+            String serverBase,
+            EngineFactoryProvider engines) {
+
+        r4CareGapsProcessor =
+                new R4CareGapsProcessor(careGapsProperties, repository, measureEvaluationOptions, serverBase, engines);
     }
 
     /**

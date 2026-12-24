@@ -52,8 +52,8 @@ public class MeasureSupportingEvidenceTest {
                 .subject("patient-9")
                 .evaluate()
                 .then()
-                // MeasureDef assertions (pre-scoring) - verify internal state after processing
-                .def()
+                // what the pipeline calculated
+                .scored()
                 .hasNoErrors()
                 .firstGroup()
                 .population(MeasurePopulationType.INITIALPOPULATION)
@@ -61,12 +61,8 @@ public class MeasureSupportingEvidenceTest {
                 .up()
                 .population(MeasurePopulationType.DENOMINATOR)
                 .hasCount(1)
-                .getExtDef("always true")
-                .extensionDefHasResults()
-                .up()
-                .getExtDef("Denominator Resource")
-                .extensionDefHasResults()
-                .up()
+                .hasEvidence("always true")
+                .hasEvidence("Denominator Resource")
                 .up()
                 .population(MeasurePopulationType.DENOMINATOREXCLUSION)
                 .hasCount(0)
@@ -80,7 +76,7 @@ public class MeasureSupportingEvidenceTest {
                 .hasScore(1.0)
                 .up()
                 .up()
-                // MeasureReport assertions (post-scoring) - verify FHIR resource output
+                // how the report shows it
                 .report()
                 .hasStatus(MeasureReportStatus.COMPLETE)
                 .firstGroup()
@@ -189,16 +185,16 @@ public class MeasureSupportingEvidenceTest {
                 .measureId("RatioGroupBooleanAllPopulationsSuppEvidence")
                 .evaluate()
                 .then()
-                // MeasureDef assertions (pre-scoring) - verify internal state after processing
-                .def()
+                // what the pipeline calculated
+                .scored()
                 .hasNoErrors()
                 .firstGroup()
                 .population(MeasurePopulationType.DENOMINATOR)
-                .assertNoSupportingEvidenceResults()
+                .hasNoEvidence()
                 .up()
                 .up()
                 .up()
-                // MeasureReport assertions (post-scoring) - verify FHIR resource output
+                // how the report shows it
                 .report()
                 .hasStatus(MeasureReportStatus.COMPLETE)
                 .firstGroup()
@@ -220,19 +216,17 @@ public class MeasureSupportingEvidenceTest {
                 .subject("patient-9")
                 .evaluate()
                 .then()
-                // MeasureDef assertions (pre-scoring) - verify internal state after processing
-                .def()
+                // what the pipeline calculated
+                .scored()
                 .hasNoErrors()
                 .firstGroup()
                 .population(MeasurePopulationType.INITIALPOPULATION)
                 .hasCount(1)
-                .getExtDef("Denominator Resource")
-                .extensionDefHasResults()
+                .hasEvidence("Denominator Resource")
                 .up()
                 .up()
                 .up()
-                .up()
-                // MeasureReport assertions (post-scoring) - verify FHIR resource output
+                // how the report shows it
                 .report()
                 .hasStatus(MeasureReportStatus.COMPLETE)
                 .firstGroup()
@@ -261,19 +255,17 @@ public class MeasureSupportingEvidenceTest {
                 .subject("patient-9")
                 .evaluate()
                 .then()
-                // MeasureDef assertions (pre-scoring) - verify internal state after processing
-                .def()
+                // what the pipeline calculated
+                .scored()
                 .hasNoErrors()
                 .firstGroup()
                 .population(MeasurePopulationType.INITIALPOPULATION)
                 .hasCount(1)
-                .getExtDef("Denominator Resource")
-                .extensionDefHasResults()
+                .hasEvidence("Denominator Resource")
                 .up()
                 .up()
                 .up()
-                .up()
-                // MeasureReport assertions (post-scoring) - verify FHIR resource output
+                // how the report shows it
                 .report()
                 .hasStatus(MeasureReportStatus.COMPLETE)
                 .firstGroup()
@@ -304,8 +296,8 @@ public class MeasureSupportingEvidenceTest {
                 .subject("patient-9")
                 .evaluate()
                 .then()
-                // MeasureDef assertions (pre-scoring) - verify internal state after processing
-                .def()
+                // what the pipeline calculated
+                .scored()
                 .hasError(errorMsg)
                 .firstGroup()
                 .population(MeasurePopulationType.INITIALPOPULATION)
@@ -313,7 +305,7 @@ public class MeasureSupportingEvidenceTest {
                 .up()
                 .up()
                 .up()
-                // MeasureReport assertions (post-scoring) - verify FHIR resource output
+                // how the report shows it
                 .report()
                 .hasContainedOperationOutcomeMsg(errorMsg)
                 .hasStatus(MeasureReportStatus.ERROR)

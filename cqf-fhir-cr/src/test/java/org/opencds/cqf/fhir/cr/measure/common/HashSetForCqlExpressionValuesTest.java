@@ -69,10 +69,6 @@ class HashSetForCqlExpressionValuesTest {
         assertTrue(set.contains(encounterInstance("encounter-2")));
     }
 
-    /**
-     * {@code PopulationDef.retainAllResources} intersects one population's per-subject resources
-     * against another's.
-     */
     @Test
     void retainAllIntersectsByWrappedResource() {
         var set = new HashSetForCqlExpressionValues();

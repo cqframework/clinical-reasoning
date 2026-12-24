@@ -6,6 +6,10 @@ import ca.uhn.fhir.rest.api.server.IRepositoryFactory;
 import ca.uhn.fhir.rest.server.RestfulServer;
 import java.util.Arrays;
 import java.util.Map;
+import org.hl7.fhir.r4.model.Measure;
+import org.hl7.fhir.r4.model.MeasureReport;
+import org.opencds.cqf.fhir.cql.EngineFactoryProvider;
+import org.opencds.cqf.fhir.cql.RepositoryEngineFactoryProvider;
 import org.opencds.cqf.fhir.cr.crmi.R4ApproveService;
 import org.opencds.cqf.fhir.cr.crmi.R4DraftService;
 import org.opencds.cqf.fhir.cr.crmi.R4InferManifestParametersService;
@@ -13,6 +17,7 @@ import org.opencds.cqf.fhir.cr.crmi.R4PackageService;
 import org.opencds.cqf.fhir.cr.crmi.R4ReleaseManifestService;
 import org.opencds.cqf.fhir.cr.crmi.R4ReleaseService;
 import org.opencds.cqf.fhir.cr.ecr.r4.R4ERSDTransformService;
+import org.opencds.cqf.fhir.cr.hapi.common.MeasureServiceFactory;
 import org.opencds.cqf.fhir.cr.hapi.common.StringTimePeriodHandler;
 import org.opencds.cqf.fhir.cr.hapi.config.ProviderLoader;
 import org.opencds.cqf.fhir.cr.hapi.config.ProviderSelector;
@@ -28,9 +33,6 @@ import org.opencds.cqf.fhir.cr.hapi.r4.IPackageServiceFactory;
 import org.opencds.cqf.fhir.cr.hapi.r4.IReleaseManifestServiceFactory;
 import org.opencds.cqf.fhir.cr.hapi.r4.IReleaseServiceFactory;
 import org.opencds.cqf.fhir.cr.hapi.r4.ISubmitDataProcessorFactory;
-import org.opencds.cqf.fhir.cr.hapi.r4.R4MeasureEvaluatorMultipleFactory;
-import org.opencds.cqf.fhir.cr.hapi.r4.R4MeasureEvaluatorSingleFactory;
-import org.opencds.cqf.fhir.cr.hapi.r4.R4MeasureServiceUtilsFactory;
 import org.opencds.cqf.fhir.cr.hapi.r4.crmi.ApproveProvider;
 import org.opencds.cqf.fhir.cr.hapi.r4.crmi.DraftProvider;
 import org.opencds.cqf.fhir.cr.hapi.r4.crmi.InferManifestParametersProvider;
@@ -45,13 +47,13 @@ import org.opencds.cqf.fhir.cr.hapi.r4.measure.MeasureOperationsProvider;
 import org.opencds.cqf.fhir.cr.hapi.r4.measure.SubmitDataProvider;
 import org.opencds.cqf.fhir.cr.measure.CareGapsProperties;
 import org.opencds.cqf.fhir.cr.measure.MeasureEvaluationOptions;
-import org.opencds.cqf.fhir.cr.measure.common.MeasurePeriodValidator;
+import org.opencds.cqf.fhir.cr.measure.MeasureService;
 import org.opencds.cqf.fhir.cr.measure.r4.R4CareGapsService;
 import org.opencds.cqf.fhir.cr.measure.r4.R4CollectDataService;
 import org.opencds.cqf.fhir.cr.measure.r4.R4DataRequirementsService;
-import org.opencds.cqf.fhir.cr.measure.r4.R4MultiMeasureService;
+import org.opencds.cqf.fhir.cr.measure.r4.R4MeasureVersion;
 import org.opencds.cqf.fhir.cr.measure.r4.R4SubmitDataService;
-import org.opencds.cqf.fhir.cr.measure.r4.utils.R4MeasureServiceUtils;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -74,28 +76,15 @@ import org.springframework.context.annotation.Import;
 public class CrR4Config {
 
     @Bean
-    R4MeasureEvaluatorSingleFactory r4MeasureServiceFactory(
+    MeasureServiceFactory<Measure, MeasureReport> r4MeasureServiceFactory(
             IRepositoryFactory repositoryFactory,
             MeasureEvaluationOptions evaluationOptions,
-            MeasurePeriodValidator measurePeriodValidator) {
-        // We are effectively returning an R4MeasureEvaluatorSingle her
-        return (requestDetails, environment) -> new R4MultiMeasureService(
+            ObjectProvider<EngineFactoryProvider> engines) {
+        return (requestDetails, environment) -> new MeasureService<>(
+                new R4MeasureVersion(),
                 environment.resolve(repositoryFactory.create(requestDetails)),
                 evaluationOptions,
-                requestDetails.getFhirServerBase(),
-                measurePeriodValidator);
-    }
-
-    @Bean
-    R4MeasureEvaluatorMultipleFactory r4MeasureEvaluatorMultipleFactory(
-            IRepositoryFactory repositoryFactory,
-            MeasureEvaluationOptions evaluationOptions,
-            MeasurePeriodValidator measurePeriodValidator) {
-        return (requestDetails, environment) -> new R4MultiMeasureService(
-                environment.resolve(repositoryFactory.create(requestDetails)),
-                evaluationOptions,
-                requestDetails.getFhirServerBase(),
-                measurePeriodValidator);
+                engines.getIfAvailable(RepositoryEngineFactoryProvider::new));
     }
 
     @Bean
@@ -110,16 +99,14 @@ public class CrR4Config {
     }
 
     @Bean
-    R4MeasureServiceUtilsFactory r4MeasureServiceUtilsFactory(IRepositoryFactory repositoryFactory) {
-        return requestDetails -> new R4MeasureServiceUtils(repositoryFactory.create(requestDetails));
-    }
-
-    @Bean
     ICollectDataServiceFactory collectDataServiceFactory(
             IRepositoryFactory repositoryFactory,
             MeasureEvaluationOptions measureEvaluationOptions,
-            R4MeasureServiceUtilsFactory r4MeasureServiceUtilsFactory) {
-        return rd -> new R4CollectDataService(repositoryFactory.create(rd), measureEvaluationOptions);
+            ObjectProvider<EngineFactoryProvider> engines) {
+        return rd -> new R4CollectDataService(
+                repositoryFactory.create(rd),
+                measureEvaluationOptions,
+                engines.getIfAvailable(RepositoryEngineFactoryProvider::new));
     }
 
     @Bean
@@ -139,13 +126,13 @@ public class CrR4Config {
             IRepositoryFactory repositoryFactory,
             CareGapsProperties careGapsProperties,
             MeasureEvaluationOptions measureEvaluationOptions,
-            MeasurePeriodValidator measurePeriodValidator) {
+            ObjectProvider<EngineFactoryProvider> engines) {
         return rd -> new R4CareGapsService(
                 careGapsProperties,
                 repositoryFactory.create(rd),
                 measureEvaluationOptions,
                 rd.getFhirServerBase(),
-                measurePeriodValidator);
+                engines.getIfAvailable(RepositoryEngineFactoryProvider::new));
     }
 
     @Bean
@@ -232,11 +219,9 @@ public class CrR4Config {
 
     @Bean
     MeasureOperationsProvider r4MeasureOperationsProvider(
-            R4MeasureEvaluatorSingleFactory r4MeasureServiceFactory,
-            R4MeasureEvaluatorMultipleFactory r4MultiMeasureServiceFactory,
+            MeasureServiceFactory<Measure, MeasureReport> r4MeasureServiceFactory,
             StringTimePeriodHandler stringTimePeriodHandler) {
-        return new MeasureOperationsProvider(
-                r4MeasureServiceFactory, r4MultiMeasureServiceFactory, stringTimePeriodHandler);
+        return new MeasureOperationsProvider(r4MeasureServiceFactory, stringTimePeriodHandler);
     }
 
     @Bean

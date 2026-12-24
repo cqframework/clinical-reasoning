@@ -8,7 +8,6 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import org.hl7.elm.r1.IntervalTypeSpecifier;
@@ -46,35 +45,6 @@ public class MeasureProcessorTimeUtils {
                 .orElse(null);
     }
 
-    public static Interval getMeasurementPeriod(
-            @Nullable ZonedDateTime periodStart, @Nullable ZonedDateTime periodEnd, CqlEngine context) {
-
-        return getDefaultMeasurementPeriod(buildMeasurementPeriod(periodStart, periodEnd), context);
-    }
-
-    private static Interval buildMeasurementPeriod(ZonedDateTime periodStart, ZonedDateTime periodEnd) {
-        if (periodStart == null && periodEnd == null) {
-            return null;
-        }
-        // Operation parameter defined measurementPeriod
-        return DateHelper.buildMeasurementPeriodInterval(periodStart, periodEnd);
-    }
-
-    /**
-     * Get Cql MeasurementPeriod if parameters are empty
-     * @param measurementPeriod Interval from operation parameters
-     * @param context cql context to extract default values
-     * @return operation parameters if populated, otherwise default CQL interval
-     */
-    public static Interval getDefaultMeasurementPeriod(Interval measurementPeriod, CqlEngine context) {
-        if (measurementPeriod == null) {
-            return (Interval)
-                    context.getState().getParameters().get(MeasureConstants.MEASUREMENT_PERIOD_PARAMETER_NAME);
-        } else {
-            return measurementPeriod;
-        }
-    }
-
     /**
      * Convert an Interval from some other timezone to UTC, including both the start and end.
      * For example, 2020-01-16T12:00:00-07:00-2020-01-16T12:59:59-07:00 becomes
@@ -110,72 +80,41 @@ public class MeasureProcessorTimeUtils {
     }
 
     /**
-     * Resolve the measurement period (user-provided or CQL default) and add it to the parameters map.
-     * <p>
-     * When the user provides a measurement period, it is validated/converted against the CQL library's
-     * parameter type. When no measurement period is provided, the CQL default is resolved from the
-     * library, UTC-cloned, and used instead.
+     * The measurement period that a library is evaluated with.
      *
-     * @param measurementPeriodParams user-provided measurement period (may be null)
-     * @param context CQL engine context
-     * @param libraryIdentifiers library identifiers to resolve against
+     * @param requested is converted to the type of the library's parameter. If null, the default of the
+     *     parameter is used, with UTC as its offset.
+     * @param elmLibrary the library that the identifier is of
      * @param measureUrls measure URLs for error messages
-     * @param parametersMap mutable parameters map to add the measurement period to
+     * @return null if there is no default either
      */
-    public static void resolveMeasurementPeriodIntoParameters(
-            @Nullable Interval measurementPeriodParams,
+    @Nullable
+    static Interval resolveMeasurementPeriod(
+            @Nullable Interval requested,
             CqlEngine context,
-            List<VersionedIdentifier> libraryIdentifiers,
-            List<String> measureUrls,
-            Map<String, Object> parametersMap) {
-        var firstLibraryId = libraryIdentifiers.get(0);
-
-        if (measurementPeriodParams != null) {
-            // User provided measurement period: validate/convert and add to parameters map
-            var elmLibrary = context.getEnvironment().resolveLibrary(firstLibraryId);
+            VersionedIdentifier libraryId,
+            @Nullable Library elmLibrary,
+            List<String> measureUrls) {
+        if (requested != null) {
             if (elmLibrary == null) {
                 throw new InternalErrorException("Could not resolve ELM library for identifier: %s, measure URLs: %s"
-                        .formatted(firstLibraryId.getId(), measureUrls));
+                        .formatted(libraryId.getId(), measureUrls));
             }
-            var validatedPeriod = validateAndConvertMeasurementPeriod(measurementPeriodParams, elmLibrary, measureUrls);
-            if (validatedPeriod != null) {
-                parametersMap.put(MeasureConstants.MEASUREMENT_PERIOD_PARAMETER_NAME, validatedPeriod);
-            }
-        } else {
-            resolveDefaultMeasurementPeriod(context, firstLibraryId, parametersMap);
+            return validateAndConvertMeasurementPeriod(requested, elmLibrary, measureUrls);
         }
-    }
-
-    /**
-     * Resolve the CQL-default measurement period using the CQL engine's
-     * {@code resolveParameterDefault()} API, UTC-clone it, and add it to the parameters map.
-     *
-     * @param context CQL engine context
-     * @param firstLibraryId the first library identifier to resolve the parameter against
-     * @param parametersMap mutable parameters map to add the measurement period to
-     */
-    private static void resolveDefaultMeasurementPeriod(
-            CqlEngine context, VersionedIdentifier firstLibraryId, Map<String, Object> parametersMap) {
-        // Pre-check: resolve the ELM library and verify the Measurement Period parameter exists.
-        // If the library can't be resolved (e.g., missing CQL/ELM content), the exception propagates.
-        var elmLibrary = context.getEnvironment().resolveLibrary(firstLibraryId);
-        if (elmLibrary == null || findMeasurementPeriodParameterDef(elmLibrary) == null) {
-            return;
+        if (findMeasurementPeriodParameterDef(elmLibrary) == null) {
+            return null;
         }
-
-        var result =
-                context.resolveParameterDefault(firstLibraryId, MeasureConstants.MEASUREMENT_PERIOD_PARAMETER_NAME);
+        var result = context.resolveParameterDefault(libraryId, MeasureConstants.MEASUREMENT_PERIOD_PARAMETER_NAME);
         if (result == null) {
-            return;
+            return null;
         }
-
         if (!(result instanceof Interval defaultPeriod)) {
             throw new InternalErrorException(
                     "\"Measurement Period\" default resolved to %s instead of Interval for library: %s"
-                            .formatted(result.getClass().getSimpleName(), firstLibraryId.getId()));
+                            .formatted(result.getClass().getSimpleName(), libraryId.getId()));
         }
-
-        parametersMap.put(MeasureConstants.MEASUREMENT_PERIOD_PARAMETER_NAME, cloneIntervalWithUtc(defaultPeriod));
+        return cloneIntervalWithUtc(defaultPeriod);
     }
 
     /**

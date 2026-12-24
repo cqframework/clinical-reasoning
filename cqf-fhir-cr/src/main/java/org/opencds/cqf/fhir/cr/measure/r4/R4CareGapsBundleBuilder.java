@@ -19,7 +19,6 @@ import com.google.common.base.Strings;
 import com.google.common.collect.ImmutableMap;
 import jakarta.annotation.Nullable;
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
@@ -29,7 +28,6 @@ import kotlin.Pair;
 import org.hl7.fhir.instance.model.api.IBaseResource;
 import org.hl7.fhir.instance.model.api.IIdType;
 import org.hl7.fhir.r4.model.Bundle;
-import org.hl7.fhir.r4.model.Bundle.BundleEntryComponent;
 import org.hl7.fhir.r4.model.Composition;
 import org.hl7.fhir.r4.model.DetectedIssue;
 import org.hl7.fhir.r4.model.Extension;
@@ -43,12 +41,15 @@ import org.hl7.fhir.r4.model.Patient;
 import org.hl7.fhir.r4.model.Reference;
 import org.hl7.fhir.r4.model.Resource;
 import org.hl7.fhir.r4.model.StringType;
+import org.opencds.cqf.fhir.cql.EngineFactoryProvider;
 import org.opencds.cqf.fhir.cr.measure.CareGapsProperties;
 import org.opencds.cqf.fhir.cr.measure.MeasureEvaluationOptions;
+import org.opencds.cqf.fhir.cr.measure.MeasureRequest;
+import org.opencds.cqf.fhir.cr.measure.MeasureService;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureEvalType;
-import org.opencds.cqf.fhir.cr.measure.common.MeasurePeriodValidator;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureReference;
 import org.opencds.cqf.fhir.cr.measure.enumeration.CareGapsStatusCode;
+import org.opencds.cqf.fhir.cr.measure.pipeline.ScoredReport;
 import org.opencds.cqf.fhir.cr.measure.r4.utils.R4MeasureServiceUtils;
 import org.opencds.cqf.fhir.utility.Ids;
 import org.opencds.cqf.fhir.utility.Resources;
@@ -76,7 +77,7 @@ public class R4CareGapsBundleBuilder {
     private final CareGapsProperties careGapsProperties;
     private final String serverBase;
     private final R4MeasureServiceUtils r4MeasureServiceUtils;
-    private final R4MultiMeasureService r4MultiMeasureService;
+    private final MeasureService<Measure, MeasureReport> measureService;
 
     public R4CareGapsBundleBuilder(
             CareGapsProperties careGapsProperties,
@@ -84,15 +85,14 @@ public class R4CareGapsBundleBuilder {
             MeasureEvaluationOptions measureEvaluationOptions,
             String serverBase,
             Map<String, Resource> configuredResources,
-            MeasurePeriodValidator measurePeriodValidator) {
+            EngineFactoryProvider engines) {
         this.repository = repository;
         this.careGapsProperties = careGapsProperties;
         this.serverBase = serverBase;
         this.configuredResources = configuredResources;
 
         r4MeasureServiceUtils = new R4MeasureServiceUtils(repository);
-        r4MultiMeasureService =
-                new R4MultiMeasureService(repository, measureEvaluationOptions, serverBase, measurePeriodValidator);
+        measureService = new MeasureService<>(new R4MeasureVersion(), repository, measureEvaluationOptions, engines);
     }
 
     public List<Parameters.ParametersParameterComponent> makePatientBundles(
@@ -105,22 +105,15 @@ public class R4CareGapsBundleBuilder {
 
         for (String subject : subjects) {
             // Measure Reports
-            var result = r4MultiMeasureService.evaluate(
-                    measureRefs,
-                    r4CareGapsParameters.getPeriodStart(),
-                    r4CareGapsParameters.getPeriodEnd(),
-                    MeasureEvalType.SUBJECT.toCode(),
-                    subject,
-                    null,
-                    null,
-                    reporter);
-
-            var entries = result.getParameter().stream()
-                    .map(ParametersParameterComponent::getResource)
-                    .filter(Bundle.class::isInstance)
-                    .map(Bundle.class::cast)
-                    .map(Bundle::getEntry)
-                    .flatMap(Collection::stream)
+            var reports = measureService
+                    .evaluate(MeasureRequest.forMeasures(measureRefs)
+                            .period(r4CareGapsParameters.getPeriodStart(), r4CareGapsParameters.getPeriodEnd())
+                            .reportType(MeasureEvalType.SUBJECT.toCode())
+                            .subject(subject)
+                            .reporter(reporter)
+                            .build())
+                    .stream()
+                    .map(ScoredReport::report)
                     .toList();
 
             // Patient, subject comes in as format "ResourceType/[id]", no resourceType required to be specified.
@@ -128,7 +121,7 @@ public class R4CareGapsBundleBuilder {
 
             // finalize patient Bundle results
             var bundle = makePatientBundle(
-                    entries, r4CareGapsParameters.getStatus(), patient, r4CareGapsParameters.isNotDocument());
+                    reports, r4CareGapsParameters.getStatus(), patient, r4CareGapsParameters.isNotDocument());
 
             // add parameter with results
             if (bundle != null && bundle.hasEntry()) {
@@ -143,7 +136,7 @@ public class R4CareGapsBundleBuilder {
      */
     @Nullable
     public Bundle makePatientBundle(
-            List<BundleEntryComponent> entries, List<String> statuses, Patient patient, boolean notDocument) {
+            List<MeasureReport> reports, List<String> statuses, Patient patient, boolean notDocument) {
         Map<String, Resource> evalPlusSDE = new HashMap<>();
         List<DetectedIssue> detectedIssues = new ArrayList<>();
         List<MeasureReport> measureReports = new ArrayList<>();
@@ -151,8 +144,7 @@ public class R4CareGapsBundleBuilder {
         var composition = getComposition(patient, notDocument);
 
         // get Evaluation Bundle Results
-        for (BundleEntryComponent entry : entries) {
-            MeasureReport mr = (MeasureReport) entry.getResource();
+        for (MeasureReport mr : reports) {
             addProfile(mr);
             addResourceId(mr);
             Measure measure = r4MeasureServiceUtils.resolveByUrl(mr.getMeasure());

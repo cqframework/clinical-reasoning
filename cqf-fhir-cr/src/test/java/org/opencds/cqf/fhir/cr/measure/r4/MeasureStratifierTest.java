@@ -1463,7 +1463,7 @@ class MeasureStratifierTest {
      * the population basis. "Age of Period" takes Interval&lt;DateTime&gt; but the population basis
      * is Encounter. isExpressionFunctionRef returns true (it IS a function), but the CQL engine
      * fails at invocation time because the argument type doesn't match.
-     * Exercises FunctionEvaluationHandler.executeCqlFunction error handling (lines 533-539).
+     * Exercises the error handling of LibraryFunctions.
      */
     @Test
     void cohortResourceValueStratFunctionWrongParamTypeInvalid() {
@@ -1483,8 +1483,6 @@ class MeasureStratifierTest {
      * evaluates to a List instead of a single value. Uses "Distinct Encounter Statuses"
      * (patient-level distinct of the patient's Encounter.status), which for patient-9
      * (one finished, one in-progress Encounter) returns {'finished', 'in-progress'}.
-     * Exercises the iterable-value branch in
-     * MeasureMultiSubjectEvaluator.mapToListOfTableEntries via addIterableValueRows.
      * <p/>
      * Issue #909 only specified scalar (single value) behavior for the non-subject + scalar
      * quadrant; a list-returning expression on a non-subject basis is treated as "subject
@@ -1501,9 +1499,6 @@ class MeasureStratifierTest {
                 .subject("Patient/patient-9")
                 .evaluate()
                 .then()
-                .def()
-                .logEvaluationResults()
-                .up()
                 .firstGroup()
                 .firstPopulation()
                 .hasCount(2)
@@ -1522,9 +1517,7 @@ class MeasureStratifierTest {
 
     /**
      * Per issue #909 case 3: subject (boolean) basis stratifier whose component expression is a CQL
-     * function must be rejected. Exercises FunctionEvaluationHandler.validateNotFunction at line
-     * 209-227 via the VALUE (subject-based) branch of validateStratifierExpressionTypes
-     * (FunctionEvaluationHandler.java:177-195).
+     * function must be rejected.
      */
     @Test
     void cohortBooleanValueStratFunctionStratifierInvalid() {

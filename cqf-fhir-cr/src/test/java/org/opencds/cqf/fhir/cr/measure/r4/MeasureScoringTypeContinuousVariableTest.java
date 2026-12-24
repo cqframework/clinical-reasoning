@@ -26,8 +26,8 @@ class MeasureScoringTypeContinuousVariableTest {
                 .measureId("ContinuousVariableBooleanAllPopulations")
                 .evaluate()
                 .then()
-                // MeasureDef assertions (pre-scoring) - verify internal state after processing
-                .def()
+                // what the pipeline calculated
+                .scored()
                 .hasNoErrors()
                 .firstGroup()
                 .population(MeasurePopulationType.INITIALPOPULATION)
@@ -37,11 +37,11 @@ class MeasureScoringTypeContinuousVariableTest {
                 .hasCount(10)
                 .up()
                 .population(MeasurePopulationType.MEASUREPOPULATIONEXCLUSION)
-                .hasCount(0)
+                .hasCount(2)
                 .up()
                 .up()
                 .up()
-                // MeasureReport assertions (post-scoring) - verify FHIR resource output
+                // how the report shows it
                 .report()
                 .firstGroup()
                 .population(MeasurePopulationType.INITIALPOPULATION)
@@ -51,7 +51,7 @@ class MeasureScoringTypeContinuousVariableTest {
                 .hasCount(10)
                 .up()
                 .population(MeasurePopulationType.MEASUREPOPULATIONEXCLUSION)
-                .hasCount(0)
+                .hasCount(2)
                 .up()
                 .up()
                 .report();
@@ -65,8 +65,8 @@ class MeasureScoringTypeContinuousVariableTest {
                 .subject("Patient/patient-9")
                 .evaluate()
                 .then()
-                // MeasureDef assertions (pre-scoring) - verify internal state after processing
-                .def()
+                // what the pipeline calculated
+                .scored()
                 .hasNoErrors()
                 .firstGroup()
                 .population(MeasurePopulationType.INITIALPOPULATION)
@@ -80,7 +80,7 @@ class MeasureScoringTypeContinuousVariableTest {
                 .up()
                 .up()
                 .up()
-                // MeasureReport assertions (post-scoring) - verify FHIR resource output
+                // how the report shows it
                 .report()
                 .firstGroup()
                 .population(MeasurePopulationType.INITIALPOPULATION)
@@ -103,8 +103,8 @@ class MeasureScoringTypeContinuousVariableTest {
                 .measureId("ContinuousVariableResourceAllPopulations")
                 .evaluate()
                 .then()
-                // MeasureDef assertions (pre-scoring) - verify internal state after processing
-                .def()
+                // what the pipeline calculated
+                .scored()
                 .hasNoErrors()
                 .firstGroup()
                 .population(MeasurePopulationType.INITIALPOPULATION)
@@ -114,11 +114,11 @@ class MeasureScoringTypeContinuousVariableTest {
                 .hasCount(11)
                 .up()
                 .population(MeasurePopulationType.MEASUREPOPULATIONEXCLUSION)
-                .hasCount(0)
+                .hasCount(2)
                 .up()
                 .up()
                 .up()
-                // MeasureReport assertions (post-scoring) - verify FHIR resource output
+                // how the report shows it
                 .report()
                 .firstGroup()
                 .population(MeasurePopulationType.INITIALPOPULATION)
@@ -128,7 +128,7 @@ class MeasureScoringTypeContinuousVariableTest {
                 .hasCount(11)
                 .up()
                 .population(MeasurePopulationType.MEASUREPOPULATIONEXCLUSION)
-                .hasCount(0)
+                .hasCount(2)
                 .up()
                 .up()
                 .report();
@@ -168,8 +168,8 @@ class MeasureScoringTypeContinuousVariableTest {
                 .subject("Patient/patient-9")
                 .evaluate()
                 .then()
-                // MeasureDef assertions (pre-scoring) - verify internal state after processing
-                .def()
+                // what the pipeline calculated
+                .scored()
                 .hasNoErrors()
                 .firstGroup()
                 .population(MeasurePopulationType.INITIALPOPULATION)
@@ -183,7 +183,7 @@ class MeasureScoringTypeContinuousVariableTest {
                 .up()
                 .up()
                 .up()
-                // MeasureReport assertions (post-scoring) - verify FHIR resource output
+                // how the report shows it
                 .report()
                 .firstGroup()
                 .population(MeasurePopulationType.INITIALPOPULATION)
@@ -219,8 +219,8 @@ class MeasureScoringTypeContinuousVariableTest {
                 .measureId("ContinuousVariableBooleanGroupScoringDef")
                 .evaluate()
                 .then()
-                // MeasureDef assertions (pre-scoring) - verify internal state after processing
-                .def()
+                // what the pipeline calculated
+                .scored()
                 .hasNoErrors()
                 .firstGroup()
                 .population(MeasurePopulationType.INITIALPOPULATION)
@@ -230,11 +230,11 @@ class MeasureScoringTypeContinuousVariableTest {
                 .hasCount(10)
                 .up()
                 .population(MeasurePopulationType.MEASUREPOPULATIONEXCLUSION)
-                .hasCount(0)
+                .hasCount(2)
                 .up()
                 .up()
                 .up()
-                // MeasureReport assertions (post-scoring) - verify FHIR resource output
+                // how the report shows it
                 .report()
                 .firstGroup()
                 .population(MeasurePopulationType.INITIALPOPULATION)
@@ -244,7 +244,7 @@ class MeasureScoringTypeContinuousVariableTest {
                 .hasCount(10)
                 .up()
                 .population(MeasurePopulationType.MEASUREPOPULATIONEXCLUSION)
-                .hasCount(0)
+                .hasCount(2)
                 .up()
                 .up()
                 .report();

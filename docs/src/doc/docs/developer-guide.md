@@ -203,7 +203,7 @@ graph LR
 
 The first three levels represent the canonical architecture. The HAPI integration is the most common deployment but not the architectural ideal. Code should be structured for the canonical case; the HAPI adapter wraps it.
 
-Processor classes like `R4MeasureProcessor` and CRMI services like `R4ReleaseService` accept an `IRepository`, but this is the **data store** port. Gateway logic (request parsing, routing, auth) has already happened by the time they are invoked. The canonical gateway `IRepository` shown in the Generic operation diagram represents an architectural goal: a uniform inbound port that any transport (REST, CLI, GraphQL) can implement. Today, the CLI module comes closest to this ideal. In the HAPI deployment, the HAPI Operation Provider serves as the gateway and constructs the processor with a data store `IRepository`.
+Services like `MeasureService` and CRMI services like `R4ReleaseService` accept an `IRepository`, but this is the **data store** port. Gateway logic (request parsing, routing, auth) has already happened by the time they are invoked. The canonical gateway `IRepository` shown in the Generic operation diagram represents an architectural goal: a uniform inbound port that any transport (REST, CLI, GraphQL) can implement. Today, the CLI module comes closest to this ideal. In the HAPI deployment, the HAPI Operation Provider serves as the gateway and constructs the processor with a data store `IRepository`.
 
 Notice how the structure of the architecture mirrors the structure of the systems of systems that FHIR is designed to support. The transport layer corresponds to the various platforms and interfaces that interact with the system. The domain core corresponds to the business logic that operates on clinical concepts. The repository API abstracts away the data sources, which could be any of the constituent systems in an SoS.
 
@@ -326,7 +326,7 @@ Each layer has one job at one level of abstraction. If you need "and" to describ
 
 **5. FHIR Translation - Outbound (Denormalization)**
 
-- Converts evaluated domain representations back to version-specific FHIR resources (e.g., `R4MeasureReportBuilder` converts `MeasureDef` to an R4 `MeasureReport`)
+- Converts evaluated domain representations back to version-specific FHIR resources (e.g., `R4MeasureReportBuilder` converts a `ScoredMeasure` to an R4 `MeasureReport`)
 - Applies response decorations (reporter, extensions, bundling) that are FHIR-version-specific
 - This layer contains version-specific code (one implementation per FHIR version)
 
@@ -343,11 +343,77 @@ The `$evaluate-measure` operation demonstrates how these layers apply concretely
 | Layer | Class(es) | Input | Output |
 |-------|-----------|-------|--------|
 | Transport Adapter | `MeasureOperationsProvider` | HTTP `@OperationParam` strings | `MeasureReport` (FHIR) |
-| Environment Resolution | `Repositories.proxy()` | Endpoint params (`dataEndpoint`, `terminologyEndpoint`, ...) | Configured `ProxyRepository` |
-| Normalization | `R4MeasureDefBuilder` | R4 `Measure` resource | `MeasureDef` (domain) |
-| Domain Core | `MeasureEvaluator`, `MeasureMultiSubjectEvaluator`, `MeasureReportDefScorer` | `MeasureDef` + configured `IRepository` | `MeasureDef` (evaluated) |
-| Denormalization | `R4MeasureReportBuilder` | `MeasureDef` (evaluated) | R4 `MeasureReport` |
+| Operation | `MeasureService` | `MeasureRequest` | Reports |
+| Environment Resolution | `MeasureEnvironment` | Endpoint params (`dataEndpoint`, `terminologyEndpoint`, ...) | Configured `ProxyRepository` |
+| Normalization | `R4MeasureVersion`, `R4MeasureDefBuilder` | R4 `Measure` resource | `MeasureDef` (domain) |
+| Domain Core | `MeasurePipeline` | `MeasureDef` + configured `IRepository` | `ScoredMeasure` |
+| Denormalization | `R4MeasureVersion`, `R4MeasureReportBuilder` | `ScoredMeasure` | R4 `MeasureReport` |
 | Data Access | `IRepository` (via `ProxyRepository`, `FederatedRepository`) | FHIR search/read calls | FHIR resources |
+
+DSTU3 has the same layers, with `Dstu3MeasureVersion` and its builders at the two ends.
+
+#### Measure Evaluation, from Request to Report
+
+The evaluation is one line, which is the first method of `MeasurePipeline`:
+
+```
+check measures ─> subjects × measures ─> populations ─> aggregate ─> score
+```
+
+These four classes connect it to a request and a report. They are the same for every FHIR version, and for one measure as for many:
+
+```
+MeasureOperationsProvider ─ MeasureRequest ─> MeasureService ─> MeasureRun ─ subjects ─> MeasurePipeline
+                                                                    └── MeasureReport <─ ScoredMeasure ──┘
+```
+
+| Stop | What it does |
+|------|--------------|
+| 1. `MeasureOperationsProvider` | The HAPI operations of one FHIR version, `$evaluate-measure` and `$evaluate`. They turn HTTP parameters into a `MeasureRequest`, and reports into a response. Nothing is evaluated here |
+| 2. `MeasureService` | Reads the measures, makes the plan, and finds the subjects. The CLI, `$care-gaps` and `$collect-data` start here |
+| 3. `MeasureRun` | Measures that are ready on an engine, for any subjects. Has the scores written as reports of the FHIR version |
+| 4. `MeasurePipeline` | The evaluation itself. Its methods are the steps, in order |
+
+Everything that depends on the FHIR version is behind one interface, `MeasureVersion`, which has a way in (measures, parameters, subjects) and a way out (reports). `R4MeasureVersion` and `Dstu3MeasureVersion` implement it, and other versions are not supported yet. To add one, implement `MeasureVersion` and an operation provider. Do not add a service for a version, or for a number of measures: `ArchitectureTest` rejects it.
+
+#### Measure Evaluation Pipeline
+
+Data flows in one direction:
+
+```
+Measure ─ def builder ─> MeasureDef ─ check ─> CheckedMeasure             (FHIR version → neutral)
+
+subjects ─ CQL ─> results ─ membership ─ functions ─> rows ─ aggregate (─ merge) ─ score ─> ScoredMeasure
+          └──────────── one subject at a time ─────────────┘
+
+ScoredMeasure ─ report builder ─> MeasureReport                           (neutral → FHIR version)
+```
+
+- **Measures are checked first.** What is wrong with a measure whoever it is about, such as a missing expression, or populations of another type than the population basis, is known from the measure and the types that its CQL declares. Such a measure gets one error and is not evaluated. A type can also be left open, as in `if ... then an Encounter else 'none'`, or name a profile. Then a subject is left out when its result turns out to be wrong.
+- **A batch is the primitive.** Every kind of report, for R4 and DSTU3, takes the same way for a batch of subjects. One subject or one measure is a batch of one, and a single report is the first of a batch.
+- **An individual report is for a cohort of one.** Its rows go through the same steps without those of other subjects.
+- **Subjects are evaluated one at a time.** CQL is evaluated for all measures, so that they share what the engine has cached. Then membership decides which items count, functions are called for those items, and the result becomes rows. The engine stays in the subject's context until then, because the functions of a measure can retrieve data. Nothing but rows is kept, so memory does not grow with the CQL results of the whole cohort.
+- **A subject is a resource of any type.** `Patient/1` is evaluated in the context `Patient`, and `Encounter/1` in `Encounter`. Expressions about the whole population, in the context `Unfiltered`, are evaluated along with each. They need an engine that sees everybody's data, so whoever divides a cohort has to provide for that.
+- **Definitions do not change.** `MeasureDef` and its parts describe the measure and never hold results.
+- **Only the ends know a FHIR version.** Membership, strata, totals and scores are the same for all versions. Report builders write down a `ScoredMeasure` and calculate nothing.
+- **No CQL value or FHIR resource crosses a stage.** Rows and totals are serializable, so a cohort can be divided between processes and the totals merged in any order.
+
+| Type | Role |
+|------|------|
+| `EvaluationPlan` | What to evaluate: the measures, their libraries, the period, the parameters and the kind of report. It is made once, holds only names and values, and can be sent to another process |
+| `CheckedMeasure` | A definition, and what is wrong with it if anything is. `MeasureChecks` has the rules |
+| `SubjectCqlSource` | Where the pipeline gets CQL results. `MeasureSession` evaluates a plan on one engine, and tests can say what CQL returned |
+| `SubjectCql`, `MeasureCql` | What CQL returned for one subject, and a way to call functions for it. Only of use until the next subject. `MeasureRun.observedBy` shows it to an observer |
+| `SubjectResult`, `MeasureResult` | One subject's rows: items with the populations they count in, observations, strata, supplemental data and errors |
+| `IndividualDetails` | Evidence and evaluated resources of one subject, apart from the rows, for individual reports |
+| `MeasureAccumulator` | Totals for one measure. `merge` combines the totals of parts of a cohort |
+| `ScoredMeasure` | Counts, scores, strata and supplemental data, for a report builder to write |
+
+An `EvaluationError` has the stage, the subject if it concerns only one, and the message. What is wrong with a measure is reported once, and leaves the other measures alone. What is wrong for one subject leaves the other subjects alone, and a wrong value of a stratifier costs the subject only its place in that stratifier.
+
+CQL evaluates each population's criteria on its own. How populations relate, such as that only items in the denominator count in the numerator, is decided after that by `SubjectMembership`, and always as the measure's scoring requires. There is no option to turn this off. To see intermediate results, observe the CQL results with `MeasureRun.observedBy`, or have expressions reported with the supporting evidence extension.
+
+`ArchitectureTest` fails the build when a FHIR version gets a measure service of its own, a definition gets mutable state, a measure is checked or membership decided in another place, the core depends on a FHIR version, or a report builder depends on evaluation. `SplitInvarianceTest` checks that merged parts give the same report as the whole, `MeasureChecksTest` which types are accepted, and `QICoreMeasureTest` evaluates a measure whose CQL uses QICore.
 
 #### Error Architecture
 
@@ -424,12 +490,18 @@ Results are printed to the console and written as JSON to `cqf-fhir-benchmark/bu
 |-----------|------------------|
 | `Measures.testEvaluate` | R4 `$evaluate-measure` for a single subject |
 | `MeasuresAdditionalData.testEvaluateAdditionalData` | R4 `$evaluate-measure` with a large additional data bundle (~6,300 resources); slow |
+| `MeasurePopulation.evaluate` | R4 population `$evaluate-measure` over a synthetic cohort, for a proportion and a continuous-variable measure |
+| `MeasureMultiple.evaluate` | 1 and 10 measures over the same synthetic cohort in one request |
+| `MeasureMembership.evaluate` | Set membership, scoring and report building for 1,000 to 16,000 members, without CQL evaluation |
+| `MeasurePerMember.rebuiltPerMeasure` / `sharedKnowledge` | Individual reports for members whose charts arrive separately, rebuilding the engine for each member and measure / sharing one `KnowledgeEnvironment` |
 | `PlanDefinitions.testApply` | R4 PlanDefinition `$apply` |
 | `PlanDefinitionsWithGenerate.testApplyWithGenerate` | R4 PlanDefinition `$apply` that generates a Questionnaire |
 | `Questionnaires.testPopulate` | R4 Questionnaire `$populate` |
 | `TerminologyProviders.testSmall` / `testLarge` | ValueSet membership lookups against a small / large ValueSet |
 
 The benchmarks load their FHIR content from the test resources of `cqf-fhir-cr`, which the module consumes through the `testResourcesElements` configuration, so Gradle builds those resources first.
+
+The synthetic measure benchmarks generate their own data instead (`benchmark/measure/synthetic`): one chart Bundle per member, seeded by the member's index so that it is the same in every run. `MeasurePopulation` and `MeasureMultiple` also report `searchesPerEvaluation`, the number of repository searches for member data. It has no noise, so it shows data reuse more reliably than the timings do. JMH adds this counter up over all measurement iterations, so divide it by `Cnt`.
 
 The defaults in the `@Fork`/`@Measurement` annotations are minimal. For comparisons you intend to act on, use at least two forks and several warmup and measurement iterations, and look at the reported error, not just the score. Scores depend heavily on hardware, so only compare runs made on the same machine, ideally back to back.
 
@@ -486,7 +558,7 @@ To measure the impact of a dependency change (for example a new CQL engine versi
   These cases require special approaches to design an extensible and debuggable runtime, discussed further in the [Architecture](#architecture) section, and the class names should follow conventions for naming runtimes:
         * `CqlEngine`
         * `FhirPathEngine`
-        * `MeasureEvaluationRuntime`
+        * `MeasurePipeline`
         * `ActivityDefinitionEngine`
 
 ### Design Conventions

@@ -1,45 +1,66 @@
 package org.opencds.cqf.fhir.cr.measure.common;
 
 import jakarta.annotation.Nullable;
-import java.util.ArrayList;
-import java.util.Collection;
-import java.util.Collections;
-import java.util.HashMap;
+import java.io.Serializable;
 import java.util.List;
-import java.util.Map;
-import java.util.Set;
-import java.util.stream.Collectors;
-import org.opencds.cqf.cql.engine.runtime.Value;
 import org.opencds.cqf.fhir.cr.measure.MeasureStratifierType;
 
-public class StratifierDef {
+/** How a measure divides a group into strata. */
+public final class StratifierDef implements Serializable {
 
+    @Nullable
     private final String id;
+
+    @Nullable
     private final ConceptDef code;
+
+    @Nullable
     private final String expression;
+
+    @Nullable
     private final MeasureStratifierType stratifierType;
 
     private final List<StratifierComponentDef> components;
-    private final List<StratumDef> stratum = new ArrayList<>();
 
-    @Nullable
-    private Map<String, CqlExpressionValue> results;
-
-    public StratifierDef(String id, ConceptDef code, String expression, MeasureStratifierType stratifierType) {
-        this(id, code, expression, stratifierType, Collections.emptyList());
+    public StratifierDef(
+            @Nullable String id,
+            @Nullable ConceptDef code,
+            @Nullable String expression,
+            @Nullable MeasureStratifierType stratifierType) {
+        this(id, code, expression, stratifierType, List.of());
     }
 
     public StratifierDef(
-            String id,
-            ConceptDef code,
-            String expression,
-            MeasureStratifierType stratifierType,
+            @Nullable String id,
+            @Nullable ConceptDef code,
+            @Nullable String expression,
+            @Nullable MeasureStratifierType stratifierType,
             List<StratifierComponentDef> components) {
         this.id = id;
         this.code = code;
         this.expression = expression;
         this.stratifierType = stratifierType;
-        this.components = components;
+        this.components = List.copyOf(components);
+    }
+
+    @Nullable
+    public String id() {
+        return this.id;
+    }
+
+    @Nullable
+    public ConceptDef code() {
+        return this.code;
+    }
+
+    @Nullable
+    public String expression() {
+        return this.expression;
+    }
+
+    @Nullable
+    public MeasureStratifierType getStratifierType() {
+        return stratifierType;
     }
 
     public boolean isCriteriaStratifier() {
@@ -50,59 +71,7 @@ public class StratifierDef {
         return MeasureStratifierType.NON_SUBJECT_VALUE == this.stratifierType;
     }
 
-    public String expression() {
-        return this.expression;
-    }
-
-    public ConceptDef code() {
-        return this.code;
-    }
-
-    public String id() {
-        return this.id;
-    }
-
-    public List<StratumDef> getStratum() {
-        return stratum;
-    }
-
-    public void addAllStratum(List<StratumDef> stratumDefs) {
-        stratum.addAll(stratumDefs);
-    }
-
     public List<StratifierComponentDef> components() {
         return this.components;
-    }
-
-    public void putResult(String subject, CqlExpressionValue expressionValue) {
-        this.getResults().put(subject, expressionValue);
-    }
-
-    public void putResult(String subject, String expression, Object value, Set<Value> evaluatedResources) {
-        this.getResults()
-                .put(
-                        subject,
-                        CqlExpressionValue.ofRaw(
-                                expression, value, new HashSetForFhirResourcesAndCqlTypes<>(evaluatedResources)));
-    }
-
-    public Map<String, CqlExpressionValue> getResults() {
-        if (this.results == null) {
-            this.results = new HashMap<>();
-        }
-
-        return this.results;
-    }
-
-    // Ensure we handle FHIR resource identity properly
-    public Set<Object> getAllCriteriaResultValues() {
-        return new HashSetForFhirResourcesAndCqlTypes<>(this.getResults().values().stream()
-                .map(CqlExpressionValue::valueAsSet)
-                .flatMap(Collection::stream)
-                .collect(Collectors.toUnmodifiableSet()));
-    }
-
-    public MeasureStratifierType getStratifierType() {
-        return stratifierType;
     }
 }

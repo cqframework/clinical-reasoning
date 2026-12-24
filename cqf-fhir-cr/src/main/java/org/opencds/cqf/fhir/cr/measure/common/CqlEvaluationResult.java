@@ -1,49 +1,45 @@
 package org.opencds.cqf.fhir.cr.measure.common;
 
-import java.util.ArrayList;
+import jakarta.annotation.Nullable;
 import java.util.List;
 import org.apache.commons.lang3.StringUtils;
 import org.opencds.cqf.cql.engine.execution.EvaluationResult;
 
-/** This class serves as a wrapper for evaluation results from the CQL engine allowing a custom
- * CqlExpressionValue to be stored for each expression while still preserving the metadata
- * on the original EvaluationResult.
- */
-public class CqlEvaluationResult {
+/** What the CQL engine returned for the expressions of one library and one subject. */
+public final class CqlEvaluationResult {
     private final EvaluationResult result;
-    private List<CqlExpressionValue> expressionResults;
-
-    public CqlEvaluationResult() {
-        this(new EvaluationResult());
-    }
+    private final List<CqlExpressionValue> expressionResults;
 
     public CqlEvaluationResult(EvaluationResult result) {
-        this.result = result;
-        expressionResults = new ArrayList<>();
-        if (!this.result.getExpressionResults().isEmpty()) {
-            expressionResults.addAll(this.result.getExpressionResults().entrySet().stream()
-                    .map(entry -> CqlExpressionValue.of(entry.getKey(), entry.getValue()))
-                    .toList());
-        }
+        this(
+                result,
+                result.getExpressionResults().entrySet().stream()
+                        .map(entry -> CqlExpressionValue.of(entry.getKey(), entry.getValue()))
+                        .toList());
     }
 
+    /** For values that do not come from an engine. */
+    public CqlEvaluationResult(List<CqlExpressionValue> expressionResults) {
+        this(new EvaluationResult(), expressionResults);
+    }
+
+    private CqlEvaluationResult(EvaluationResult result, List<CqlExpressionValue> expressionResults) {
+        this.result = result;
+        this.expressionResults = List.copyOf(expressionResults);
+    }
+
+    /** As the engine returned it, with its debug information. */
     public EvaluationResult getResult() {
         return result;
-    }
-
-    public void setExpressionResults(List<CqlExpressionValue> expressionResults) {
-        this.expressionResults = expressionResults;
     }
 
     public List<CqlExpressionValue> getExpressionResults() {
         return expressionResults;
     }
 
-    public void addExpressionResult(CqlExpressionValue result) {
-        expressionResults.add(result);
-    }
-
-    public CqlExpressionValue get(String expression) {
+    /** @return null if there is no such expression */
+    @Nullable
+    public CqlExpressionValue get(@Nullable String expression) {
         return StringUtils.isBlank(expression)
                 ? null
                 : expressionResults.stream()

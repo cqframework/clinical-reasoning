@@ -17,18 +17,26 @@ import org.hl7.fhir.dstu3.model.MeasureReport;
 import org.hl7.fhir.dstu3.model.Parameters;
 import org.hl7.fhir.dstu3.model.Parameters.ParametersParameterComponent;
 import org.hl7.fhir.exceptions.FHIRException;
-import org.opencds.cqf.fhir.cr.hapi.dstu3.IMeasureServiceFactory;
+import org.opencds.cqf.fhir.cr.hapi.common.MeasureServiceFactory;
+import org.opencds.cqf.fhir.cr.measure.MeasureRequest;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureEnvironment;
+import org.opencds.cqf.fhir.cr.measure.common.MeasureProcessorTimeUtils;
+import org.opencds.cqf.fhir.cr.measure.common.MeasureReference;
 import org.springframework.stereotype.Component;
 
+/**
+ * {@code $evaluate-measure} for FHIR DSTU3. This is where a request comes in, and it only translates:
+ * parameters into a {@link MeasureRequest}, and reports into the response. From here, follow
+ * {@link org.opencds.cqf.fhir.cr.measure.MeasureService}, which is the same for every FHIR version.
+ */
 @Component
 @SuppressWarnings("java:S107")
 public class MeasureOperationsProvider {
-    private final IMeasureServiceFactory dstu3MeasureProcessorFactory;
+    private final MeasureServiceFactory<Measure, MeasureReport> measureServiceFactory;
     private final FhirVersionEnum fhirVersion;
 
-    public MeasureOperationsProvider(IMeasureServiceFactory dstu3MeasureProcessorFactory) {
-        this.dstu3MeasureProcessorFactory = dstu3MeasureProcessorFactory;
+    public MeasureOperationsProvider(MeasureServiceFactory<Measure, MeasureReport> measureServiceFactory) {
+        this.measureServiceFactory = measureServiceFactory;
         fhirVersion = FhirVersionEnum.DSTU3;
     }
 
@@ -74,17 +82,16 @@ public class MeasureOperationsProvider {
             throws InternalErrorException, FHIRException {
         var terminologyEndpointParam = (Endpoint) getEndpoint(fhirVersion, terminologyEndpoint);
         var environment = new MeasureEnvironment(null, terminologyEndpointParam, null, additionalData);
-        return dstu3MeasureProcessorFactory
+        var request = MeasureRequest.forMeasure(new MeasureReference.ById(id))
+                .period(MeasureProcessorTimeUtils.buildMeasurementPeriod(periodStart, periodEnd))
+                .reportType(reportType)
+                .subject(patient)
+                .parameters(parameters)
+                .productLine(productLine)
+                .build();
+        return measureServiceFactory
                 .create(requestDetails, environment)
-                .evaluateMeasure(
-                        id,
-                        periodStart,
-                        periodEnd,
-                        reportType,
-                        patient,
-                        practitioner,
-                        lastReceivedOn,
-                        productLine,
-                        parameters);
+                .evaluateFirst(request)
+                .report();
     }
 }

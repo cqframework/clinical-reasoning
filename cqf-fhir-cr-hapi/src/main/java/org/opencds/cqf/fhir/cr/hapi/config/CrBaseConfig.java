@@ -4,7 +4,6 @@ import java.time.ZoneOffset;
 import org.opencds.cqf.fhir.cql.EvaluationSettings;
 import org.opencds.cqf.fhir.cr.CrSettings;
 import org.opencds.cqf.fhir.cr.hapi.common.StringTimePeriodHandler;
-import org.opencds.cqf.fhir.cr.measure.common.MeasurePeriodValidator;
 import org.opencds.cqf.fhir.utility.client.TerminologyServerClientSettings;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -22,10 +21,5 @@ public class CrBaseConfig {
     @Bean
     StringTimePeriodHandler stringTimePeriodHandler() {
         return new StringTimePeriodHandler(ZoneOffset.UTC);
-    }
-
-    @Bean
-    MeasurePeriodValidator measurePeriodValidator() {
-        return new MeasurePeriodValidator();
     }
 }

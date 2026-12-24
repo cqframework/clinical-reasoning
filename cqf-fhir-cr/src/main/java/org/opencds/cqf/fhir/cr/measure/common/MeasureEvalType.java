@@ -74,6 +74,16 @@ public enum MeasureEvalType {
         return evalType;
     }
 
+    /** One report for each subject, and otherwise one for all of them. */
+    public boolean isIndividual() {
+        return this == SUBJECT || this == PATIENT;
+    }
+
+    /** Whether the report names the subjects of each population. */
+    public boolean listsSubjects() {
+        return this == SUBJECTLIST || this == PATIENTLIST;
+    }
+
     public String getSystem() {
         return null;
     }

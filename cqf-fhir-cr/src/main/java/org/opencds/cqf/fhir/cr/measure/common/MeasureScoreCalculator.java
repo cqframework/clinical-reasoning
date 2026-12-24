@@ -5,17 +5,15 @@ import jakarta.annotation.Nullable;
 import java.math.BigDecimal;
 import java.math.MathContext;
 import java.math.RoundingMode;
-import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
-import java.util.Optional;
 
 /**
  * Pure mathematical functions for measure scoring calculations.
  *
  * <p>This utility class provides building blocks for measure scoring that can be used by:
  * <ul>
- *   <li>Internal scorers (MeasureReportDefScorer) operating on Def objects</li>
+ *   <li>{@code MeasureScorer}, which scores the totals of an evaluation</li>
  *   <li>External scorers (R4/R5MeasureReportScorer) operating on FHIR MeasureReport objects</li>
  *   <li>External clients building custom scoring or aggregation logic</li>
  * </ul>
@@ -38,7 +36,6 @@ import java.util.Optional;
  * <p><strong>Future Evolution:</strong> This class can evolve to return value objects
  * (e.g., {@code ScoringResult}) that include intermediate calculation data for extensions.
  *
- * @see MeasureReportDefScorer
  * @since 2025-12-16
  */
 public class MeasureScoreCalculator {
@@ -94,8 +91,7 @@ public class MeasureScoreCalculator {
 
     public static Double scoreGroupAccordingToIncreaseImprovementNotation(
             Double originalScore, boolean isIncreaseImprovementNotation) {
-        // When applySetMembership=false, this value can receive strange values
-        // This should prevent scoring in certain scenarios like <0
+        // A ratio of observations can be negative, and has no score then
         if (originalScore != null && originalScore >= 0) {
             if (isIncreaseImprovementNotation) {
                 return originalScore;
@@ -224,37 +220,6 @@ public class MeasureScoreCalculator {
                 throw new InvalidRequestException(
                         "Aggregate method must be provided for continuous variable scoring, but is NO-OP.");
         };
-    }
-
-    /**
-     * Collect QuantityDef objects from observation-accumulator wrappers.
-     *
-     * <p>Helper for continuous variable scoring. Each {@link CqlExpressionValue} that
-     * wraps a {@code Map<inputResource, outputValue>} accumulator contributes its
-     * QuantityDef-typed values; non-Map and non-QuantityDef entries are filtered out.
-     *
-     * <p><strong>Usage Pattern:</strong>
-     * <pre>
-     * // Collect quantities from population resources
-     * List&lt;QuantityDef&gt; quantities = MeasureScoreCalculator.collectQuantities(resources);
-     *
-     * // Aggregate using specified method
-     * QuantityDef result = MeasureScoreCalculator.aggregateContinuousVariable(
-     *     quantities, ContinuousVariableObservationAggregateMethod.SUM);
-     * </pre>
-     *
-     * @param resources Collection of CqlExpressionValue wrappers that may contain
-     *     observation-accumulator Maps with QuantityDef values
-     * @return List of QuantityDef objects found
-     */
-    public static List<QuantityDef> collectQuantities(Collection<CqlExpressionValue> resources) {
-        return resources.stream()
-                .map(CqlExpressionValue::asObservationAccumulator)
-                .flatMap(Optional::stream)
-                .flatMap(acc -> acc.entries().stream())
-                .map(ObservationEntry::observation)
-                .filter(Objects::nonNull)
-                .toList();
     }
 
     private static BigDecimal calculateMedian(List<BigDecimal> list) {

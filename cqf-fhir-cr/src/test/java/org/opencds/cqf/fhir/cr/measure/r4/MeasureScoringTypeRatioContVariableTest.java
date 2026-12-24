@@ -74,8 +74,8 @@ class MeasureScoringTypeRatioContVariableTest {
                 .measureId("RatioContVarResourceSum")
                 .evaluate()
                 .then()
-                // MeasureDef assertions (pre-scoring) - verify internal state after processing
-                .def()
+                // what the pipeline calculated
+                .scored()
                 .hasNoErrors()
                 .firstGroup()
                 .population(MeasurePopulationType.INITIALPOPULATION)
@@ -128,7 +128,7 @@ class MeasureScoringTypeRatioContVariableTest {
                 .hasScore(0.14285714285714285) // 150/1050  sum(30,120) /sum(30, 180, 120, 120, 120, 120, 120, 120, 120)
                 .up()
                 .up()
-                // MeasureReport assertions (post-scoring) - verify FHIR resource output
+                // how the report shows it
                 .report()
                 .firstGroup()
                 .population(MeasurePopulationType.INITIALPOPULATION)
@@ -199,8 +199,8 @@ class MeasureScoringTypeRatioContVariableTest {
                 .measureId("RatioContVarResourceCount")
                 .evaluate()
                 .then()
-                // MeasureDef assertions (pre-scoring) - verify internal state after processing
-                .def()
+                // what the pipeline calculated
+                .scored()
                 .hasNoErrors()
                 .firstGroup()
                 .population(MeasurePopulationType.INITIALPOPULATION)
@@ -269,7 +269,7 @@ class MeasureScoringTypeRatioContVariableTest {
                 .hasScore(0.2222222222222222) // 2/9
                 .up()
                 .up()
-                // MeasureReport assertions (post-scoring) - verify FHIR resource output
+                // how the report shows it
                 .report()
                 .firstGroup()
                 .population(MeasurePopulationType.INITIALPOPULATION)
@@ -339,8 +339,8 @@ class MeasureScoringTypeRatioContVariableTest {
                 .measureId("RatioContVarResourceAvg")
                 .evaluate()
                 .then()
-                // MeasureDef assertions (pre-scoring) - verify internal state after processing
-                .def()
+                // what the pipeline calculated
+                .scored()
                 .hasNoErrors()
                 .firstGroup()
                 .population(MeasurePopulationType.INITIALPOPULATION)
@@ -390,7 +390,7 @@ class MeasureScoringTypeRatioContVariableTest {
                 .hasScore(0.6428571428571428) // 75/116.6666 avg(30,120)=75,avg(180,30,120,120,120,120,120,120,120)
                 .up()
                 .up()
-                // MeasureReport assertions (post-scoring) - verify FHIR resource output
+                // how the report shows it
                 .report()
                 .firstGroup()
                 .population(MeasurePopulationType.INITIALPOPULATION)
@@ -460,8 +460,8 @@ class MeasureScoringTypeRatioContVariableTest {
                 .measureId("RatioContVarResourceMin")
                 .evaluate()
                 .then()
-                // MeasureDef assertions (pre-scoring) - verify internal state after processing
-                .def()
+                // what the pipeline calculated
+                .scored()
                 .hasNoErrors()
                 .firstGroup()
                 .population(MeasurePopulationType.INITIALPOPULATION)
@@ -511,7 +511,7 @@ class MeasureScoringTypeRatioContVariableTest {
                 .hasScore(1.0) // 30/30
                 .up()
                 .up()
-                // MeasureReport assertions (post-scoring) - verify FHIR resource output
+                // how the report shows it
                 .report()
                 .firstGroup()
                 .population(MeasurePopulationType.INITIALPOPULATION)
@@ -581,8 +581,8 @@ class MeasureScoringTypeRatioContVariableTest {
                 .measureId("RatioContVarResourceMax")
                 .evaluate()
                 .then()
-                // MeasureDef assertions (pre-scoring) - verify internal state after processing
-                .def()
+                // what the pipeline calculated
+                .scored()
                 .hasNoErrors()
                 .firstGroup()
                 .population(MeasurePopulationType.INITIALPOPULATION)
@@ -632,7 +632,7 @@ class MeasureScoringTypeRatioContVariableTest {
                 .hasScore(0.6666666666666666) // 120/180
                 .up()
                 .up()
-                // MeasureReport assertions (post-scoring) - verify FHIR resource output
+                // how the report shows it
                 .report()
                 .firstGroup()
                 .population(MeasurePopulationType.INITIALPOPULATION)
@@ -702,8 +702,8 @@ class MeasureScoringTypeRatioContVariableTest {
                 .measureId("RatioContVarResourceMedian")
                 .evaluate()
                 .then()
-                // MeasureDef assertions (pre-scoring) - verify internal state after processing
-                .def()
+                // what the pipeline calculated
+                .scored()
                 .hasNoErrors()
                 .firstGroup()
                 .population(MeasurePopulationType.INITIALPOPULATION)
@@ -753,7 +753,7 @@ class MeasureScoringTypeRatioContVariableTest {
                 .hasScore(0.625) // 75/120 Median(30,120)=75
                 .up()
                 .up()
-                // MeasureReport assertions (post-scoring) - verify FHIR resource output
+                // how the report shows it
                 .report()
                 .hasStatus(MeasureReportStatus.COMPLETE)
                 .firstGroup()
@@ -823,8 +823,8 @@ class MeasureScoringTypeRatioContVariableTest {
                 .measureId("RatioContVarBooleanSum")
                 .evaluate()
                 .then()
-                // MeasureDef assertions (pre-scoring) - verify internal state after processing
-                .def()
+                // what the pipeline calculated
+                .scored()
                 .hasNoErrors()
                 .firstGroup()
                 .population(MeasurePopulationType.INITIALPOPULATION)
@@ -874,7 +874,7 @@ class MeasureScoringTypeRatioContVariableTest {
                 .hasScore(0.25) // 36,39=75, 36,39,36,39,36,39,36,39=300 ===>.25
                 .up()
                 .up()
-                // MeasureReport assertions (post-scoring) - verify FHIR resource output
+                // how the report shows it
                 .report()
                 .firstGroup()
                 .population(MeasurePopulationType.INITIALPOPULATION)
@@ -944,8 +944,8 @@ class MeasureScoringTypeRatioContVariableTest {
                 .measureId("RatioContVarResourceMix")
                 .evaluate()
                 .then()
-                // MeasureDef assertions (pre-scoring) - verify internal state after processing
-                .def()
+                // what the pipeline calculated
+                .scored()
                 .hasNoErrors()
                 .firstGroup()
                 .population(MeasurePopulationType.INITIALPOPULATION)
@@ -996,7 +996,7 @@ class MeasureScoringTypeRatioContVariableTest {
                 // 180,120,120,120,120,120,120,120)=1050,
                 .up()
                 .up()
-                // MeasureReport assertions (post-scoring) - verify FHIR resource output
+                // how the report shows it
                 .report()
                 .firstGroup()
                 .population(MeasurePopulationType.INITIALPOPULATION)
@@ -1066,14 +1066,14 @@ class MeasureScoringTypeRatioContVariableTest {
                 .measureId("RatioContVarMixBasisSum")
                 .evaluate()
                 .then()
-                .def()
+                .scored()
                 .hasError(
                         "Measure observation criteria expression: MeasureObservationBoolean is missing a function parameter matching the population-basis")
                 .up()
                 .hasStatus(MeasureReportStatus.ERROR)
                 .hasContainedOperationOutcomeMsg(
                         "Measure observation criteria expression: MeasureObservationBoolean is missing a function parameter matching the population-basis")
-                .def()
+                .scored()
                 .firstGroup()
                 .hasNullScore()
                 .up()
@@ -1097,7 +1097,7 @@ class MeasureScoringTypeRatioContVariableTest {
                 .subject("Patient/patient-7")
                 .evaluate()
                 .then()
-                .def()
+                .scored()
                 .hasNoErrors()
                 .firstGroup()
                 .population(MeasurePopulationType.INITIALPOPULATION)
@@ -1213,7 +1213,7 @@ class MeasureScoringTypeRatioContVariableTest {
                 .subject("Patient/patient-9")
                 .evaluate()
                 .then()
-                .def()
+                .scored()
                 .firstGroup()
                 .population(MeasurePopulationType.INITIALPOPULATION)
                 .hasType(MeasurePopulationType.INITIALPOPULATION)
@@ -1361,8 +1361,8 @@ class MeasureScoringTypeRatioContVariableTest {
                 .measureId("RatioContVarResourceSumValueStrat")
                 .evaluate()
                 .then()
-                // MeasureDef assertions (pre-scoring) - verify internal state after processing
-                .def()
+                // what the pipeline calculated
+                .scored()
                 .hasNoErrors()
                 .firstGroup()
                 .population(MeasurePopulationType.INITIALPOPULATION)
@@ -1494,7 +1494,7 @@ class MeasureScoringTypeRatioContVariableTest {
                 .up()
                 .up()
                 .up()
-                // MeasureReport assertions (post-scoring) - verify FHIR resource output
+                // how the report shows it
                 .report()
                 .firstGroup()
                 .population(MeasurePopulationType.INITIALPOPULATION)
@@ -1640,8 +1640,8 @@ class MeasureScoringTypeRatioContVariableTest {
                 .measureId("RatioContVarBooleanSumValueStrat")
                 .evaluate()
                 .then()
-                // MeasureDef assertions (pre-scoring) - verify internal state after processing
-                .def()
+                // what the pipeline calculated
+                .scored()
                 .hasNoErrors()
                 .firstGroup()
                 .population(MeasurePopulationType.INITIALPOPULATION)
@@ -1761,7 +1761,7 @@ class MeasureScoringTypeRatioContVariableTest {
                 .up()
                 .up()
                 .up()
-                // MeasureReport assertions (post-scoring) - verify FHIR resource output
+                // how the report shows it
                 .report()
                 .firstGroup()
                 .population(MeasurePopulationType.INITIALPOPULATION)
@@ -1909,7 +1909,7 @@ class MeasureScoringTypeRatioContVariableTest {
                 .measureId("RatioContVarResourceSumArbitraryIds")
                 .evaluate()
                 .then()
-                .def()
+                .scored()
                 .hasNoErrors()
                 .firstGroup()
                 .populationById("IP_1")

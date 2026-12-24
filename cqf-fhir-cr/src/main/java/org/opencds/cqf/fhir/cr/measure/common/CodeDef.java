@@ -1,6 +1,8 @@
 package org.opencds.cqf.fhir.cr.measure.common;
 
-public class CodeDef {
+import java.io.Serializable;
+
+public final class CodeDef implements Serializable {
 
     private final String system;
     private final String version;

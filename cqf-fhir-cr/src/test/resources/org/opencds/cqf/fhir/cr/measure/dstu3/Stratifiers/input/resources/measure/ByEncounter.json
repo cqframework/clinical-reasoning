@@ -1,0 +1,79 @@
+{
+  "resourceType": "Measure",
+  "id": "ByEncounter",
+  "url": "http://example.com/Measure/ByEncounter",
+  "status": "active",
+  "library": [
+    {
+      "reference": "Library/Stratifiers"
+    }
+  ],
+  "scoring": {
+    "coding": [
+      {
+        "code": "proportion"
+      }
+    ]
+  },
+  "group": [
+    {
+      "id": "group",
+      "identifier": {
+        "value": "group"
+      },
+      "population": [
+        {
+          "id": "initial-population",
+          "code": {
+            "coding": [
+              {
+                "system": "http://hl7.org/fhir/measure-population",
+                "code": "initial-population"
+              }
+            ]
+          },
+          "criteria": "Encounters"
+        },
+        {
+          "id": "denominator",
+          "code": {
+            "coding": [
+              {
+                "system": "http://hl7.org/fhir/measure-population",
+                "code": "denominator"
+              }
+            ]
+          },
+          "criteria": "Encounters"
+        },
+        {
+          "id": "numerator",
+          "code": {
+            "coding": [
+              {
+                "system": "http://hl7.org/fhir/measure-population",
+                "code": "numerator"
+              }
+            ]
+          },
+          "criteria": "Finished Encounters"
+        }
+      ],
+      "stratifier": [
+        {
+          "id": "stratifier",
+          "identifier": {
+            "value": "stratifier"
+          },
+          "criteria": "Encounter Status"
+        }
+      ]
+    }
+  ],
+  "extension": [
+    {
+      "url": "http://hl7.org/fhir/us/cqfmeasures/StructureDefinition/cqfm-populationBasis",
+      "valueCode": "Encounter"
+    }
+  ]
+}

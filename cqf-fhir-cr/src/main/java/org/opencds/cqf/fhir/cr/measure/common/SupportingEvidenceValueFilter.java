@@ -33,8 +33,7 @@ public final class SupportingEvidenceValueFilter {
             return true;
         }
 
-        // Anything that is not an engine value did not come from a top-level define, e.g. the
-        // accumulators FunctionEvaluationHandler merges into the per-subject results.
+        // Anything that is not an engine value did not come from a top-level define
         if (!(value instanceof Value cqlValue)) {
             return false;
         }

@@ -57,7 +57,7 @@ class InvalidMeasureTest {
     /**
      * Cohort encounter-basis measure whose CQL references a ValueSet that is not present in the
      * IG (no vocabulary/valueset entry). Pre-validation in {@link
-     * org.opencds.cqf.fhir.cr.measure.common.MeasureLibraryPreValidator} resolves the library,
+     * org.opencds.cqf.fhir.cr.measure.common.MeasureChecks} resolves the library,
      * walks its ELM ValueSet refs, and surfaces the engine-level "Unable to locate ValueSet"
      * diagnostic as a contained OperationOutcome with status=ERROR — without ever entering the
      * per-subject CQL evaluation loop.

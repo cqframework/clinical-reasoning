@@ -9,7 +9,6 @@ import org.opencds.cqf.fhir.cql.EngineFactoryProvider;
 import org.opencds.cqf.fhir.cql.RepositoryEngineFactoryProvider;
 import org.opencds.cqf.fhir.cr.measure.CareGapsProperties;
 import org.opencds.cqf.fhir.cr.measure.MeasureEvaluationOptions;
-import org.opencds.cqf.fhir.cr.measure.common.MeasurePeriodValidator;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureReference;
 
 /**
@@ -22,14 +21,12 @@ public class R4CareGapsService implements R4CareGapsServiceInterface {
             CareGapsProperties careGapsProperties,
             IRepository repository,
             MeasureEvaluationOptions measureEvaluationOptions,
-            String serverBase,
-            MeasurePeriodValidator measurePeriodEvalutator) {
+            String serverBase) {
         this(
                 careGapsProperties,
                 repository,
                 measureEvaluationOptions,
                 serverBase,
-                measurePeriodEvalutator,
                 new RepositoryEngineFactoryProvider());
     }
 
@@ -39,11 +36,10 @@ public class R4CareGapsService implements R4CareGapsServiceInterface {
             IRepository repository,
             MeasureEvaluationOptions measureEvaluationOptions,
             String serverBase,
-            MeasurePeriodValidator measurePeriodEvalutator,
             EngineFactoryProvider engines) {
 
-        r4CareGapsProcessor = new R4CareGapsProcessor(
-                careGapsProperties, repository, measureEvaluationOptions, serverBase, measurePeriodEvalutator, engines);
+        r4CareGapsProcessor =
+                new R4CareGapsProcessor(careGapsProperties, repository, measureEvaluationOptions, serverBase, engines);
     }
 
     /**

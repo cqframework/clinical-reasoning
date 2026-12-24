@@ -16,7 +16,7 @@ import org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType;
 import org.opencds.cqf.fhir.cr.measure.r4.MultiMeasure.Given;
 
 @SuppressWarnings({"java:S2699"})
-class MultiMeasureServiceTest {
+class MeasureBatchTest {
     private static final Given GIVEN_REPO = MultiMeasure.given().repositoryFor("MinimalMeasureEvaluation");
     private static final List<String> ALL_PATIENTS = List.of(
             "female-1914",

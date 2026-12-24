@@ -40,7 +40,7 @@ class R4MeasureServiceUtilsTest {
     private static final String PATIENT = PATIENT_PAT_1;
     private static final String GROUP = "Group/grp1";
     private static final IllegalArgumentException EXCEPTION_ILLEGAL_REPORTER = new IllegalArgumentException(
-            "R4MultiMeasureService requires '[ResourceType]/[ResourceId]' format to set MeasureReport.reporter reference.");
+            "MeasureService requires '[ResourceType]/[ResourceId]' format to set MeasureReport.reporter reference.");
     private static final Either<Object, IllegalArgumentException> EITHER_ILLEGAL_ARGUMENT_EXCEPTION =
             Eithers.forRight(EXCEPTION_ILLEGAL_REPORTER);
     private static final Either<Optional<Reference>, Exception> EITHER_EMPTY_RESULT = buildEitherLeft(null);
@@ -78,10 +78,10 @@ class R4MeasureServiceUtilsTest {
                     testCase.theExpectedReporterOrError().rightOrThrow();
             assertThrows(
                     expectedException.getClass(),
-                    () -> testSubject.getReporter(testCase.theReporter()),
+                    () -> R4MeasureServiceUtils.getReporter(testCase.theReporter()),
                     expectedException.getMessage());
         } else if (testCase.theExpectedReporterOrError().isLeft()) {
-            final Optional<Reference> optReporter = testSubject.getReporter(testCase.theReporter());
+            final Optional<Reference> optReporter = R4MeasureServiceUtils.getReporter(testCase.theReporter());
             assertEquals(
                     testCase.theExpectedReporterOrError().leftOrThrow().map(Reference::getReference),
                     optReporter.map(Reference::getReference));
@@ -141,7 +141,7 @@ class R4MeasureServiceUtilsTest {
     @MethodSource("getMeasureEvalTypeHappyPathParams")
     void getMeasureEvalTypeHappyPath(GetMeasureEvalTypeHappyPathParams testCase) {
         assertThat(
-                testSubject.getMeasureEvalType(testCase.reportType(), testCase.subjectIds()),
+                R4MeasureServiceUtils.getMeasureEvalType(testCase.reportType(), testCase.subjectIds()),
                 equalTo(testCase.expectedMeasureEvalType()));
     }
 
@@ -171,7 +171,7 @@ class R4MeasureServiceUtilsTest {
     @MethodSource("getMeasureEvalTypeSingleSubjectHappyPathParams")
     void getMeasureEvalTypeSingleSubjectHappyPath(GetMeasureEvalTypeSingleSubjectHappyPathParams testCase) {
         assertThat(
-                testSubject.getMeasureEvalType(testCase.reportType(), testCase.subjectId()),
+                R4MeasureServiceUtils.getMeasureEvalType(testCase.reportType(), testCase.subjectId()),
                 equalTo(testCase.expectedMeasureEvalType()));
     }
 
@@ -218,7 +218,8 @@ class R4MeasureServiceUtilsTest {
     @MethodSource("getMeasureEvalTypeErrorsParams")
     void getMeasureEvalTypeErrors(GetMeasureEvalTypeErrorsParams testCase) {
         var actualException = assertThrows(
-                Exception.class, () -> testSubject.getMeasureEvalType(testCase.reportType(), testCase.subjectIds()));
+                Exception.class,
+                () -> R4MeasureServiceUtils.getMeasureEvalType(testCase.reportType(), testCase.subjectIds()));
 
         assertThat(
                 actualException.getMessage(),
@@ -239,7 +240,7 @@ class R4MeasureServiceUtilsTest {
     @MethodSource("productLineParams")
     void productLine(ProductLineParams testCase) {
         var measureReportWithProductLine =
-                testSubject.addProductLineExtension(new MeasureReport(), testCase.productLine());
+                R4MeasureServiceUtils.addProductLineExtension(new MeasureReport(), testCase.productLine());
 
         var actualExtension = measureReportWithProductLine.getExtensionByUrl(
                 MeasureReportConstants.MEASUREREPORT_PRODUCT_LINE_EXT_URL);

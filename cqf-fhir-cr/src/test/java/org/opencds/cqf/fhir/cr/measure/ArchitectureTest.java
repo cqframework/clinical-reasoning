@@ -168,9 +168,6 @@ class ArchitectureTest {
                 Pattern.compile("CqlEvaluationResult|CqlExpressionValue|ClassInstance|MeasureScoreCalculator|"
                         + "MeasureSession|SubjectCql|MeasureAccumulator|MeasurePipeline|MeasureScorer"),
                 List.of(
-                        // These set up the pipeline
-                        "R4MeasureProcessor.java",
-                        "Dstu3MeasureProcessor.java",
                         // These tell the pipeline about CQL values of their version
                         "R4PopulationBasisValidator.java",
                         "Dstu3PopulationBasisValidator.java",
@@ -185,15 +182,20 @@ class ArchitectureTest {
      */
     @Test
     void scoringCannotBeTurnedOff() throws IOException {
-        var modules = new ArrayList<Path>();
-        try (var directories = Files.list(Path.of(".."))) {
-            directories
-                    .map(directory -> directory.resolve("src/main"))
-                    .filter(Files::isDirectory)
-                    .forEach(modules::add);
-        }
-        assertTrue(modules.size() > 1, "no other modules found");
-        assertNoMatch(Pattern.compile("(?i)apply-?scoring|membership-?rules"), List.of(), modules.toArray(Path[]::new));
+        assertNoMatch(Pattern.compile("(?i)apply-?scoring|membership-?rules"), List.of(), mainSources());
+    }
+
+    /**
+     * There is one {@link MeasureService} for every FHIR version, and for one measure as for many. What
+     * a version needs belongs in its {@link MeasureVersion}.
+     */
+    @Test
+    void thereIsOneServiceForEveryVersionAndNumberOfMeasures() throws IOException {
+        assertNoMatch(
+                Pattern.compile("(class|interface|record) (\\w*Multi\\w*Measure|\\w*Measure\\w*(Single|Multiple)"
+                        + "|(R\\d|Dstu\\d)Measure(Service|Processor|Evaluator|Pipeline)\\b)"),
+                List.of(),
+                mainSources());
     }
 
     /**
@@ -206,10 +208,19 @@ class ArchitectureTest {
         assertNoMatch(Pattern.compile("SubjectMembership\\.classify\\("), List.of("MemberEvaluator.java"), SOURCES);
         assertNoMatch(
                 Pattern.compile("Map<String, ?(CqlEvaluationResult|MeasureCql|SubjectCql)>"),
-                List.of(
-                        // Takes results that a caller already has
-                        "R4MeasureProcessor.java", "EvaluationResultFormatter.java"),
+                List.of("EvaluationResultFormatter.java"),
                 SOURCES);
+    }
+
+    private static Path[] mainSources() throws IOException {
+        try (var directories = Files.list(Path.of(".."))) {
+            var modules = directories
+                    .map(directory -> directory.resolve("src/main"))
+                    .filter(Files::isDirectory)
+                    .toArray(Path[]::new);
+            assertTrue(modules.length > 1, "no other modules found");
+            return modules;
+        }
     }
 
     private static void assertNoMatch(Pattern forbidden, List<String> except, Path... directories) throws IOException {

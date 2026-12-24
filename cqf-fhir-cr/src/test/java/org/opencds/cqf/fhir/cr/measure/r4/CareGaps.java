@@ -37,7 +37,6 @@ import org.opencds.cqf.fhir.cql.engine.retrieve.RetrieveSettings.TERMINOLOGY_FIL
 import org.opencds.cqf.fhir.cql.engine.terminology.TerminologySettings.VALUESET_EXPANSION_MODE;
 import org.opencds.cqf.fhir.cr.measure.CareGapsProperties;
 import org.opencds.cqf.fhir.cr.measure.MeasureEvaluationOptions;
-import org.opencds.cqf.fhir.cr.measure.common.MeasurePeriodValidator;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureReference;
 import org.opencds.cqf.fhir.utility.repository.ig.IgRepository;
 
@@ -92,7 +91,6 @@ public class CareGaps {
         private MeasureEvaluationOptions evaluationOptions;
         private CareGapsProperties careGapsProperties;
         private final String serverBase;
-        private final MeasurePeriodValidator measurePeriodEvaluator;
 
         public Given() {
             this.evaluationOptions = MeasureEvaluationOptions.defaultOptions();
@@ -112,7 +110,6 @@ public class CareGaps {
             this.careGapsProperties.setCareGapsReporter("alphora");
             this.careGapsProperties.setCareGapsCompositionSectionAuthor("alphora-author");
             this.serverBase = "http://localhost";
-            this.measurePeriodEvaluator = new MeasurePeriodValidator();
         }
 
         public CareGaps.Given repository(IRepository repository) {
@@ -138,8 +135,7 @@ public class CareGaps {
         }
 
         private R4CareGapsService buildCareGapsService() {
-            return new R4CareGapsService(
-                    careGapsProperties, repository, evaluationOptions, serverBase, measurePeriodEvaluator);
+            return new R4CareGapsService(careGapsProperties, repository, evaluationOptions, serverBase);
         }
 
         public When when() {

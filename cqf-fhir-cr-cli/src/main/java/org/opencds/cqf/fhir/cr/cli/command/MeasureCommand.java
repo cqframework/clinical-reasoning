@@ -1,8 +1,6 @@
 package org.opencds.cqf.fhir.cr.cli.command;
 
 import ca.uhn.fhir.parser.IParser;
-import ca.uhn.fhir.repository.IRepository;
-import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
 import java.io.IOException;
 import java.io.OutputStream;
@@ -21,15 +19,16 @@ import org.hl7.fhir.r4.model.IdType;
 import org.hl7.fhir.r4.model.Measure;
 import org.hl7.fhir.r4.model.MeasureReport;
 import org.hl7.fhir.r4.model.Parameters;
-import org.opencds.cqf.fhir.cql.EvaluationSettings;
 import org.opencds.cqf.fhir.cr.cli.argument.MeasureCommandArgument;
 import org.opencds.cqf.fhir.cr.cli.command.CqlCommand.SubjectContext;
 import org.opencds.cqf.fhir.cr.cli.command.EngineFactory.EngineBundle;
 import org.opencds.cqf.fhir.cr.measure.MeasureEvaluationOptions;
+import org.opencds.cqf.fhir.cr.measure.MeasureService;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureEvalType;
 import org.opencds.cqf.fhir.cr.measure.common.SubjectCql;
+import org.opencds.cqf.fhir.cr.measure.helper.DateHelper;
 import org.opencds.cqf.fhir.cr.measure.pipeline.MemberResults;
-import org.opencds.cqf.fhir.cr.measure.r4.R4MeasureProcessor;
+import org.opencds.cqf.fhir.cr.measure.r4.R4MeasureVersion;
 import picocli.CommandLine.ArgGroup;
 import picocli.CommandLine.Command;
 
@@ -70,17 +69,16 @@ public class MeasureCommand implements Callable<Integer> {
 
     public static MeasureCommandResult createMeasureCommandResult(MeasureCommandArgument args) throws IOException {
         // Build the engine bundle directly (rather than via CqlCommand's incomplete library-only
-        // $evaluate) so that CR owns the full measure evaluation. This routes the CLI through the
-        // same engine path used by the server/R4CollectDataService, which runs the stratifier
-        // function evaluation (FunctionEvaluationHandler.cqlFunctionEvaluation) that the
-        // pre-calculated `evaluateMeasureResults` path never invokes.
+        // $evaluate) so that CR owns the full measure evaluation, as the server does.
         var bundle = EngineFactory.createEngineBundle(args.cql);
         var engine = bundle.engine();
 
         var measure = bundle.repository().read(Measure.class, new IdType(args.measureName));
 
-        // Create measure processor once
-        R4MeasureProcessor processor = getR4MeasureProcessor(bundle.evaluationSettings(), bundle.repository());
+        var service = new MeasureService<>(
+                new R4MeasureVersion(),
+                bundle.repository(),
+                new MeasureEvaluationOptions().setEvaluationSettings(bundle.evaluationSettings()));
 
         // Parse period dates once
         var start = args.periodStart != null
@@ -112,9 +110,10 @@ public class MeasureCommand implements Callable<Integer> {
 
         // The same for every subject, so done once. Subjects are evaluated as the stream is consumed.
         var measures = List.of(measure);
-        var plan = processor.plan(measures, start, end, new Parameters());
-        var session = processor.open(plan, engine);
-        var reports = processor.reports(measures, plan, start, end, MeasureEvalType.SUBJECT, engine);
+        var period = start == null || end == null ? null : DateHelper.buildMeasurementPeriodInterval(start, end);
+        var plan = service.plan(measures, period, new Parameters());
+        var session = service.open(plan, engine);
+        var reports = service.reports(measures, plan, MeasureEvalType.SUBJECT, engine);
 
         var measureResults = subjectContexts
                 .map(sc -> {
@@ -160,16 +159,6 @@ public class MeasureCommand implements Callable<Integer> {
     }
 
     public record SubjectAndReport(String subjectId, MeasureReport report) {}
-
-    @Nonnull
-    private static R4MeasureProcessor getR4MeasureProcessor(
-            EvaluationSettings evaluationSettings, IRepository repository) {
-
-        MeasureEvaluationOptions evaluationOptions = new MeasureEvaluationOptions();
-        evaluationOptions.setEvaluationSettings(evaluationSettings);
-
-        return new R4MeasureProcessor(repository, evaluationOptions);
-    }
 
     private static void writeMeasureReportToFile(String json, String contextValue, Path path) throws IOException {
         Path outputPath = path.resolve(contextValue + ".json");

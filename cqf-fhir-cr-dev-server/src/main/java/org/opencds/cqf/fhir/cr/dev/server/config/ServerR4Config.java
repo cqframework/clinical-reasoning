@@ -10,6 +10,8 @@ import java.nio.file.Path;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
+import org.hl7.fhir.r4.model.Measure;
+import org.hl7.fhir.r4.model.MeasureReport;
 import org.opencds.cqf.fhir.cql.EngineFactoryProvider;
 import org.opencds.cqf.fhir.cql.EvaluationSettings;
 import org.opencds.cqf.fhir.cql.RepositoryEngineFactoryProvider;
@@ -17,15 +19,14 @@ import org.opencds.cqf.fhir.cr.CrSettings;
 import org.opencds.cqf.fhir.cr.dev.server.ContentRootChanges;
 import org.opencds.cqf.fhir.cr.dev.server.ContentRootWatcher;
 import org.opencds.cqf.fhir.cr.dev.server.RepositoryRestProviderRegistrar;
+import org.opencds.cqf.fhir.cr.hapi.common.MeasureServiceFactory;
 import org.opencds.cqf.fhir.cr.hapi.common.StringTimePeriodHandler;
 import org.opencds.cqf.fhir.cr.hapi.config.ProviderLoader;
 import org.opencds.cqf.fhir.cr.hapi.config.ProviderSelector;
-import org.opencds.cqf.fhir.cr.hapi.r4.R4MeasureEvaluatorMultipleFactory;
-import org.opencds.cqf.fhir.cr.hapi.r4.R4MeasureEvaluatorSingleFactory;
 import org.opencds.cqf.fhir.cr.hapi.r4.measure.MeasureOperationsProvider;
 import org.opencds.cqf.fhir.cr.measure.MeasureEvaluationOptions;
-import org.opencds.cqf.fhir.cr.measure.common.MeasurePeriodValidator;
-import org.opencds.cqf.fhir.cr.measure.r4.R4MultiMeasureService;
+import org.opencds.cqf.fhir.cr.measure.MeasureService;
+import org.opencds.cqf.fhir.cr.measure.r4.R4MeasureVersion;
 import org.opencds.cqf.fhir.utility.client.TerminologyServerClientSettings;
 import org.opencds.cqf.fhir.utility.repository.InMemoryFhirRepository;
 import org.opencds.cqf.fhir.utility.repository.ig.IgRepository;
@@ -143,49 +144,27 @@ public class ServerR4Config {
     }
 
     @Bean
-    public MeasurePeriodValidator measurePeriodValidator() {
-        return new MeasurePeriodValidator();
-    }
-
-    @Bean
     public StringTimePeriodHandler stringTimePeriodHandler() {
         return new StringTimePeriodHandler(ZoneOffset.UTC);
     }
 
     @Bean
-    public R4MeasureEvaluatorSingleFactory r4MeasureEvaluatorSingleFactory(
+    public MeasureServiceFactory<Measure, MeasureReport> r4MeasureServiceFactory(
             IRepositoryFactory repositoryFactory,
             MeasureEvaluationOptions evaluationOptions,
-            MeasurePeriodValidator measurePeriodValidator,
             ObjectProvider<EngineFactoryProvider> engines) {
-        return (requestDetails, environment) -> new R4MultiMeasureService(
+        return (requestDetails, environment) -> new MeasureService<>(
+                new R4MeasureVersion(),
                 environment.resolve(repositoryFactory.create(requestDetails)),
                 evaluationOptions,
-                requestDetails.getFhirServerBase(),
-                measurePeriodValidator,
-                engines.getIfAvailable(RepositoryEngineFactoryProvider::new));
-    }
-
-    @Bean
-    public R4MeasureEvaluatorMultipleFactory r4MeasureEvaluatorMultipleFactory(
-            IRepositoryFactory repositoryFactory,
-            MeasureEvaluationOptions evaluationOptions,
-            MeasurePeriodValidator measurePeriodValidator,
-            ObjectProvider<EngineFactoryProvider> engines) {
-        return (requestDetails, environment) -> new R4MultiMeasureService(
-                environment.resolve(repositoryFactory.create(requestDetails)),
-                evaluationOptions,
-                requestDetails.getFhirServerBase(),
-                measurePeriodValidator,
                 engines.getIfAvailable(RepositoryEngineFactoryProvider::new));
     }
 
     @Bean
     public MeasureOperationsProvider r4MeasureOperationsProvider(
-            R4MeasureEvaluatorSingleFactory single,
-            R4MeasureEvaluatorMultipleFactory multi,
+            MeasureServiceFactory<Measure, MeasureReport> r4MeasureServiceFactory,
             StringTimePeriodHandler timeHandler) {
-        return new MeasureOperationsProvider(single, multi, timeHandler);
+        return new MeasureOperationsProvider(r4MeasureServiceFactory, timeHandler);
     }
 
     @Bean

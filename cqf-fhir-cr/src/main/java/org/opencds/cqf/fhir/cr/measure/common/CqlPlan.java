@@ -59,7 +59,7 @@ public record CqlPlan(
                     start.getPrecision().name());
         }
 
-        Interval toInterval() {
+        public Interval toInterval() {
             return new Interval(dateTime(start), true, dateTime(end), true);
         }
 

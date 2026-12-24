@@ -6,15 +6,18 @@ import ca.uhn.fhir.rest.api.server.IRepositoryFactory;
 import ca.uhn.fhir.rest.server.RestfulServer;
 import java.util.List;
 import java.util.Map;
+import org.hl7.fhir.dstu3.model.Measure;
+import org.hl7.fhir.dstu3.model.MeasureReport;
 import org.opencds.cqf.fhir.cql.EngineFactoryProvider;
 import org.opencds.cqf.fhir.cql.RepositoryEngineFactoryProvider;
+import org.opencds.cqf.fhir.cr.hapi.common.MeasureServiceFactory;
 import org.opencds.cqf.fhir.cr.hapi.config.ProviderLoader;
 import org.opencds.cqf.fhir.cr.hapi.config.ProviderSelector;
 import org.opencds.cqf.fhir.cr.hapi.config.RepositoryConfig;
-import org.opencds.cqf.fhir.cr.hapi.dstu3.IMeasureServiceFactory;
 import org.opencds.cqf.fhir.cr.hapi.dstu3.measure.MeasureOperationsProvider;
 import org.opencds.cqf.fhir.cr.measure.MeasureEvaluationOptions;
-import org.opencds.cqf.fhir.cr.measure.dstu3.Dstu3MeasureService;
+import org.opencds.cqf.fhir.cr.measure.MeasureService;
+import org.opencds.cqf.fhir.cr.measure.dstu3.Dstu3MeasureVersion;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Bean;
@@ -27,19 +30,21 @@ import org.springframework.context.annotation.Import;
 public class CrDstu3Config {
 
     @Bean
-    IMeasureServiceFactory dstu3MeasureServiceFactory(
+    MeasureServiceFactory<Measure, MeasureReport> dstu3MeasureServiceFactory(
             IRepositoryFactory repositoryFactory,
             MeasureEvaluationOptions evaluationOptions,
             ObjectProvider<EngineFactoryProvider> engines) {
-        return (requestDetails, environment) -> new Dstu3MeasureService(
+        return (requestDetails, environment) -> new MeasureService<>(
+                new Dstu3MeasureVersion(),
                 environment.resolve(repositoryFactory.create(requestDetails)),
                 evaluationOptions,
                 engines.getIfAvailable(RepositoryEngineFactoryProvider::new));
     }
 
     @Bean
-    MeasureOperationsProvider dstu3MeasureOperationsProvider(IMeasureServiceFactory dstu3MeasureProcessorFactory) {
-        return new MeasureOperationsProvider(dstu3MeasureProcessorFactory);
+    MeasureOperationsProvider dstu3MeasureOperationsProvider(
+            MeasureServiceFactory<Measure, MeasureReport> dstu3MeasureServiceFactory) {
+        return new MeasureOperationsProvider(dstu3MeasureServiceFactory);
     }
 
     @Bean

@@ -46,9 +46,10 @@ import org.opencds.cqf.fhir.cql.engine.retrieve.RetrieveSettings.SEARCH_FILTER_M
 import org.opencds.cqf.fhir.cql.engine.retrieve.RetrieveSettings.TERMINOLOGY_FILTER_MODE;
 import org.opencds.cqf.fhir.cql.engine.terminology.TerminologySettings.VALUESET_EXPANSION_MODE;
 import org.opencds.cqf.fhir.cr.measure.MeasureEvaluationOptions;
+import org.opencds.cqf.fhir.cr.measure.MeasureRequest;
+import org.opencds.cqf.fhir.cr.measure.MeasureService;
 import org.opencds.cqf.fhir.cr.measure.SelectedScoredMeasure;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureEnvironment;
-import org.opencds.cqf.fhir.cr.measure.common.MeasurePeriodValidator;
 import org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureReference;
 import org.opencds.cqf.fhir.cr.measure.common.SupportingEvidenceMode;
@@ -110,7 +111,6 @@ class MultiMeasure {
         private IRepository repository;
         private MeasureEvaluationOptions evaluationOptions;
         private String serverBase;
-        private MeasurePeriodValidator measurePeriodValidator;
 
         public Given() {
             this.evaluationOptions = MeasureEvaluationOptions.defaultOptions();
@@ -126,8 +126,6 @@ class MultiMeasure {
                     .setValuesetExpansionMode(VALUESET_EXPANSION_MODE.PERFORM_NAIVE_EXPANSION);
 
             this.serverBase = "http://localhost";
-
-            this.measurePeriodValidator = new MeasurePeriodValidator();
         }
 
         public MultiMeasure.Given repository(IRepository repository) {
@@ -167,22 +165,20 @@ class MultiMeasure {
             return this.repository;
         }
 
-        private R4MultiMeasureService buildMeasureService() {
-            return new R4MultiMeasureService(repository, evaluationOptions, serverBase, measurePeriodValidator);
-        }
-
         public MultiMeasure.When when() {
-            return new MultiMeasure.When(buildMeasureService(), this.repository);
+            return new MultiMeasure.When(this.repository, this.evaluationOptions, this.serverBase);
         }
     }
 
     public static class When {
-        private final R4MultiMeasureService service;
         private final IRepository repository;
+        private final MeasureEvaluationOptions evaluationOptions;
+        private final String serverBase;
 
-        When(R4MultiMeasureService service, IRepository repository) {
-            this.service = service;
+        When(IRepository repository, MeasureEvaluationOptions evaluationOptions, String serverBase) {
             this.repository = repository;
+            this.evaluationOptions = evaluationOptions;
+            this.serverBase = serverBase;
         }
 
         private List<MeasureReference> measureRefs = new ArrayList<>();
@@ -266,16 +262,16 @@ class MultiMeasure {
         }
 
         private List<ScoredReport<MeasureReport>> run() {
-            return service.evaluateScored(
-                    measureRefs,
-                    periodStart,
-                    periodEnd,
-                    reportType,
-                    subject,
-                    new MeasureEnvironment(null, null, null, additionalData).resolve(service.getRepository()),
-                    parameters,
-                    productLine,
-                    reporter);
+            var environment = new MeasureEnvironment(null, null, null, additionalData);
+            return new MeasureService<>(new R4MeasureVersion(), environment.resolve(repository), evaluationOptions)
+                    .evaluate(MeasureRequest.forMeasures(measureRefs)
+                            .period(periodStart, periodEnd)
+                            .reportType(reportType)
+                            .subject(subject)
+                            .parameters(parameters)
+                            .productLine(productLine)
+                            .reporter(reporter)
+                            .build());
         }
 
         public MultiMeasure.Then then() {
@@ -284,19 +280,19 @@ class MultiMeasure {
                         "No operation was selected as part of 'when'. Choose an operation to invoke by adding one, such as 'evaluate' to the method chain.");
             }
 
-            return new MultiMeasure.Then(this.operation.get(), this.repository, this.service);
+            return new MultiMeasure.Then(this.operation.get(), this.repository, this.serverBase);
         }
     }
 
     public static class Then {
         private final List<ScoredReport<MeasureReport>> evaluation;
         private final IRepository repository;
-        private final R4MultiMeasureService service;
+        private final String serverBase;
 
-        Then(List<ScoredReport<MeasureReport>> evaluation, IRepository repository, R4MultiMeasureService service) {
+        Then(List<ScoredReport<MeasureReport>> evaluation, IRepository repository, String serverBase) {
             this.evaluation = evaluation;
             this.repository = repository;
-            this.service = service;
+            this.serverBase = serverBase;
         }
 
         /**
@@ -305,7 +301,8 @@ class MultiMeasure {
          * @return SelectedReportBundles for fluent MeasureReport assertions on Parameters
          */
         public MultiMeasure.SelectedReportBundles reportBundles() {
-            return new MultiMeasure.SelectedReportBundles(service.toParameters(evaluation));
+            return new MultiMeasure.SelectedReportBundles(R4MeasureReportBundles.bySubject(
+                    evaluation.stream().map(ScoredReport::report).toList(), serverBase));
         }
 
         public MultiMeasure.Then hasScoredCount(int count) {

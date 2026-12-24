@@ -203,7 +203,7 @@ graph LR
 
 The first three levels represent the canonical architecture. The HAPI integration is the most common deployment but not the architectural ideal. Code should be structured for the canonical case; the HAPI adapter wraps it.
 
-Processor classes like `R4MeasureProcessor` and CRMI services like `R4ReleaseService` accept an `IRepository`, but this is the **data store** port. Gateway logic (request parsing, routing, auth) has already happened by the time they are invoked. The canonical gateway `IRepository` shown in the Generic operation diagram represents an architectural goal: a uniform inbound port that any transport (REST, CLI, GraphQL) can implement. Today, the CLI module comes closest to this ideal. In the HAPI deployment, the HAPI Operation Provider serves as the gateway and constructs the processor with a data store `IRepository`.
+Services like `MeasureService` and CRMI services like `R4ReleaseService` accept an `IRepository`, but this is the **data store** port. Gateway logic (request parsing, routing, auth) has already happened by the time they are invoked. The canonical gateway `IRepository` shown in the Generic operation diagram represents an architectural goal: a uniform inbound port that any transport (REST, CLI, GraphQL) can implement. Today, the CLI module comes closest to this ideal. In the HAPI deployment, the HAPI Operation Provider serves as the gateway and constructs the processor with a data store `IRepository`.
 
 Notice how the structure of the architecture mirrors the structure of the systems of systems that FHIR is designed to support. The transport layer corresponds to the various platforms and interfaces that interact with the system. The domain core corresponds to the business logic that operates on clinical concepts. The repository API abstracts away the data sources, which could be any of the constituent systems in an SoS.
 
@@ -343,15 +343,35 @@ The `$evaluate-measure` operation demonstrates how these layers apply concretely
 | Layer | Class(es) | Input | Output |
 |-------|-----------|-------|--------|
 | Transport Adapter | `MeasureOperationsProvider` | HTTP `@OperationParam` strings | `MeasureReport` (FHIR) |
-| Environment Resolution | `Repositories.proxy()` | Endpoint params (`dataEndpoint`, `terminologyEndpoint`, ...) | Configured `ProxyRepository` |
-| Normalization | `R4MeasureDefBuilder` | R4 `Measure` resource | `MeasureDef` (domain) |
+| Operation | `MeasureService` | `MeasureRequest` | Reports |
+| Environment Resolution | `MeasureEnvironment` | Endpoint params (`dataEndpoint`, `terminologyEndpoint`, ...) | Configured `ProxyRepository` |
+| Normalization | `R4MeasureVersion`, `R4MeasureDefBuilder` | R4 `Measure` resource | `MeasureDef` (domain) |
 | Domain Core | `MeasureSession`, `MeasurePipeline`, `MeasureScorer` | `MeasureDef` + configured `IRepository` | `ScoredMeasure` |
-| Denormalization | `R4MeasureReportBuilder` | `ScoredMeasure` | R4 `MeasureReport` |
+| Denormalization | `R4MeasureVersion`, `R4MeasureReportBuilder` | `ScoredMeasure` | R4 `MeasureReport` |
 | Data Access | `IRepository` (via `ProxyRepository`, `FederatedRepository`) | FHIR search/read calls | FHIR resources |
+
+DSTU3 has the same layers, with `Dstu3MeasureVersion` and its builders at the two ends.
+
+#### Measure Evaluation, from Request to Report
+
+To follow an evaluation through the code, read these four classes in order. They are the same for every FHIR version, and for one measure as for many:
+
+```
+MeasureOperationsProvider ─ MeasureRequest ─> MeasureService ─ members ─> MeasurePipeline ─ ScoredMeasure ─> MeasureReports ─> MeasureReport
+```
+
+| Stop | What it does |
+|------|--------------|
+| 1. `MeasureOperationsProvider` | The HAPI operations of one FHIR version, `$evaluate-measure` and `$evaluate`. They turn HTTP parameters into a `MeasureRequest`, and reports into a response. Nothing is evaluated here |
+| 2. `MeasureService` | Reads the measures, makes the plan, opens an engine, finds the members, and connects them to the pipeline. The CLI, `$care-gaps` and `$collect-data` start here |
+| 3. `MeasurePipeline` | The evaluation itself, described below. `MemberEvaluator.evaluate` has the steps for one member |
+| 4. `MeasureReports` | Gives each `ScoredMeasure` to the report builder of the FHIR version |
+
+Everything that depends on the FHIR version is behind one interface, `MeasureVersion`, which has a way in (measures, parameters, subjects) and a way out (reports). `R4MeasureVersion` and `Dstu3MeasureVersion` implement it, and other versions are not supported yet. To add one, implement `MeasureVersion` and an operation provider. Do not add a service for a version, or for a number of measures: `ArchitectureTest` rejects it.
 
 #### Measure Evaluation Pipeline
 
-Measure evaluation is a flow of data in one direction, in `org.opencds.cqf.fhir.cr.measure.pipeline`:
+The pipeline is a flow of data in one direction, in `org.opencds.cqf.fhir.cr.measure.pipeline`:
 
 ```
 Measure ─ def builder ─> MeasureDef                                       (FHIR version → neutral)
@@ -384,7 +404,7 @@ An `EvaluationError` has the stage, the member if it concerns only one, and the 
 
 CQL evaluates each population's criteria on its own. How populations relate, such as that only items in the denominator count in the numerator, is decided after that by `SubjectMembership`, and always as the measure's scoring requires. There is no option to turn this off. To see intermediate results, observe the CQL results with `MemberResults.onEach`, or have expressions reported with the supporting evidence extension.
 
-`ArchitectureTest` fails the build when a definition gets mutable state, the core depends on a FHIR version, or a report builder depends on evaluation. `SplitInvarianceTest` checks that merged parts give the same report as the whole.
+`ArchitectureTest` fails the build when a FHIR version gets a measure service of its own, a definition gets mutable state, the core depends on a FHIR version, or a report builder depends on evaluation. `SplitInvarianceTest` checks that merged parts give the same report as the whole.
 
 #### Error Architecture
 
@@ -529,7 +549,7 @@ To measure the impact of a dependency change (for example a new CQL engine versi
   These cases require special approaches to design an extensible and debuggable runtime, discussed further in the [Architecture](#architecture) section, and the class names should follow conventions for naming runtimes:
         * `CqlEngine`
         * `FhirPathEngine`
-        * `MeasureEvaluationRuntime`
+        * `MeasurePipeline`
         * `ActivityDefinitionEngine`
 
 ### Design Conventions

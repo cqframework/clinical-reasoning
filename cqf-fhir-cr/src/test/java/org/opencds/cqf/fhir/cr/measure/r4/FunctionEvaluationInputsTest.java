@@ -27,6 +27,7 @@ import org.opencds.cqf.fhir.cql.CqlEngineFactory;
 import org.opencds.cqf.fhir.cql.KnowledgeEnvironment;
 import org.opencds.cqf.fhir.cql.SubjectDataSource;
 import org.opencds.cqf.fhir.cr.measure.MeasureEvaluationOptions;
+import org.opencds.cqf.fhir.cr.measure.MeasureService;
 import org.opencds.cqf.fhir.cr.measure.common.CqlPlan;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureEvalType;
 import org.opencds.cqf.fhir.cr.measure.common.SupportingEvidenceMode;
@@ -68,8 +69,8 @@ class FunctionEvaluationInputsTest {
                 repository, knowledge.getTerminologyProvider(), settings.getRetrieveSettings());
         // Without a cache for retrieves, each is one time that the engine evaluated the expression
         var engine = new CqlEngineFactory(knowledge, data, List.of(this::recorded)).engineFor(null);
-        var processor = new R4MeasureProcessor(repository, options);
-        var planned = processor.plan(List.of(measure), null, null, null);
+        var service = new MeasureService<>(new R4MeasureVersion(), repository, options);
+        var planned = service.plan(List.of(measure), null, null);
         var cql = new CqlPlan(planned.measures(), planned.period(), "2001-02-03T00:00:00Z", planned.parameters());
 
         var observed = new ArrayList<Double>();
@@ -79,7 +80,7 @@ class FunctionEvaluationInputsTest {
                         new R4PopulationBasisValidator(),
                         EvidenceEncoder.NONE)
                 .evaluate(
-                        MemberResults.evaluatedBy(processor.open(cql, engine), List.of("Patient/1")),
+                        MemberResults.evaluatedBy(service.open(cql, engine), List.of("Patient/1")),
                         rows -> rows.measures().get(0).groups().get(0).observations().stream()
                                 .map(ObservationRow::observed)
                                 .forEach(value -> observed.add(value.value())));

@@ -600,6 +600,6 @@ cqf-fhir-cr/src/test/java/org/opencds/cqf/fhir/cr/measure/
 5. **To test a rule, not a whole measure**, use `TestMeasure` instead of a new CQL library and patients
 6. **Share Given instances** as `private static final Given` fields in test classes
 7. **Repository path** is relative to `src/test/resources/org/opencds/cqf/fhir/cr/measure/r4/`
-8. **Test class naming**: `Measure*Test.java` or `MultiMeasureServiceTest.java`
+8. **Test class naming**: `Measure*Test.java` or `MeasureBatchTest.java`
 9. **Suppress warnings**: `@SuppressWarnings({"squid:S2699", "squid:S5960", "squid:S1135"})` is standard
 10. **JUnit 5 only**: Use `@Test` from `org.junit.jupiter.api.Test`

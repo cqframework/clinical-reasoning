@@ -10,8 +10,8 @@ import org.opencds.cqf.fhir.cr.measure.common.PopulationBasisValidator;
 import org.opencds.cqf.fhir.cr.measure.common.SubjectCql;
 
 /**
- * Measure evaluation from end to end. This is the place to start reading. A batch of members goes in,
- * and every member is evaluated against every measure of the plan, one member at a time:
+ * Measure evaluation from end to end. {@link org.opencds.cqf.fhir.cr.measure.MeasureService} connects it to
+ * the operations of a server. A batch of members goes in, and every member is evaluated against every measure of the plan, one member at a time:
  * <pre>
  *               one member's turn
  *           ┌───────────┴────────────┐

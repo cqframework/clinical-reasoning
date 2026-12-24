@@ -6,7 +6,6 @@ import ca.uhn.fhir.context.FhirContext;
 import ca.uhn.fhir.repository.IRepository;
 import java.nio.file.Path;
 import java.time.ZonedDateTime;
-import java.util.function.Function;
 import java.util.function.Supplier;
 import org.hl7.fhir.r4.model.Bundle;
 import org.hl7.fhir.r4.model.IdType;
@@ -15,11 +14,11 @@ import org.opencds.cqf.fhir.cql.engine.retrieve.RetrieveSettings.SEARCH_FILTER_M
 import org.opencds.cqf.fhir.cql.engine.retrieve.RetrieveSettings.TERMINOLOGY_FILTER_MODE;
 import org.opencds.cqf.fhir.cql.engine.terminology.TerminologySettings.VALUESET_EXPANSION_MODE;
 import org.opencds.cqf.fhir.cr.measure.MeasureEvaluationOptions;
+import org.opencds.cqf.fhir.cr.measure.MeasureRequest;
+import org.opencds.cqf.fhir.cr.measure.MeasureService;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureEnvironment;
-import org.opencds.cqf.fhir.cr.measure.common.MeasurePeriodValidator;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureReference;
-import org.opencds.cqf.fhir.cr.measure.r4.R4MultiMeasureService;
-import org.opencds.cqf.fhir.cr.measure.r4.utils.R4MeasureServiceUtils;
+import org.opencds.cqf.fhir.cr.measure.r4.R4MeasureVersion;
 import org.opencds.cqf.fhir.utility.repository.ig.IgRepository;
 
 public class Measure {
@@ -49,9 +48,6 @@ public class Measure {
     public static class Given {
         private IRepository repository;
         private MeasureEvaluationOptions evaluationOptions;
-        private String serverBase;
-        private final MeasurePeriodValidator measurePeriodValidator;
-        private final R4MeasureServiceUtils measureServiceUtils;
 
         public Given() {
             this.evaluationOptions = MeasureEvaluationOptions.defaultOptions();
@@ -65,12 +61,6 @@ public class Measure {
                     .getEvaluationSettings()
                     .getTerminologySettings()
                     .setValuesetExpansionMode(VALUESET_EXPANSION_MODE.PERFORM_NAIVE_EXPANSION);
-
-            this.serverBase = "http://localhost";
-
-            this.measurePeriodValidator = new MeasurePeriodValidator();
-
-            this.measureServiceUtils = new R4MeasureServiceUtils(repository);
         }
 
         public Given repositoryFor(String repositoryPath) {
@@ -86,22 +76,18 @@ public class Measure {
             return this;
         }
 
-        private R4MultiMeasureService buildMultiMeasureService(IRepository repository) {
-            return new R4MultiMeasureService(repository, evaluationOptions, serverBase, measurePeriodValidator);
-        }
-
         public When when() {
-            return new When(repository, this::buildMultiMeasureService);
+            return new When(repository, evaluationOptions);
         }
     }
 
     public static class When {
         private final IRepository repository;
-        private final Function<IRepository, R4MultiMeasureService> serviceFactory;
+        private final MeasureEvaluationOptions evaluationOptions;
 
-        When(IRepository repository, Function<IRepository, R4MultiMeasureService> serviceFactory) {
+        When(IRepository repository, MeasureEvaluationOptions evaluationOptions) {
             this.repository = repository;
-            this.serviceFactory = serviceFactory;
+            this.evaluationOptions = evaluationOptions;
         }
 
         private String measureId;
@@ -145,18 +131,15 @@ public class Measure {
 
         public When evaluate() {
             // Federate any additional data with the base repository, as $evaluate-measure does
+            var environment = new MeasureEnvironment(null, null, null, additionalData);
             var service =
-                    serviceFactory.apply(new MeasureEnvironment(null, null, null, additionalData).resolve(repository));
-            this.operation = () -> service.evaluate(
-                    new MeasureReference.ById(new IdType("Measure", measureId)),
-                    periodStart,
-                    periodEnd,
-                    reportType,
-                    subject,
-                    null,
-                    null,
-                    null,
-                    null);
+                    new MeasureService<>(new R4MeasureVersion(), environment.resolve(repository), evaluationOptions);
+            var request = MeasureRequest.forMeasure(new MeasureReference.ById(new IdType("Measure", measureId)))
+                    .period(periodStart, periodEnd)
+                    .reportType(reportType)
+                    .subject(subject)
+                    .build();
+            this.operation = () -> service.evaluateFirst(request).report();
             return this;
         }
 

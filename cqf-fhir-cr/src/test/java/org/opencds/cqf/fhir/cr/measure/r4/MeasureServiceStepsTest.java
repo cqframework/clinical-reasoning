@@ -12,12 +12,13 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.opencds.cqf.fhir.cql.Engines;
 import org.opencds.cqf.fhir.cr.measure.MeasureEvaluationOptions;
+import org.opencds.cqf.fhir.cr.measure.MeasureService;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureEvalType;
 import org.opencds.cqf.fhir.cr.measure.common.SubjectCql;
 import org.opencds.cqf.fhir.cr.measure.pipeline.MemberResults;
 
 /** How a caller with an engine of its own takes subjects through the pipeline. */
-class R4MeasureProcessorTest {
+class MeasureServiceStepsTest {
 
     private static final String SUBJECT_ID = "Patient/female-1914";
 
@@ -26,15 +27,15 @@ class R4MeasureProcessorTest {
     void aSessionEvaluatesWhatWasPlanned(MeasureEvalType evalType, MeasureReportType reportType) {
         var repository =
                 MultiMeasure.given().repositoryFor("MinimalMeasureEvaluation").getRepository();
-        var processor = new R4MeasureProcessor(repository, MeasureEvaluationOptions.defaultOptions());
+        var service =
+                new MeasureService<>(new R4MeasureVersion(), repository, MeasureEvaluationOptions.defaultOptions());
         var engine = Engines.forRepository(repository);
         var measures =
                 List.of(repository.read(Measure.class, new IdType("Measure", "MinimalCohortBooleanBasisSingleGroup")));
 
-        var plan = processor.plan(measures, null, null, null);
-        var members = MemberResults.evaluatedBy(processor.open(plan, engine), List.of(SUBJECT_ID));
-        var reports =
-                processor.reports(measures, plan, null, null, evalType, engine).all(members);
+        var plan = service.plan(measures, null, null);
+        var members = MemberResults.evaluatedBy(service.open(plan, engine), List.of(SUBJECT_ID));
+        var reports = service.reports(measures, plan, evalType, engine).all(members);
 
         assertEquals(1, reports.size());
         var report = reports.get(0).report();
@@ -48,18 +49,17 @@ class R4MeasureProcessorTest {
     void anObserverSeesWhatCqlReturned() {
         var repository =
                 MultiMeasure.given().repositoryFor("MinimalMeasureEvaluation").getRepository();
-        var processor = new R4MeasureProcessor(repository, MeasureEvaluationOptions.defaultOptions());
+        var service =
+                new MeasureService<>(new R4MeasureVersion(), repository, MeasureEvaluationOptions.defaultOptions());
         var engine = Engines.forRepository(repository);
         var measures =
                 List.of(repository.read(Measure.class, new IdType("Measure", "MinimalCohortBooleanBasisSingleGroup")));
 
-        var plan = processor.plan(measures, null, null, null);
+        var plan = service.plan(measures, null, null);
         var seen = new ArrayList<SubjectCql>();
-        var members = MemberResults.evaluatedBy(processor.open(plan, engine), List.of(SUBJECT_ID))
+        var members = MemberResults.evaluatedBy(service.open(plan, engine), List.of(SUBJECT_ID))
                 .onEach(seen::add);
-        processor
-                .reports(measures, plan, null, null, MeasureEvalType.POPULATION, engine)
-                .all(members);
+        service.reports(measures, plan, MeasureEvalType.POPULATION, engine).all(members);
 
         assertEquals(1, seen.size());
         assertEquals(SUBJECT_ID, seen.get(0).subjectId());

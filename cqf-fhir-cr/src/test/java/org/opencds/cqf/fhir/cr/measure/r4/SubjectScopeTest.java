@@ -27,6 +27,7 @@ import org.hl7.fhir.r4.model.StringType;
 import org.junit.jupiter.api.Test;
 import org.opencds.cqf.fhir.cql.Engines;
 import org.opencds.cqf.fhir.cr.measure.MeasureEvaluationOptions;
+import org.opencds.cqf.fhir.cr.measure.MeasureService;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureEvalType;
 import org.opencds.cqf.fhir.cr.measure.pipeline.MemberResults;
 import org.opencds.cqf.fhir.utility.repository.InMemoryFhirRepository;
@@ -116,13 +117,13 @@ class SubjectScopeTest {
 
     private static MeasureReport evaluate(Measure measure, String cql, List<String> subjects, MeasureEvalType type) {
         var repository = new InMemoryFhirRepository(FHIR_CONTEXT, everything(measure, cql));
-        var processor = new R4MeasureProcessor(repository, MeasureEvaluationOptions.defaultOptions());
+        var service =
+                new MeasureService<>(new R4MeasureVersion(), repository, MeasureEvaluationOptions.defaultOptions());
         var engine = Engines.forRepository(repository);
         var measures = List.of(measure);
-        var plan = processor.plan(measures, null, null, null);
-        var report = processor
-                .reports(measures, plan, null, null, type, engine)
-                .first(MemberResults.evaluatedBy(processor.open(plan, engine), subjects))
+        var plan = service.plan(measures, null, null);
+        var report = service.reports(measures, plan, type, engine)
+                .first(MemberResults.evaluatedBy(service.open(plan, engine), subjects))
                 .report();
         assertEquals(List.of(), report.getContained(), "errors");
         return report;

@@ -18,7 +18,9 @@ import org.hl7.fhir.r4.model.Resource;
 import org.opencds.cqf.fhir.cql.EngineFactoryProvider;
 import org.opencds.cqf.fhir.cql.RepositoryEngineFactoryProvider;
 import org.opencds.cqf.fhir.cr.measure.MeasureEvaluationOptions;
+import org.opencds.cqf.fhir.cr.measure.MeasureService;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureEvalType;
+import org.opencds.cqf.fhir.cr.measure.helper.DateHelper;
 import org.opencds.cqf.fhir.cr.measure.pipeline.MemberResults;
 import org.opencds.cqf.fhir.utility.Ids;
 
@@ -28,6 +30,7 @@ public class R4CollectDataService {
     private final EngineFactoryProvider engines;
     private final MeasureEvaluationOptions measureEvaluationOptions;
     private final R4RepositorySubjectProvider subjectProvider;
+    private final MeasureService<Measure, MeasureReport> measureService;
 
     public R4CollectDataService(IRepository repository, MeasureEvaluationOptions measureEvaluationOptions) {
         this(repository, measureEvaluationOptions, new RepositoryEngineFactoryProvider());
@@ -40,6 +43,8 @@ public class R4CollectDataService {
         this.repository = repository;
         this.measureEvaluationOptions = measureEvaluationOptions;
         this.subjectProvider = new R4RepositorySubjectProvider(measureEvaluationOptions.getSubjectProviderOptions());
+        this.measureService =
+                new MeasureService<>(new R4MeasureVersion(), repository, measureEvaluationOptions, engines);
     }
 
     /**
@@ -70,7 +75,6 @@ public class R4CollectDataService {
             String practitioner) {
 
         Parameters parameters = new Parameters();
-        var processor = new R4MeasureProcessor(this.repository, this.measureEvaluationOptions);
 
         List<String> subjects = getSubjects(subject, practitioner, subjectProvider);
 
@@ -78,10 +82,13 @@ public class R4CollectDataService {
                         this.repository, this.measureEvaluationOptions.getEvaluationSettings(), null)
                 .engineFor(null);
 
+        var period = periodStart == null || periodEnd == null
+                ? null
+                : DateHelper.buildMeasurementPeriodInterval(periodStart, periodEnd);
         var measures = List.of(repository.read(Measure.class, measureId));
-        var plan = processor.plan(measures, periodStart, periodEnd, null);
-        var members = MemberResults.evaluatedBy(processor.open(plan, context), subjects);
-        var reports = processor.reports(measures, plan, periodStart, periodEnd, MeasureEvalType.SUBJECT, context);
+        var plan = measureService.plan(measures, period, null);
+        var members = MemberResults.evaluatedBy(measureService.open(plan, context), subjects);
+        var reports = measureService.reports(measures, plan, MeasureEvalType.SUBJECT, context);
 
         if (subjects.isEmpty()) {
             addReport(reports.first(members).report(), "no-subjectId", parameters);

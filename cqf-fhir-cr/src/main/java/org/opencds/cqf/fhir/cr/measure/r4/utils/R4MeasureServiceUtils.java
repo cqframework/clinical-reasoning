@@ -20,8 +20,6 @@ import ca.uhn.fhir.repository.IRepository;
 import ca.uhn.fhir.rest.param.TokenParam;
 import ca.uhn.fhir.rest.param.UriParam;
 import ca.uhn.fhir.rest.server.exceptions.InvalidRequestException;
-import ca.uhn.fhir.rest.server.exceptions.NotImplementedOperationException;
-import ca.uhn.fhir.rest.server.exceptions.PreconditionFailedException;
 import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
 import java.util.ArrayList;
@@ -59,14 +57,13 @@ import org.opencds.cqf.fhir.cr.measure.r4.R4MeasureEvalType;
 import org.opencds.cqf.fhir.utility.Ids;
 
 public class R4MeasureServiceUtils {
-    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(R4MeasureServiceUtils.class);
     private final IRepository repository;
 
     public R4MeasureServiceUtils(IRepository repository) {
         this.repository = repository;
     }
 
-    public MeasureReport addProductLineExtension(MeasureReport measureReport, String productLine) {
+    public static MeasureReport addProductLineExtension(MeasureReport measureReport, String productLine) {
         if (productLine != null) {
             Extension ext = new Extension();
             ext.setUrl(MEASUREREPORT_PRODUCT_LINE_EXT_URL);
@@ -118,27 +115,8 @@ public class R4MeasureServiceUtils {
         return "%s%s/%s".formatted(serverAddress + (serverAddress.endsWith("/") ? "" : "/"), fhirType, elementId);
     }
 
-    public void ensureSupplementalDataElementSearchParameter() {
-        // create a transaction bundle
-        ca.uhn.fhir.util.BundleBuilder builder = new ca.uhn.fhir.util.BundleBuilder(repository.fhirContext());
-
-        // set the request to be condition on code == supplemental data
-        builder.addTransactionCreateEntry(R4MeasureServiceUtils.SUPPLEMENTAL_DATA_SEARCHPARAMETER)
-                .conditional("code=supplemental-data");
-        try {
-            repository.transaction(builder.getBundle());
-        } catch (NotImplementedOperationException e) {
-            log.warn(
-                    "Error creating supplemental data search parameter. This may be due to the server not supporting transactions.",
-                    e);
-        } catch (PreconditionFailedException e) {
-            // More than one SearchParameter with code supplemental-data already exists: it is there, so evaluation
-            // can go on. Left as is; which copy to keep is the repository owner's call.
-            log.warn("More than one supplemental data search parameter exists; not creating another.", e);
-        }
-    }
-
-    public MeasureReport addSubjectReference(MeasureReport measureReport, String practitioner, String subjectId) {
+    public static MeasureReport addSubjectReference(
+            MeasureReport measureReport, String practitioner, String subjectId) {
         if ((StringUtils.isNotBlank(practitioner) || StringUtils.isNotBlank(subjectId))
                 && (measureReport.getType().name().equals(MeasureReportType.SUMMARY.name())
                         || measureReport.getType().name().equals(MeasureReportType.SUBJECTLIST.name()))) {
@@ -157,11 +135,11 @@ public class R4MeasureServiceUtils {
         return measureReport;
     }
 
-    public Optional<Reference> getReporter(String reporter) {
+    public static Optional<Reference> getReporter(String reporter) {
         if (reporter != null && !reporter.isEmpty() && !reporter.contains("/")) {
             // This value may come from configuration, not a user request
             throw new IllegalArgumentException(
-                    "R4MultiMeasureService requires '[ResourceType]/[ResourceId]' format to set MeasureReport.reporter reference.");
+                    "MeasureService requires '[ResourceType]/[ResourceId]' format to set MeasureReport.reporter reference.");
         }
         Reference reference = null;
         if (reporter != null && !reporter.isEmpty()) {
@@ -313,17 +291,17 @@ public class R4MeasureServiceUtils {
         }
     }
 
-    public MeasureEvalType getMeasureEvalType(String reportType, @Nullable String subjectId) {
+    public static MeasureEvalType getMeasureEvalType(String reportType, @Nullable String subjectId) {
         return convertToNonVersionedMeasureEvalTypeOrDefault(
                 getR4MeasureEvalType(reportType, Collections.singletonList(subjectId)));
     }
 
-    public MeasureEvalType getMeasureEvalType(String reportType, List<String> subjectIds) {
+    public static MeasureEvalType getMeasureEvalType(String reportType, List<String> subjectIds) {
         return convertToNonVersionedMeasureEvalTypeOrDefault(getR4MeasureEvalType(reportType, subjectIds));
     }
 
     @Nonnull
-    public R4MeasureEvalType getR4MeasureEvalType(String reportType, List<String> subjectIds) {
+    public static R4MeasureEvalType getR4MeasureEvalType(String reportType, List<String> subjectIds) {
         return
         // validate in R4 accepted values
         R4MeasureEvalType.fromCode(reportType)
@@ -335,11 +313,11 @@ public class R4MeasureServiceUtils {
     }
 
     @Nonnull
-    public MeasureEvalType convertToNonVersionedMeasureEvalTypeOrDefault(R4MeasureEvalType r4MeasureEvalType) {
+    public static MeasureEvalType convertToNonVersionedMeasureEvalTypeOrDefault(R4MeasureEvalType r4MeasureEvalType) {
         return MeasureEvalType.fromCode(r4MeasureEvalType.toCode()).orElse(MeasureEvalType.SUBJECT);
     }
 
-    public boolean isSubjectListEffectivelyEmpty(List<String> subjectIds) {
+    public static boolean isSubjectListEffectivelyEmpty(List<String> subjectIds) {
         return subjectIds == null || subjectIds.isEmpty() || subjectIds.get(0) == null;
     }
 }

@@ -11,12 +11,14 @@ import kotlin.jvm.JvmName
  * @param evaluationDateTime what `Now()` is for every subject, wherever they are evaluated
  * @param parameters those of the request, in the form of the FHIR version that made the plan
  */
-data class CqlPlan(
-    @get:JvmName("measures") val measures: List<PlannedMeasure>,
+class CqlPlan(
+    measures: List<PlannedMeasure>,
     @get:JvmName("period") val period: PlannedPeriod?,
     @get:JvmName("evaluationDateTime") val evaluationDateTime: String,
     @get:JvmName("parameters") val parameters: JvmSerializable?,
 ) : JvmSerializable {
+
+    @get:JvmName("measures") val measures: List<PlannedMeasure> = measures.immutableCopy()
 
     /** @param library the name of the measure's library */
     data class PlannedMeasure(

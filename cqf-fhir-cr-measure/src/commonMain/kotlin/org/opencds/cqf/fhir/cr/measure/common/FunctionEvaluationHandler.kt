@@ -22,7 +22,7 @@ private val logger = KotlinLogging.logger {}
 
 /**
  * Applies the functions of a measure to a subject's items: observations, and stratifiers that give
- * each item a value of its own. Bound to one library, for use with any number of subjects in turn.
+ * each item a value of its own. Bound to one library, for any number of subjects.
  */
 internal class FunctionEvaluationHandler(
     private val engine: CqlEngine,
@@ -30,13 +30,6 @@ internal class FunctionEvaluationHandler(
 ) {
     // The same for every subject, so resolved once
     private val expressionDefs = HashMap<String, ExpressionDef>()
-
-    // Function name -> argument -> result, for the current subject only. An item is often in
-    // several
-    // populations, and measures can share a function. Keyed by reference because hashing a CQL
-    // value
-    // walks the whole resource.
-    private val functionResults = HashMap<String, MutableMap<Any, ExpressionResult>>()
 
     fun canResolveLibrary(): Boolean =
         try {
@@ -133,193 +126,209 @@ internal class FunctionEvaluationHandler(
         }
     }
 
-    /** Forgets the previous subject's function results. */
-    fun startSubject() = functionResults.clear()
+    /** @param results of the library's expressions for the subject */
+    fun forSubject(results: EvaluationResult, subjectType: String) =
+        SubjectFunctions(results, subjectType)
 
-    /**
-     * @return function results for the measure. They are kept apart from those of other measures,
-     *   which can give their results the same names while keeping different items.
-     */
-    fun evaluate(
-        measure: MeasureDef,
-        results: EvaluationResult,
-        subjectType: String,
-    ): List<CqlEvaluationResult> = buildList {
-        for (group in measure.groups) {
-            observationsOf(group).forEach { add(observe(measure, group, it, results, subjectType)) }
-            group.stratifiers
-                .filter { it.isNonSubjectValueStratifier }
-                .forEach { add(stratify(measure.url, group, it, results, subjectType)) }
+    /** Applies functions to the items of one subject. */
+    inner class SubjectFunctions(
+        private val results: EvaluationResult,
+        private val subjectType: String,
+    ) {
+        // Function name -> argument -> result. An item is often in several populations, and
+        // measures
+        // can share a function. Keyed by reference because hashing a CQL value walks the whole
+        // resource.
+        private val functionResults = HashMap<String, MutableMap<Any, ExpressionResult>>()
+
+        /**
+         * @return function results for the measure. They are kept apart from those of other
+         *   measures, which can give their results the same names while keeping different items.
+         */
+        fun evaluate(measure: MeasureDef): List<CqlEvaluationResult> = buildList {
+            for (group in measure.groups) {
+                observationsOf(group).forEach { add(observe(measure, group, it)) }
+                group.stratifiers
+                    .filter { it.isNonSubjectValueStratifier }
+                    .forEach { add(stratify(measure.url, group, it)) }
+            }
         }
-    }
 
-    /**
-     * The observations of a population's items, under a name that the evaluation of a member knows.
-     */
-    private fun observe(
-        measure: MeasureDef,
-        group: GroupDef,
-        observation: PopulationDef,
-        results: EvaluationResult,
-        subjectType: String,
-    ): CqlEvaluationResult {
-        val evaluated = CqlEvaluationResult()
-        val population = group.populations.firstOrNull { it.id == observation.criteriaReference }
-        val criteriaItems = itemsOf(population?.expression, results, subjectType)
-        val items =
-            if (population != null && isNamedOnce(measure, observation))
-                SubjectMembership.classify(group, subjectType, CqlEvaluationResult(results))
-                    .itemsToObserve(group, population, criteriaItems)
-            else criteriaItems
-        if (items == null) {
+        /**
+         * The observations of a population's items, under a name that the evaluation of a member
+         * knows.
+         */
+        private fun observe(
+            measure: MeasureDef,
+            group: GroupDef,
+            observation: PopulationDef,
+        ): CqlEvaluationResult {
+            val evaluated = CqlEvaluationResult()
+            val population =
+                group.populations.firstOrNull { it.id == observation.criteriaReference }
+            val criteriaItems = itemsOf(population?.expression)
+            val items =
+                if (population != null && isNamedOnce(measure, observation))
+                    SubjectMembership.classify(group, subjectType, CqlEvaluationResult(results))
+                        .itemsToObserve(group, population, criteriaItems)
+                else criteriaItems
+            if (items == null) {
+                return evaluated
+            }
+
+            val function = observation.expression!!
+            val entries = ArrayList<ObservationEntry>()
+            val evaluatedResources = CqlValueSet<Value?>()
+            for (item in items) {
+                val arguments = argumentsFor(group, item)
+                val result =
+                    call(function, arguments) {
+                        "Measure: '${measure.url}', MeasureObservation population expression '$function' must be a CQL function\n" +
+                            "definition, but it is not. For non-boolean population basis, stratifier component\n" +
+                            "criteria expressions must be \"\n" +
+                            "CQL functions that take a parameter matching the population basis type.\n"
+                    }
+                entries += ObservationEntry(item, toQuantity(result.value, arguments))
+                evaluatedResources += result.resources.orEmpty()
+            }
+            evaluated.addExpressionResult(
+                CqlExpressionValue.ofRaw(
+                    "${observation.criteriaReference}-$function",
+                    ObservationAccumulator(entries),
+                    evaluatedResources,
+                )
+            )
             return evaluated
         }
 
-        val function = observation.expression!!
-        val entries = ArrayList<ObservationEntry>()
-        val evaluatedResources = CqlValueSet<Value?>()
-        for (item in items) {
-            val arguments = argumentsFor(group, item)
-            val result =
-                call(function, arguments) {
-                    "Measure: '${measure.url}', MeasureObservation population expression '$function' must be a CQL function\n" +
-                        "definition, but it is not. For non-boolean population basis, stratifier component\n" +
-                        "criteria expressions must be \"\n" +
-                        "CQL functions that take a parameter matching the population basis type.\n"
-                }
-            entries += ObservationEntry(item, toQuantity(result.value, arguments))
-            evaluatedResources += result.resources.orEmpty()
-        }
-        evaluated.addExpressionResult(
-            CqlExpressionValue.ofRaw(
-                "${observation.criteriaReference}-$function",
-                ObservationAccumulator(entries),
-                evaluatedResources,
-            )
-        )
-        return evaluated
-    }
+        /**
+         * Whether no other observation in the measure stores its results under the same name. If
+         * one does, both read the first set of results, so those must cover every item and not only
+         * the ones that the first group keeps.
+         */
+        private fun isNamedOnce(measure: MeasureDef, observation: PopulationDef): Boolean =
+            measure.groups
+                .flatMap { observationsOf(it) }
+                .count {
+                    it.criteriaReference == observation.criteriaReference &&
+                        it.expression == observation.expression
+                } == 1
 
-    /**
-     * Whether no other observation in the measure stores its results under the same name. If one
-     * does, both read the first set of results, so those must cover every item and not only the
-     * ones that the first group keeps.
-     */
-    private fun isNamedOnce(measure: MeasureDef, observation: PopulationDef): Boolean =
-        measure.groups
-            .flatMap { observationsOf(it) }
-            .count {
-                it.criteriaReference == observation.criteriaReference &&
-                    it.expression == observation.expression
-            } == 1
-
-    /**
-     * The value that each function gives to the items of each population. A component that is not a
-     * function has one value for the subject, which the evaluation of a member takes from the
-     * results of the expression itself.
-     */
-    private fun stratify(
-        measureUrl: String?,
-        group: GroupDef,
-        stratifier: StratifierDef,
-        results: EvaluationResult,
-        subjectType: String,
-    ): CqlEvaluationResult {
-        val evaluated = CqlEvaluationResult()
-        for (component in stratifier.components) {
-            val function = component.expression!!
-            if (!isFunction(function)) {
-                continue
-            }
-            for (population in group.populations) {
-                // Observations are functions themselves, which have no results of their own
-                if (population.type == MeasurePopulationType.MEASUREOBSERVATION) {
+        /**
+         * The value that each function gives to the items of each population. A component that is
+         * not a function has one value for the subject, which the evaluation of a member takes from
+         * the results of the expression itself.
+         */
+        private fun stratify(
+            measureUrl: String?,
+            group: GroupDef,
+            stratifier: StratifierDef,
+        ): CqlEvaluationResult {
+            val evaluated = CqlEvaluationResult()
+            for (component in stratifier.components) {
+                val function = component.expression!!
+                if (!isFunction(function)) {
                     continue
                 }
-                val entries = ArrayList<FunctionResultEntry>()
-                val evaluatedResources = CqlValueSet<Value?>()
-                for (item in itemsOf(population.expression, results, subjectType)) {
-                    val result =
-                        call(function, argumentsFor(group, item)) {
-                            "Measure: '$measureUrl', Non-subject value stratifier expression '$function' must be a CQL function definition, but it is not.\n" +
-                                "For non-boolean population basis, stratifier component criteria expressions must be\n" +
-                                "CQL functions that take a parameter matching the population basis type.\n"
-                        }
-                    entries += FunctionResultEntry(item, result.value)
-                    evaluatedResources +=
-                        checkNotNull(result.resources) {
-                            "CQL function '$function' returned null evaluatedResources for measure: $measureUrl"
-                        }
-                }
-                evaluated.addExpressionResult(
-                    CqlExpressionValue.ofRaw(
-                        "${population.id}-$function",
-                        FunctionResultAccumulator(entries),
-                        evaluatedResources,
+                for (population in group.populations) {
+                    // Observations are functions themselves, which have no results of their own
+                    if (population.type == MeasurePopulationType.MEASUREOBSERVATION) {
+                        continue
+                    }
+                    val entries = ArrayList<FunctionResultEntry>()
+                    val evaluatedResources = CqlValueSet<Value?>()
+                    for (item in itemsOf(population.expression)) {
+                        val result =
+                            call(function, argumentsFor(group, item)) {
+                                "Measure: '$measureUrl', Non-subject value stratifier expression '$function' must be a CQL function definition, but it is not.\n" +
+                                    "For non-boolean population basis, stratifier component criteria expressions must be\n" +
+                                    "CQL functions that take a parameter matching the population basis type.\n"
+                            }
+                        entries += FunctionResultEntry(item, result.value)
+                        evaluatedResources +=
+                            checkNotNull(result.resources) {
+                                "CQL function '$function' returned null evaluatedResources for measure: $measureUrl"
+                            }
+                    }
+                    evaluated.addExpressionResult(
+                        CqlExpressionValue.ofRaw(
+                            "${population.id}-$function",
+                            FunctionResultAccumulator(entries),
+                            evaluatedResources,
+                        )
                     )
-                )
+                }
             }
-        }
-        return evaluated
-    }
-
-    @Suppress("DEPRECATION")
-    private val ExpressionResult.resources: Set<Value?>?
-        get() = evaluatedResources
-
-    /** What the criteria of a population returned for the subject. */
-    private fun itemsOf(
-        expression: String?,
-        results: EvaluationResult,
-        subjectType: String,
-    ): Iterable<Any?> {
-        checkNotNull(expression) {
-            "PopulationDef criteria reference: expression name is missing for continuous variable observation"
-        }
-        val expressionResults = results.expressionResults
-        val result =
-            expressionResults[expression]
-                ?: throw MeasureValidationException(
-                    "Could not find expression result for expression: $expression. Available expressions: ${expressionResults.keys}"
-                )
-        return CqlExpressionValue.of(expression, result).resolveForPopulation(subjectType, results)
-    }
-
-    private fun argumentsFor(group: GroupDef, item: Any?): List<Value> =
-        if (!group.isBooleanBasis && item is Value) listOf(item) else emptyList()
-
-    /** CQL can only return a string or an integer here, and never a FHIR Quantity. */
-    private fun toQuantity(result: Value?, arguments: List<Value>): QuantityDef =
-        when (result) {
-            is Integer -> QuantityDef(result.value.toDouble())
-            is CqlString ->
-                QuantityDef(
-                    result.value.toDoubleOrNull()
-                        ?: throw MeasureValidationException("String is not a valid number: $result")
-                )
-            else ->
-                throw IllegalArgumentException(
-                    "continuous variable observation CQL \"MeasureObservation\" function result must be of type String or Integer but was: ${EvaluationResultFormatter.printValues(arguments)}"
-                )
+            return evaluated
         }
 
-    private fun call(
-        function: String,
-        arguments: List<Value>,
-        messageIfNotFunction: () -> String,
-    ): ExpressionResult {
-        val resultsByArgument =
-            functionResults.getOrPut(function) { createIdentityHashMap<Any, ExpressionResult>() }
-        return resultsByArgument.getOrPut(arguments.firstOrNull() ?: NO_ARGUMENT) {
-            try {
-                val ref = EvaluationFunctionRef(function, null, arguments)
-                engine.evaluate { library(library) { expressions(ref) } }.onlyResultOrThrow[ref]!!
-            } catch (e: RuntimeException) {
-                throw MeasureValidationException(
-                    if (e.message.orEmpty().contains(DOES_NOT_HAVE_FUNCTION)) messageIfNotFunction()
-                    else "CQL Exception while evaluating function: $function",
-                    e,
-                )
+        @Suppress("DEPRECATION")
+        private val ExpressionResult.resources: Set<Value?>?
+            get() = evaluatedResources
+
+        /** What the criteria of a population returned for the subject. */
+        private fun itemsOf(expression: String?): Iterable<Any?> {
+            checkNotNull(expression) {
+                "PopulationDef criteria reference: expression name is missing for continuous variable observation"
+            }
+            val expressionResults = results.expressionResults
+            val result =
+                expressionResults[expression]
+                    ?: throw MeasureValidationException(
+                        "Could not find expression result for expression: $expression. Available expressions: ${expressionResults.keys}"
+                    )
+            return CqlExpressionValue.of(expression, result)
+                .resolveForPopulation(subjectType, results)
+        }
+
+        private fun argumentsFor(group: GroupDef, item: Any?): List<Value> =
+            if (!group.isBooleanBasis && item is Value) listOf(item) else emptyList()
+
+        /** CQL can only return a string or an integer here, and never a FHIR Quantity. */
+        private fun toQuantity(result: Value?, arguments: List<Value>): QuantityDef =
+            when (result) {
+                is Integer -> QuantityDef(result.value.toDouble())
+                is CqlString ->
+                    QuantityDef(
+                        result.value.toDoubleOrNull()
+                            ?: throw MeasureValidationException(
+                                "String is not a valid number: $result"
+                            )
+                    )
+                else ->
+                    throw IllegalArgumentException(
+                        "continuous variable observation CQL \"MeasureObservation\" function result must be of type String or Integer but was: ${EvaluationResultFormatter.printValues(arguments)}"
+                    )
+            }
+
+        private fun call(
+            function: String,
+            arguments: List<Value>,
+            messageIfNotFunction: () -> String,
+        ): ExpressionResult {
+            val resultsByArgument =
+                functionResults.getOrPut(function) {
+                    createIdentityHashMap<Any, ExpressionResult>()
+                }
+            return resultsByArgument.getOrPut(arguments.firstOrNull() ?: NO_ARGUMENT) {
+                try {
+                    val ref = EvaluationFunctionRef(function, null, arguments)
+                    engine
+                        .evaluate {
+                            library(library) { expressions(ref) }
+                            // Another time would change Now(), and make the engine drop what it
+                            // has cached for this subject
+                            evaluationDateTime = engine.state.evaluationZonedDateTime
+                        }
+                        .onlyResultOrThrow[ref]!!
+                } catch (e: RuntimeException) {
+                    throw MeasureValidationException(
+                        if (e.message.orEmpty().contains(DOES_NOT_HAVE_FUNCTION))
+                            messageIfNotFunction()
+                        else "CQL Exception while evaluating function: $function",
+                        e,
+                    )
+                }
             }
         }
     }

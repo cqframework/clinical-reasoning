@@ -14,6 +14,21 @@ fun interface MemberResults {
      */
     fun forEach(member: SubjectResultsConsumer)
 
+    /**
+     * Also shows [observer] what CQL returned for each member, before the pipeline decides which of
+     * it counts in which population. Use this to write raw results elsewhere, such as for comparing
+     * them with those of another system. What the pipeline makes of them stays the same.
+     *
+     * The observer gets a member again if a caller evaluates it again, such as when a failed task
+     * is repeated.
+     */
+    fun onEach(observer: SubjectResultsConsumer): MemberResults = MemberResults { member ->
+        forEach { subjectId, results ->
+            observer.accept(subjectId, results)
+            member.accept(subjectId, results)
+        }
+    }
+
     companion object {
         /** Evaluates each member's CQL when the pipeline is ready for it. */
         @JvmStatic

@@ -2,7 +2,10 @@ package org.opencds.cqf.fhir.cr.measure.common;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
@@ -11,8 +14,6 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.util.List;
-import java.util.Map;
-import java.util.Set;
 import org.cqframework.cql.cql2elm.CqlCompilerException;
 import org.cqframework.cql.cql2elm.CqlSemanticException;
 import org.cqframework.cql.cql2elm.LibraryManager;
@@ -31,6 +32,7 @@ import org.opencds.cqf.cql.engine.execution.CqlEngine;
 import org.opencds.cqf.cql.engine.execution.Environment;
 import org.opencds.cqf.cql.engine.terminology.TerminologyProvider;
 import org.opencds.cqf.cql.engine.terminology.ValueSetInfo;
+import org.opencds.cqf.fhir.cr.measure.common.CqlPlan.PlannedMeasure;
 
 @ExtendWith(MockitoExtension.class)
 @MockitoSettings(strictness = Strictness.LENIENT)
@@ -67,32 +69,17 @@ class MeasureLibraryPreValidatorTest {
     }
 
     @Test
-    void noLibraries_returnsEmptyFailedSet() {
-        var details = Map.<VersionedIdentifier, List<MeasureDef>>of();
-        var resultsBuilder = CompositeEvaluationResultsPerMeasure.builder();
-
-        var failed = subject.validate(details, resultsBuilder);
-
-        assertTrue(failed.isEmpty());
-        assertTrue(resultsBuilder.build().getErrorsPerMeasure().isEmpty());
-    }
-
-    @Test
     void cleanLibrary_withNoValueSets_passes() {
-        var details = detailsFor(LIB_A, MEASURE_DEF_A);
         when(libraryManager.resolveLibrary(eq(LIB_A), anyList(), any())).thenReturn(compiledWithoutValueSets());
-        var resultsBuilder = CompositeEvaluationResultsPerMeasure.builder();
 
-        var failed = subject.validate(details, resultsBuilder);
+        var failure = subject.failureOf(LIB_A);
 
-        assertTrue(failed.isEmpty());
-        assertTrue(resultsBuilder.build().getErrorsPerMeasure().isEmpty());
+        assertNull(failure);
         verify(terminologyProvider, never()).expand(any());
     }
 
     @Test
     void fatalCompileError_flagsLibraryAndRecordsError() {
-        var details = detailsFor(LIB_A, MEASURE_DEF_A);
         var compileError = new CqlSemanticException(
                 "symbol foo not defined", null, CqlCompilerException.ErrorSeverity.Error, null);
         when(libraryManager.resolveLibrary(eq(LIB_A), anyList(), any())).thenAnswer(inv -> {
@@ -100,20 +87,16 @@ class MeasureLibraryPreValidatorTest {
             errors.add(compileError);
             return compiledWithoutValueSets();
         });
-        var resultsBuilder = CompositeEvaluationResultsPerMeasure.builder();
 
-        var failed = subject.validate(details, resultsBuilder);
+        var failure = subject.failureOf(LIB_A);
 
-        assertEquals(Set.of(LIB_A), failed);
-        var errorsForA = resultsBuilder.build().getErrorsPerMeasure().get(MEASURE_DEF_A);
-        assertEquals(1, errorsForA.size());
-        assertTrue(errorsForA.get(0).text().contains("Exception for library: LibA"));
-        assertTrue(errorsForA.get(0).text().contains("symbol foo not defined"));
+        assertNotNull(failure);
+        assertTrue(failure.text().contains("Exception for library: LibA"));
+        assertTrue(failure.text().contains("symbol foo not defined"));
     }
 
     @Test
     void warningOnlyCompileErrors_doNotFlagLibrary() {
-        var details = detailsFor(LIB_A, MEASURE_DEF_A);
         var warning =
                 new CqlSemanticException("deprecated function", null, CqlCompilerException.ErrorSeverity.Warning, null);
         var info = new CqlSemanticException("info note", null, CqlCompilerException.ErrorSeverity.Info, null);
@@ -123,70 +106,55 @@ class MeasureLibraryPreValidatorTest {
             errors.add(info);
             return compiledWithoutValueSets();
         });
-        var resultsBuilder = CompositeEvaluationResultsPerMeasure.builder();
 
-        var failed = subject.validate(details, resultsBuilder);
+        var failure = subject.failureOf(LIB_A);
 
-        assertTrue(failed.isEmpty());
-        assertTrue(resultsBuilder.build().getErrorsPerMeasure().isEmpty());
+        assertNull(failure);
     }
 
     @Test
     void unresolvableValueSet_flagsLibraryAndRecordsError() {
-        var details = detailsFor(LIB_A, MEASURE_DEF_A);
         when(libraryManager.resolveLibrary(eq(LIB_A), anyList(), any()))
                 .thenReturn(compiledWithValueSets("http://example.com/ValueSet/missing"));
         when(terminologyProvider.expand(any(ValueSetInfo.class)))
                 .thenThrow(
                         new IllegalArgumentException("Unable to locate ValueSet http://example.com/ValueSet/missing"));
-        var resultsBuilder = CompositeEvaluationResultsPerMeasure.builder();
 
-        var failed = subject.validate(details, resultsBuilder);
+        var failure = subject.failureOf(LIB_A);
 
-        assertEquals(Set.of(LIB_A), failed);
-        var errorsForA = resultsBuilder.build().getErrorsPerMeasure().get(MEASURE_DEF_A);
-        assertEquals(1, errorsForA.size());
-        assertTrue(errorsForA.get(0).text().contains("Exception for library: LibA"));
-        assertTrue(errorsForA.get(0).text().contains("Unable to locate ValueSet"));
+        assertNotNull(failure);
+        assertTrue(failure.text().contains("Exception for library: LibA"));
+        assertTrue(failure.text().contains("Unable to locate ValueSet"));
     }
 
     @Test
     void resolveLibraryThrowing_fallsThroughToRuntime() {
-        var details = detailsFor(LIB_A, MEASURE_DEF_A);
         when(libraryManager.resolveLibrary(eq(LIB_A), anyList(), any()))
                 .thenThrow(new IllegalStateException("hard library-resolution failure"));
-        var resultsBuilder = CompositeEvaluationResultsPerMeasure.builder();
 
-        var failed = subject.validate(details, resultsBuilder);
+        var failure = subject.failureOf(LIB_A);
 
-        assertTrue(failed.isEmpty());
-        assertTrue(resultsBuilder.build().getErrorsPerMeasure().isEmpty());
+        assertNull(failure);
         verify(terminologyProvider, never()).expand(any());
     }
 
     @Test
     void firstValueSetFailure_shortCircuitsRemainingChecks() {
-        var details = detailsFor(LIB_A, MEASURE_DEF_A);
         when(libraryManager.resolveLibrary(eq(LIB_A), anyList(), any()))
                 .thenReturn(compiledWithValueSets(
                         "http://example.com/ValueSet/missing-1", "http://example.com/ValueSet/missing-2"));
         when(terminologyProvider.expand(any(ValueSetInfo.class)))
                 .thenThrow(new IllegalArgumentException(
                         "Unable to locate ValueSet http://example.com/ValueSet/missing-1"));
-        var resultsBuilder = CompositeEvaluationResultsPerMeasure.builder();
 
-        var failed = subject.validate(details, resultsBuilder);
+        var failure = subject.failureOf(LIB_A);
 
-        assertEquals(Set.of(LIB_A), failed);
-        // Exactly one error recorded — the validator stops at the first unresolvable ValueSet.
-        var errorsForA = resultsBuilder.build().getErrorsPerMeasure().get(MEASURE_DEF_A);
-        assertEquals(1, errorsForA.size());
+        assertNotNull(failure);
         verify(terminologyProvider).expand(any(ValueSetInfo.class));
     }
 
     @Test
     void valueSetDefWithNullId_isSkippedNotFailed() {
-        var details = detailsFor(LIB_A, MEASURE_DEF_A);
         var library = new Library();
         var valueSets = new Library.ValueSets();
         valueSets.getDef().add(new ValueSetDef()); // id deliberately left null
@@ -194,19 +162,23 @@ class MeasureLibraryPreValidatorTest {
         var compiled = new CompiledLibrary();
         compiled.setLibrary(library);
         when(libraryManager.resolveLibrary(eq(LIB_A), anyList(), any())).thenReturn(compiled);
-        var resultsBuilder = CompositeEvaluationResultsPerMeasure.builder();
 
-        var failed = subject.validate(details, resultsBuilder);
+        var failure = subject.failureOf(LIB_A);
 
-        assertTrue(failed.isEmpty());
-        assertTrue(resultsBuilder.build().getErrorsPerMeasure().isEmpty());
+        assertNull(failure);
         verify(terminologyProvider, never()).expand(any());
     }
 
     @Test
     void multipleLibraries_isolation_onlyFailingOneFlagged() {
-        var details =
-                Map.of(LIB_A, List.of(MEASURE_DEF_A), LIB_B, List.of(MEASURE_DEF_B), LIB_C, List.of(MEASURE_DEF_C));
+        var plan = new CqlPlan(
+                List.of(
+                        new PlannedMeasure(MEASURE_DEF_A, "LibA"),
+                        new PlannedMeasure(MEASURE_DEF_B, "LibB"),
+                        new PlannedMeasure(MEASURE_DEF_C, "LibC")),
+                null,
+                "2024-01-01T00:00:00Z",
+                null);
         when(libraryManager.resolveLibrary(eq(LIB_A), anyList(), any())).thenReturn(compiledWithoutValueSets());
         when(libraryManager.resolveLibrary(eq(LIB_B), anyList(), any()))
                 .thenReturn(compiledWithValueSets("http://example.com/ValueSet/b-missing"));
@@ -214,23 +186,17 @@ class MeasureLibraryPreValidatorTest {
         when(terminologyProvider.expand(any(ValueSetInfo.class)))
                 .thenThrow(new IllegalArgumentException(
                         "Unable to locate ValueSet http://example.com/ValueSet/b-missing"));
-        var resultsBuilder = CompositeEvaluationResultsPerMeasure.builder();
 
-        var failed = subject.validate(details, resultsBuilder);
+        // Without subjects there is only what concerns none of them
+        var session = new MeasureSession(plan, engine, (libraries, subjectId) -> fail());
 
-        assertEquals(Set.of(LIB_B), failed);
-        var errorsPerMeasure = resultsBuilder.build().getErrorsPerMeasure();
+        var errorsPerMeasure = session.evaluate(List.of()).getErrorsPerMeasure();
         // Only B receives an error; A and C remain untouched.
         assertFalse(errorsPerMeasure.containsKey(MEASURE_DEF_A));
         assertFalse(errorsPerMeasure.containsKey(MEASURE_DEF_C));
         var errorsForB = errorsPerMeasure.get(MEASURE_DEF_B);
         assertEquals(1, errorsForB.size());
         assertTrue(errorsForB.get(0).text().contains("Unable to locate ValueSet"));
-    }
-
-    private static Map<VersionedIdentifier, List<MeasureDef>> detailsFor(
-            VersionedIdentifier libraryId, MeasureDef measureDef) {
-        return Map.of(libraryId, List.of(measureDef));
     }
 
     private static MeasureDef measureDef(String id) {

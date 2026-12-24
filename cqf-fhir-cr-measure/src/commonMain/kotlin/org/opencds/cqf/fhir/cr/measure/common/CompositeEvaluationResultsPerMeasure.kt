@@ -70,14 +70,12 @@ private constructor(
             if (errors.isEmpty()) {
                 append("    (no errors)\n")
             }
-            for (error in errors) {
-                val text = error.text()
-                append("    ")
-                append(if (text.length > MAX_ERROR) text.take(MAX_ERROR) + "..." else text)
-                append("\n")
-            }
+            errors.forEach { append("    ").append(shortened(it.text())).append("\n") }
         }
     }
+
+    private fun shortened(text: String): String =
+        if (text.length > MAX_ERROR) text.take(MAX_ERROR) + "..." else text
 
     private fun <T> StringBuilder.appendByMeasure(
         parts: Map<MeasureDef, T>,
@@ -136,6 +134,22 @@ private constructor(
             resultsBySubject: Map<String, CqlEvaluationResult>,
         ): CompositeEvaluationResultsPerMeasure =
             CompositeEvaluationResultsPerMeasure(mapOf(measure to resultsBySubject), emptyMap())
+
+        internal fun of(outcomes: Sequence<MeasureOutcome>): CompositeEvaluationResultsPerMeasure {
+            val builder = Builder()
+            for (outcome in outcomes) {
+                if (outcome.subjectId != null) {
+                    builder.addResult(
+                        outcome.measure,
+                        outcome.subjectId,
+                        outcome.result,
+                        outcome.functionResults,
+                    )
+                }
+                outcome.error?.let { builder.addError(outcome.measure, it) }
+            }
+            return builder.build()
+        }
 
         @JvmStatic fun builder(): Builder = Builder()
     }

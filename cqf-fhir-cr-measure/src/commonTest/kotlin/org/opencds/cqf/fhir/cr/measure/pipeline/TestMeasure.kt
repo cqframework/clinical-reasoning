@@ -19,6 +19,7 @@ import org.opencds.cqf.fhir.cr.measure.common.QuantityDef
 import org.opencds.cqf.fhir.cr.measure.common.SdeDef
 import org.opencds.cqf.fhir.cr.measure.common.StratifierComponentDef
 import org.opencds.cqf.fhir.cr.measure.common.StratifierDef
+import org.opencds.cqf.fhir.cr.measure.common.SubjectResultsConsumer
 import org.opencds.cqf.fhir.cr.measure.common.SupportingEvidenceMode
 import org.opencds.cqf.fhir.cr.measure.common.TestModel
 import org.opencds.cqf.fhir.cr.measure.common.cql
@@ -145,7 +146,10 @@ class TestMeasure(private val scoring: MeasureScoring?, basis: String) {
     fun score(evalType: MeasureEvalType = MeasureEvalType.POPULATION): ScoredMeasure =
         all(evalType).first()
 
-    fun all(evalType: MeasureEvalType): List<ScoredMeasure> {
+    fun all(
+        evalType: MeasureEvalType,
+        observer: SubjectResultsConsumer = SubjectResultsConsumer { _, _ -> },
+    ): List<ScoredMeasure> {
         val definition = definition()
         val plan = EvaluationPlan(listOf(definition), evalType, SupportingEvidenceMode.OFF)
         val pipeline = MeasurePipeline(TestModel, plan, Validator, EvidenceEncoder.NONE)
@@ -155,7 +159,7 @@ class TestMeasure(private val scoring: MeasureScoring?, basis: String) {
                 results.keys,
             )
         val scored = ArrayList<ScoredMeasure>()
-        pipeline.run(members) { _, measures -> scored += measures }
+        pipeline.run(members.onEach(observer)) { _, measures -> scored += measures }
         return scored
     }
 

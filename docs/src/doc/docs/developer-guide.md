@@ -380,7 +380,7 @@ ScoredMeasure ─ report builder ─> MeasureReport                           (n
 
 An `EvaluationError` has the stage, the member if it concerns only one, and the message. What is wrong with a measure is reported once, and leaves the other measures alone. What is wrong for one member leaves the other members alone.
 
-CQL evaluates each population's criteria on its own. How populations relate, such as that only items in the denominator count in the numerator, is decided after that by `SubjectMembership`, and always as the measure's scoring requires. There is no option to turn this off. To see intermediate results, take the CQL results, which are the stage before it, or have expressions reported with the supporting evidence extension.
+CQL evaluates each population's criteria on its own. How populations relate, such as that only items in the denominator count in the numerator, is decided after that by `SubjectMembership`, and always as the measure's scoring requires. There is no option to turn this off. To see intermediate results, observe the CQL results on their way with `MemberResults.onEach`, which is the stage before it, or have expressions reported with the supporting evidence extension. Someone who compares raw populations with another system does the former, and writes them to a place of their own.
 
 `ArchitectureTest` fails the build when a definition gets mutable state, the core depends on a FHIR version or library, or a report builder depends on evaluation. `SplitInvarianceTest` checks that merged parts give the same report as the whole.
 

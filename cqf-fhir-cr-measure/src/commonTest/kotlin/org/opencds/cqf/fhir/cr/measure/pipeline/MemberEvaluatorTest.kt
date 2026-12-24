@@ -52,6 +52,42 @@ class MembershipTest {
         assertEquals(1.0, scored.groups[0].score)
     }
 
+    /** Comparisons with other systems need what CQL returned, and not what counted. */
+    @Test
+    fun rawResultsCanBeObservedOnTheirWay() {
+        val measure =
+            TestMeasure(MeasureScoring.PROPORTION, "Encounter")
+                .populations(INITIALPOPULATION, DENOMINATOR, DENOMINATOREXCLUSION, NUMERATOR)
+        measure
+            .member("1")
+            .returned(INITIALPOPULATION, A)
+            .returned(DENOMINATOR, A, B)
+            .returned(DENOMINATOREXCLUSION, A)
+            .returned(NUMERATOR, A, C)
+        measure.member("2").returned(INITIALPOPULATION).returned(DENOMINATOR, C)
+
+        val raw = LinkedHashMap<String?, Map<String, Int>>()
+        val scored =
+            measure.all(MeasureEvalType.POPULATION) { subjectId, results ->
+                raw[subjectId] =
+                    results.resultsPerMeasure.values.single().getValue(subjectId!!).let { cql ->
+                        listOf(DENOMINATOR, NUMERATOR).associate {
+                            it.toCode() to cql[it.toCode()]?.nonNullValues().orEmpty().size
+                        }
+                    }
+            }
+
+        assertEquals(
+            mapOf<String?, Map<String, Int>>(
+                "Patient/1" to mapOf("denominator" to 2, "numerator" to 2),
+                "Patient/2" to mapOf("denominator" to 1, "numerator" to 0),
+            ),
+            raw,
+        )
+        assertEquals(1, count(scored.single(), DENOMINATOR))
+        assertEquals(0, count(scored.single(), NUMERATOR))
+    }
+
     @Test
     fun membersCountOnceForABooleanBasisAndItemsOtherwise() {
         val perMember = TestMeasure(MeasureScoring.COHORT, "boolean").populations(INITIALPOPULATION)

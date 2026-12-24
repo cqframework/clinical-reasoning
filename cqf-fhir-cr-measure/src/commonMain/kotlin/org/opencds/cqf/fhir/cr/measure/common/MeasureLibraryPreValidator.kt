@@ -10,43 +10,23 @@ import org.opencds.cqf.cql.engine.terminology.ValueSetInfo
 private val logger = KotlinLogging.logger {}
 
 /**
- * Static pre-validation pass for measure libraries. Resolves each library, captures fatal compile
- * errors, and walks the compiled ELM ValueSet references to confirm they exist in the terminology
- * provider — all before any per-subject CQL evaluation runs.
+ * Checks what a measure's library needs before any subject is evaluated: that it compiles, and that
+ * its value sets exist.
  *
- * Libraries with fatal compile errors or unresolvable ValueSet references are recorded as errors
- * against their bound measure defs and returned in the failed-set so the caller can exclude them
- * from per-subject CQL evaluation. This avoids that function-based stratifier evaluation observes
- * missing expression results at runtime and throws a higher-level "Expression result: <pop> is
- * missing" error that hides the underlying cause.
- *
- * Hard library-resolution failures (e.g. `CqlIncludeException` for a missing CQL source) still
- * propagate to the runtime CQL path.
+ * A library that fails should be left out. Evaluating it gives errors about missing expression
+ * results, which hide the cause.
  */
 class MeasureLibraryPreValidator(private val engine: CqlEngine) {
 
     /**
-     * Validate compile-time integrity for every library bound to the given measure defs.
-     *
-     * @param measuresByLibrary the measures that use each library
-     * @param results builder to record per-library validation errors against measure defs
-     * @return library identifiers that failed validation (caller should exclude them from
-     *   per-subject CQL evaluation)
+     * @return the first reason that the library cannot be used, or null if there is none. A library
+     *   that cannot be found has none, because evaluating it says so.
      */
-    fun validate(
-        measuresByLibrary: Map<VersionedIdentifier, List<MeasureDef>>,
-        results: CompositeEvaluationResultsPerMeasure.Builder,
-    ): Set<VersionedIdentifier> {
-        val failed = HashSet<VersionedIdentifier>()
-        for ((library, measures) in measuresByLibrary) {
-            val failure = findFirstFailure(library) ?: continue
-            val message = "Exception for library: ${library.id}, Message: ${failure.message}"
-            val error = EvaluationError(EvaluationError.Stage.BIND, null, message)
-            measures.forEach { results.addError(it, error) }
-            logger.error(failure) { message }
-            failed += library
-        }
-        return failed
+    fun failureOf(library: VersionedIdentifier): EvaluationError? {
+        val failure = findFirstFailure(library) ?: return null
+        val message = "Exception for library: ${library.id}, Message: ${failure.message}"
+        logger.error(failure) { message }
+        return EvaluationError(EvaluationError.Stage.BIND, null, message)
     }
 
     private fun findFirstFailure(library: VersionedIdentifier): RuntimeException? {

@@ -17,9 +17,13 @@ import org.opencds.cqf.fhir.cql.Engines;
 import org.opencds.cqf.fhir.cql.engine.parameters.CqlFhirParametersConverter;
 import org.opencds.cqf.fhir.cr.measure.common.EvaluationPlan.PlannedMeasure;
 import org.opencds.cqf.fhir.cr.measure.common.EvaluationPlan.PlannedPeriod;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /** Makes plans, and opens sessions for them on an engine. */
 public final class MeasureSessions {
+
+    private static final Logger logger = LoggerFactory.getLogger(MeasureSessions.class);
 
     private MeasureSessions() {}
 
@@ -66,8 +70,22 @@ public final class MeasureSessions {
                 .map(group -> new LibraryBatch(group.libraries(), converter.toCqlParameters(group.parameters())))
                 .toList();
         var reportPeriods = new ArrayList<Interval>();
-        for (var library : libraries) {
-            reportPeriods.add(requested != null ? requested : toInterval(periods.periodOf(library), converter));
+        for (int i = 0; i < libraries.size(); i++) {
+            var library = libraries.get(i);
+            var definition = plan.measures().get(i).definition();
+            var effective = EffectivePeriods.toInterval(definition.effectivePeriod());
+            if (effective != null && periods.isFixed(library)) {
+                reportPeriods.add(effective);
+                if (requested != null && !EffectivePeriods.isSameDays(effective, requested)) {
+                    logger.warn(
+                            "Measure {} is evaluated for its effective period, {}, and not for {}, because its CQL has no \"Measurement Period\" parameter",
+                            definition.url(),
+                            effective,
+                            requested);
+                }
+            } else {
+                reportPeriods.add(requested != null ? requested : toInterval(periods.periodOf(library), converter));
+            }
         }
         return new MeasureSession(
                 plan, engine, model, ZonedDateTime.parse(plan.evaluationDateTime()), reportPeriods, batches);

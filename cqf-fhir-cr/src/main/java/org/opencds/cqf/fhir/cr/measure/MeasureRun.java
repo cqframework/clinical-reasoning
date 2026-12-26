@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.function.Consumer;
 import org.hl7.fhir.instance.model.api.IBaseResource;
 import org.opencds.cqf.cql.engine.execution.CqlEngine;
+import org.opencds.cqf.cql.engine.runtime.Interval;
 import org.opencds.cqf.fhir.cr.measure.common.EvaluationPlan;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureEvalType;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureReportType;
@@ -85,6 +86,14 @@ public final class MeasureRun<M extends IBaseResource, R extends IBaseResource> 
     public ScoredReport<R> first(Iterable<String> subjects) {
         var reports = reports(subjects);
         return reports.isEmpty() ? reportsOf(totals(List.of())).get(0) : reports.get(0);
+    }
+
+    /**
+     * The period that each measure is evaluated for, in their order. It is what was asked for, unless
+     * the measure's CQL decides it. Null if there is none.
+     */
+    public List<Interval> periods() {
+        return session.getReportPeriods();
     }
 
     /**

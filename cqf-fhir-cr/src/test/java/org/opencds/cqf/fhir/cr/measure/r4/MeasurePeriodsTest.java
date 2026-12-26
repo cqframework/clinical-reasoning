@@ -1,6 +1,7 @@
 package org.opencds.cqf.fhir.cr.measure.r4;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
 import ca.uhn.fhir.context.FhirContext;
@@ -8,6 +9,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -15,6 +17,7 @@ import org.hl7.fhir.r4.model.Bundle;
 import org.hl7.fhir.r4.model.CodeType;
 import org.hl7.fhir.r4.model.CodeableConcept;
 import org.hl7.fhir.r4.model.Coding;
+import org.hl7.fhir.r4.model.DateTimeType;
 import org.hl7.fhir.r4.model.Encounter;
 import org.hl7.fhir.r4.model.Expression;
 import org.hl7.fhir.r4.model.Library;
@@ -203,6 +206,70 @@ class MeasurePeriodsTest {
         assertEquals(List.of(4, 6), whole.stream().map(r -> count(r.report())).toList());
     }
 
+    /** The period is written in its CQL, so asking for another cannot change it. */
+    @Test
+    void aMeasureWithoutTheParameterReportsItsEffectivePeriod() {
+        var fixed = """
+                context Patient
+                define private "Measurement period": Interval[@2023-01-01, @2023-12-31]
+                define "Found": [Encounter] E where date from start of E.period in "Measurement period"
+                define function "Year"(encounter Encounter): year from start of "Measurement period"
+                """;
+        var named = "parameter \"Measurement period\" Interval<Date> default Interval[@2023-01-01, @2023-12-31]\n"
+                + fixed.replace("define private \"Measurement period\": Interval[@2023-01-01, @2023-12-31]\n", "");
+        var shared = Shared.WITHOUT_PERIOD;
+        var content = Map.of(
+                "Fixed", header("Fixed") + fixed,
+                "Named", header("Named") + named,
+                "Standard", shared.measure("Standard", "DateTime", year(2023)));
+        for (var requested : Arrays.asList(null, period2022())) {
+            var batch = new Batch(shared, content, List.of("Fixed", "Named", "Standard"));
+            batch.measures.forEach(measure -> measure.getEffectivePeriod()
+                    .setStartElement(new DateTimeType("2023-01-01T00:00:00.000Z"))
+                    .setEndElement(new DateTimeType("2023")));
+            var reports = batch.reports(requested, MeasureEvalType.POPULATION);
+            for (var report : reports.subList(0, 2)) {
+                assertEquals(3, count(report));
+                assertEquals("2023-01-01", report.getPeriod().getStartElement().getValueAsString());
+                assertEquals("2023-12-31", report.getPeriod().getEndElement().getValueAsString());
+                assertFalse(report.hasContained());
+            }
+            // One with the parameter can be evaluated for any period, whatever its effective period
+            var standard = reports.get(2);
+            assertEquals(requested == null ? 3 : 2, count(standard));
+            assertEquals(
+                    requested == null ? 2023 : 2022,
+                    standard.getPeriod()
+                            .getStart()
+                            .toInstant()
+                            .atZone(ZoneOffset.UTC)
+                            .getYear());
+        }
+    }
+
+    /** What the measure includes can have the parameter, and then a request matters. */
+    @Test
+    void anIncludedParameterCounts() {
+        var content = Map.of("Including", header("Including") + """
+                include Shared called Shared
+                context Patient
+                define "Found": Shared."In period"
+                define function "Year"(encounter Encounter): 1
+                """);
+        var batch = new Batch(Shared.WITH_PERIOD, content, List.of("Including"));
+        batch.measures
+                .get(0)
+                .getEffectivePeriod()
+                .setStartElement(new DateTimeType("2023"))
+                .setEndElement(new DateTimeType("2023"));
+
+        var report = batch.reports(period2022(), MeasureEvalType.POPULATION).get(0);
+        assertEquals(2, count(report));
+        assertEquals(
+                2022,
+                report.getPeriod().getStart().toInstant().atZone(ZoneOffset.UTC).getYear());
+    }
+
     private static List<String> canonical(List<ScoredReport<MeasureReport>> reports) {
         return CanonicalReports.canonical(
                 reports.stream().map(ScoredReport::report).toList());
@@ -230,7 +297,7 @@ class MeasurePeriodsTest {
                 var id = "Patient/" + patient;
                 add(bundle, new Patient().setId(id));
                 for (int i = 0; i < YEARS.length; i++) {
-                    var start = new org.hl7.fhir.r4.model.DateTimeType(YEARS[i] + "-06-01T10:00:00Z");
+                    var start = new DateTimeType(YEARS[i] + "-06-01T10:00:00Z");
                     add(
                             bundle,
                             new Encounter()

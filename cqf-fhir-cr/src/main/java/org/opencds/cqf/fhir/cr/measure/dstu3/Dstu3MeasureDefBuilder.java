@@ -23,6 +23,7 @@ import org.hl7.fhir.dstu3.model.Resource;
 import org.opencds.cqf.fhir.cr.measure.MeasureStratifierType;
 import org.opencds.cqf.fhir.cr.measure.common.CodeDef;
 import org.opencds.cqf.fhir.cr.measure.common.ConceptDef;
+import org.opencds.cqf.fhir.cr.measure.common.EffectivePeriods;
 import org.opencds.cqf.fhir.cr.measure.common.GroupDef;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureDef;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureDefBuilder;
@@ -124,7 +125,10 @@ public class Dstu3MeasureDefBuilder implements MeasureDefBuilder<Measure> {
                 measure.getUrl(),
                 measure.getVersion(),
                 groups,
-                sdes);
+                sdes,
+                EffectivePeriods.of(
+                        measure.getEffectivePeriod().getStartElement().getValueAsString(),
+                        measure.getEffectivePeriod().getEndElement().getValueAsString()));
     }
 
     private ConceptDef conceptToConceptDef(CodeableConcept codeable) {

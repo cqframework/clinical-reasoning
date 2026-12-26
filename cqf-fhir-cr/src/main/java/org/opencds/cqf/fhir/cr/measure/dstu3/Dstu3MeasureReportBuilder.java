@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Set;
 import org.hl7.fhir.dstu3.model.CodeableConcept;
 import org.hl7.fhir.dstu3.model.Coding;
+import org.hl7.fhir.dstu3.model.DateTimeType;
 import org.hl7.fhir.dstu3.model.DomainResource;
 import org.hl7.fhir.dstu3.model.Extension;
 import org.hl7.fhir.dstu3.model.IdType;
@@ -307,7 +308,9 @@ public class Dstu3MeasureReportBuilder implements MeasureReportBuilder<Measure, 
         } else if (measurementPeriod.getStart() instanceof Date) {
             Date dStart = (Date) measurementPeriod.getStart();
             Date dEnd = (Date) measurementPeriod.getEnd();
-            return new Period().setStart(dStart.toJavaDate()).setEnd(dEnd.toJavaDate());
+            return new Period()
+                    .setStartElement(new DateTimeType(dStart.toStringInner()))
+                    .setEndElement(new DateTimeType(dEnd.toStringInner()));
         } else {
             throw new InvalidRequestException(
                     "Measurement period should be an interval of CQL DateTime or Date: " + measurementPeriod);

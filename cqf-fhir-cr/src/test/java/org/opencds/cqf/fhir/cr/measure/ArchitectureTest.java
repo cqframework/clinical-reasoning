@@ -24,6 +24,7 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.opencds.cqf.fhir.cr.measure.common.CodeDef;
 import org.opencds.cqf.fhir.cr.measure.common.ConceptDef;
+import org.opencds.cqf.fhir.cr.measure.common.EffectivePeriod;
 import org.opencds.cqf.fhir.cr.measure.common.GroupDef;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureDef;
 import org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType;
@@ -48,7 +49,7 @@ class ArchitectureTest {
     private static final Path CORE = Path.of("../cqf-fhir-cr-measure/src/commonMain/kotlin");
 
     /** What a definition can be made of, besides collections of these and other definitions. */
-    private static final Set<Class<?>> VALUES = Set.of(String.class, boolean.class);
+    private static final Set<Class<?>> VALUES = Set.of(String.class, boolean.class, EffectivePeriod.class);
 
     /**
      * Results on a definition would tie the evaluation of all members together in memory. Everything

@@ -1,6 +1,7 @@
 package org.opencds.cqf.fhir.cr.measure.common
 
 import kotlin.jvm.JvmName
+import kotlin.jvm.JvmOverloads
 import kotlin.jvm.JvmStatic
 
 /**
@@ -10,12 +11,15 @@ import kotlin.jvm.JvmStatic
  *
  * @param qualifiedId such as `Measure/measure123`, without a server or version
  */
-class MeasureDef(
+class MeasureDef
+@JvmOverloads
+constructor(
     private val qualifiedId: String?,
     @get:JvmName("url") val url: String?,
     @get:JvmName("version") val version: String?,
     groups: List<GroupDef>,
     sdes: List<SdeDef>,
+    @get:JvmName("effectivePeriod") val effectivePeriod: EffectivePeriod? = null,
 ) : JvmSerializable {
 
     @get:JvmName("groups") val groups: List<GroupDef> = groups.immutableCopy()

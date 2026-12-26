@@ -36,6 +36,7 @@ import org.opencds.cqf.fhir.cr.measure.MeasureStratifierType;
 import org.opencds.cqf.fhir.cr.measure.common.CodeDef;
 import org.opencds.cqf.fhir.cr.measure.common.ConceptDef;
 import org.opencds.cqf.fhir.cr.measure.common.ContinuousVariableObservationAggregateMethod;
+import org.opencds.cqf.fhir.cr.measure.common.EffectivePeriod;
 import org.opencds.cqf.fhir.cr.measure.common.GroupDef;
 import org.opencds.cqf.fhir.cr.measure.common.InvalidMeasureDefinitionException;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureDef;
@@ -74,7 +75,14 @@ public class R4MeasureDefBuilder implements MeasureDefBuilder<Measure> {
 
         return new MeasureDef(
                 // We don't need either the version of the "Measure" qualifier here
-                measure.getIdElement(), measure.getUrl(), measure.getVersion(), groups, getSdeDefs(measure));
+                measure.getIdElement(),
+                measure.getUrl(),
+                measure.getVersion(),
+                EffectivePeriod.of(
+                        measure.getEffectivePeriod().getStartElement().getValueAsString(),
+                        measure.getEffectivePeriod().getEndElement().getValueAsString()),
+                groups,
+                getSdeDefs(measure));
     }
 
     private GroupDef buildGroupDef(

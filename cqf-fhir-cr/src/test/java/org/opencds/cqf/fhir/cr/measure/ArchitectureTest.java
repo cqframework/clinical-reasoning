@@ -25,6 +25,7 @@ import org.hl7.fhir.r4.model.IdType;
 import org.junit.jupiter.api.Test;
 import org.opencds.cqf.fhir.cr.measure.common.CodeDef;
 import org.opencds.cqf.fhir.cr.measure.common.ConceptDef;
+import org.opencds.cqf.fhir.cr.measure.common.EffectivePeriod;
 import org.opencds.cqf.fhir.cr.measure.common.GroupDef;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureDef;
 import org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType;
@@ -46,7 +47,8 @@ class ArchitectureTest {
     private static final Path SOURCES = Path.of("src/main/java/org/opencds/cqf/fhir/cr/measure");
 
     /** What a definition can be made of, besides collections of these and other definitions. */
-    private static final Set<Class<?>> VALUES = Set.of(String.class, boolean.class, IIdType.class);
+    private static final Set<Class<?>> VALUES =
+            Set.of(String.class, boolean.class, IIdType.class, EffectivePeriod.class);
 
     /**
      * Results on a definition would tie the evaluation of all members together in memory. Everything
@@ -118,7 +120,12 @@ class ArchitectureTest {
                 basis);
         var sde = new SdeDef("id", code, "Data");
         var measure = new MeasureDef(
-                new IdType("Measure/1"), null, null, new ArrayList<>(List.of(group)), new ArrayList<>(List.of(sde)));
+                new IdType("Measure/1"),
+                null,
+                null,
+                null,
+                new ArrayList<>(List.of(group)),
+                new ArrayList<>(List.of(sde)));
 
         for (var definition : List.of(measure, group, population, stratifier, code)) {
             int collections = 0;

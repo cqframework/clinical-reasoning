@@ -86,8 +86,22 @@ public final class MeasureSession implements SubjectCqlSource {
                 .map(group -> new Batch(group.libraries(), converter.toCqlParameters(group.parameters())))
                 .toList();
         var reported = new ArrayList<Interval>();
-        for (var library : libraries) {
-            reported.add(requested != null ? requested : defaultPeriod(periods.periodOf(library), converter));
+        for (int i = 0; i < libraries.size(); i++) {
+            var library = libraries.get(i);
+            var effective = definitions.get(i).effectivePeriod();
+            if (effective != null && periods.isFixed(library)) {
+                reported.add(effective.toInterval());
+                if (requested != null && !effective.isSameDays(requested)) {
+                    logger.warn(
+                            "Measure {} is evaluated for its effective period, {} to {}, and not for {}, because its CQL has no \"Measurement Period\" parameter",
+                            definitions.get(i).url(),
+                            effective.start(),
+                            effective.end(),
+                            requested);
+                }
+            } else {
+                reported.add(requested != null ? requested : defaultPeriod(periods.periodOf(library), converter));
+            }
         }
         this.reportPeriods = reported;
     }
@@ -124,7 +138,8 @@ public final class MeasureSession implements SubjectCqlSource {
 
     /**
      * The period of each measure's report, in the order of the plan: what was asked for, or else the
-     * default of the measure's own CQL, which can be null.
+     * default of the measure's own CQL, which can be null. If the CQL has no parameter for it, it is the
+     * measure's effective period.
      */
     public List<Interval> reportPeriods() {
         return reportPeriods;

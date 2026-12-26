@@ -68,6 +68,7 @@ class R4MeasureReportBuilderTest {
                 new IdType("Measure", "m"),
                 measure.getUrl(),
                 null,
+                null,
                 Arrays.stream(groups).map(Group::def).toList(),
                 sdes.stream().map(Sde::def).toList());
         return new R4MeasureReportBuilder()

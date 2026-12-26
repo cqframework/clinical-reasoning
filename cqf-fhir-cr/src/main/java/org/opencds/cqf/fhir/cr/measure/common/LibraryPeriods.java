@@ -35,6 +35,7 @@ public final class LibraryPeriods {
 
     private final CqlEngine engine;
     private final Map<VersionedIdentifier, Object> periods = new LinkedHashMap<>();
+    private final Set<VersionedIdentifier> fixed = new HashSet<>();
     private final List<Group> groups;
 
     /**
@@ -63,6 +64,9 @@ public final class LibraryPeriods {
             Object period =
                     MeasureProcessorTimeUtils.resolveMeasurementPeriod(requested, engine, library, elm, measureUrls);
             periods.put(library, period == null ? parameters.get(MEASUREMENT_PERIOD_PARAMETER_NAME) : period);
+            if (!hasPeriodParameter(library)) {
+                fixed.add(library);
+            }
         }
         if (periods.isEmpty() && unresolved != null) {
             throw unresolved;
@@ -81,6 +85,23 @@ public final class LibraryPeriods {
     @Nullable
     public Object periodOf(VersionedIdentifier library) {
         return periods.get(library);
+    }
+
+    /** Whether neither the library nor any that it includes has the parameter, so no request can change its period. */
+    public boolean isFixed(VersionedIdentifier library) {
+        return fixed.contains(library);
+    }
+
+    private boolean hasPeriodParameter(VersionedIdentifier library) {
+        try {
+            return withIncluded(library, new HashSet<>(), new ArrayList<>()).stream()
+                    .anyMatch(each -> Libraries.hasParameterDef(
+                            MEASUREMENT_PERIOD_PARAMETER_NAME,
+                            engine.getEnvironment().resolveLibrary(each)));
+        } catch (RuntimeException e) {
+            // An included library is missing, which the evaluation reports
+            return true;
+        }
     }
 
     private Group together(List<VersionedIdentifier> libraries, Map<String, Object> parameters) {

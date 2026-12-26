@@ -23,14 +23,24 @@ public final class MeasureDef implements Serializable {
     private final List<GroupDef> groups;
     private final List<SdeDef> sdes;
 
+    @Nullable
+    private final EffectivePeriod effectivePeriod;
+
     public static MeasureDef fromIdAndUrl(IIdType idType, @Nullable String url) {
-        return new MeasureDef(idType, url, null, List.of(), List.of());
+        return new MeasureDef(idType, url, null, null, List.of(), List.of());
     }
 
-    public MeasureDef(IIdType idType, @Nullable String url, String version, List<GroupDef> groups, List<SdeDef> sdes) {
+    public MeasureDef(
+            IIdType idType,
+            @Nullable String url,
+            String version,
+            @Nullable EffectivePeriod effectivePeriod,
+            List<GroupDef> groups,
+            List<SdeDef> sdes) {
         this.idType = idType;
         this.url = url;
         this.version = version;
+        this.effectivePeriod = effectivePeriod;
         this.groups = List.copyOf(groups);
         this.sdes = List.copyOf(sdes);
     }
@@ -57,6 +67,11 @@ public final class MeasureDef implements Serializable {
 
     public String version() {
         return this.version;
+    }
+
+    @Nullable
+    public EffectivePeriod effectivePeriod() {
+        return this.effectivePeriod;
     }
 
     public List<SdeDef> sdes() {

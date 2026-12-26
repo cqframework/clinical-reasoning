@@ -205,7 +205,8 @@ final class TestMeasure {
                 true,
                 improvement == null ? null : new CodeDef(null, improvement),
                 basis);
-        return new MeasureDef(new IdType("Measure", "m"), "http://example.com/Measure/m", null, List.of(group), sdes);
+        return new MeasureDef(
+                new IdType("Measure", "m"), "http://example.com/Measure/m", null, null, List.of(group), sdes);
     }
 
     /** The first report's scores. */

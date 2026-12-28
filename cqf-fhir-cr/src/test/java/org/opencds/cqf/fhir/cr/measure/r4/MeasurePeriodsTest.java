@@ -11,6 +11,7 @@ import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import org.hl7.fhir.r4.model.Bundle;
@@ -34,6 +35,7 @@ import org.opencds.cqf.cql.engine.execution.CqlEngine;
 import org.opencds.cqf.cql.engine.runtime.Interval;
 import org.opencds.cqf.fhir.cql.Engines;
 import org.opencds.cqf.fhir.cr.measure.MeasureEvaluationOptions;
+import org.opencds.cqf.fhir.cr.measure.MeasureRun;
 import org.opencds.cqf.fhir.cr.measure.MeasureService;
 import org.opencds.cqf.fhir.cr.measure.common.LibraryPeriods;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureEvalType;
@@ -270,14 +272,103 @@ class MeasurePeriodsTest {
                 report.getPeriod().getStart().toInstant().atZone(ZoneOffset.UTC).getYear());
     }
 
+    /** The engine keeps the parameters of an earlier request, and what it evaluated with them. */
+    @ParameterizedTest
+    @EnumSource(Shared.class)
+    void anEngineCanBeUsedForAnotherRequest(Shared shared) {
+        var content = Map.of(
+                "None", shared.measure("None", "DateTime", ""),
+                "M2022", shared.measure("M2022", "DateTime", year(2022)),
+                "M2023", shared.measure("M2023", "DateTime", year(2023)));
+        var names = List.of("None", "M2022", "M2023");
+        var reused = new Batch(shared, content, names);
+        var requests = new ArrayList<Request>();
+        for (var period : Arrays.asList(null, period(2021), period2022())) {
+            requests.add(new Request(names, period));
+            names.forEach(name -> requests.add(new Request(List.of(name), period)));
+        }
+
+        // Every request after every other
+        for (var first : requests) {
+            for (var second : requests) {
+                for (var request : List.of(first, second)) {
+                    assertEquals(
+                            alone(shared, content, request),
+                            canonicalReports(reused.reports(request)),
+                            () -> second + " after " + first);
+                }
+            }
+        }
+    }
+
+    /** One that was opened first is not changed by another, either. */
+    @Test
+    void runsCanTakeTurnsOnAnEngine() {
+        var shared = Shared.WITH_PERIOD;
+        var content = Map.of(
+                "M2022", shared.measure("M2022", "DateTime", year(2022)),
+                "M2023", shared.measure("M2023", "DateTime", year(2023)));
+        var batch = new Batch(shared, content, List.of("M2022", "M2023"));
+        var defaults = batch.open(new Request(List.of("M2022", "M2023"), null));
+        var requested = batch.open(new Request(List.of("M2022", "M2023"), period(2021)));
+
+        for (int turn = 0; turn < 2; turn++) {
+            assertEquals(List.of(2, 3), counts(defaults.reports(List.of("Patient/0"))));
+            assertEquals(List.of(1, 1), counts(requested.reports(List.of("Patient/0"))));
+        }
+    }
+
+    /** What cannot be evaluated is an error of that measure only. */
+    @Test
+    void aMissingIncludedLibraryDoesNotStopTheOthers() {
+        var shared = Shared.WITH_PERIOD;
+        var content =
+                Map.of("Broken", header("Broken") + """
+                        include Missing called Missing
+                        parameter "Measurement Period" Interval<DateTime>
+                        context Patient
+                        define "Found": Missing."Found"
+                        define function "Year"(encounter Encounter): 1
+                        """, "M2023", shared.measure("M2023", "DateTime", year(2023)));
+        for (var requested : Arrays.asList(null, period2022())) {
+            var reports = new Batch(shared, content, List.of("Broken", "M2023"))
+                    .reports(requested, MeasureEvalType.POPULATION);
+            assertEquals(MeasureReport.MeasureReportStatus.ERROR, reports.get(0).getStatus());
+            assertEquals(requested == null ? 3 : 2, count(reports.get(1)));
+        }
+    }
+
+    private record Request(List<String> names, Interval period) {}
+
+    private static final Map<String, List<String>> ALONE = new HashMap<>();
+
+    /** On an engine of its own. */
+    private static List<String> alone(Shared shared, Map<String, String> content, Request request) {
+        return ALONE.computeIfAbsent(
+                shared + " " + request,
+                k -> canonicalReports(new Batch(shared, content, List.copyOf(content.keySet())).reports(request)));
+    }
+
+    private static List<Integer> counts(List<ScoredReport<MeasureReport>> reports) {
+        return reports.stream().map(report -> count(report.report())).toList();
+    }
+
+    private static List<String> canonicalReports(List<MeasureReport> reports) {
+        return CanonicalReports.canonical(reports);
+    }
+
     private static List<String> canonical(List<ScoredReport<MeasureReport>> reports) {
         return CanonicalReports.canonical(
                 reports.stream().map(ScoredReport::report).toList());
     }
 
     private static Interval period2022() {
+        return period(2022);
+    }
+
+    private static Interval period(int year) {
         return DateHelper.buildMeasurementPeriodInterval(
-                ZonedDateTime.parse("2022-01-01T00:00:00Z"), ZonedDateTime.parse("2022-12-31T23:59:59Z"));
+                ZonedDateTime.parse(year + "-01-01T00:00:00Z"), ZonedDateTime.parse(year + "-12-31T23:59:59Z"));
     }
 
     private static int count(MeasureReport report) {
@@ -319,6 +410,19 @@ class MeasurePeriodsTest {
             return service.open(measures, plan, engine).reports(List.of("Patient/0")).stream()
                     .map(ScoredReport::report)
                     .toList();
+        }
+
+        List<MeasureReport> reports(Request request) {
+            return open(request).reports(List.of("Patient/0")).stream()
+                    .map(ScoredReport::report)
+                    .toList();
+        }
+
+        MeasureRun<Measure, MeasureReport> open(Request request) {
+            var requested =
+                    request.names().stream().map(MeasurePeriodsTest::measure).toList();
+            var plan = service.plan(requested, request.period(), null, MeasureEvalType.POPULATION);
+            return service.open(requested, plan, engine);
         }
 
         LibraryPeriods periods(Interval period) {

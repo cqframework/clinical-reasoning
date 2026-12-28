@@ -56,7 +56,10 @@ jobs:
       run: |
         ./gradlew --stop
         pkill -f KotlinCompileDaemon || true
+        # Both take a moment to exit
+        timeout 30 bash -c 'while pgrep -x java > /dev/null; do sleep 1; done' || true
         free -m
+        ps -eo rss,args --sort=-rss | cut -c1-150 | head -5
 
     - name: Perform CodeQL Analysis
       uses: github/codeql-action/analyze@c4a7bc332abaec03596ff2803dd7f3ca3a238975 # v3

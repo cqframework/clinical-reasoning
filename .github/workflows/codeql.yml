@@ -50,7 +50,16 @@ jobs:
       # The Kotlin daemon otherwise inherits Gradle's 2g heap, which is too small for this build under CodeQL.
       run: ./gradlew assemble --no-build-cache -Pkotlin.daemon.jvmargs=-Xmx4g
 
+    - name: Stop the build daemons
+      # They would keep several GB while CodeQL analyzes. By default it takes nearly all of the runner's
+      # 16 GB, and a runner that is out of memory is shut down, which fails the job without an error of its own.
+      run: |
+        ./gradlew --stop
+        pkill -f KotlinCompileDaemon || true
+        free -m
+
     - name: Perform CodeQL Analysis
       uses: github/codeql-action/analyze@c4a7bc332abaec03596ff2803dd7f3ca3a238975 # v3
       with:
         category: "/language:java-kotlin"
+        ram: 12288

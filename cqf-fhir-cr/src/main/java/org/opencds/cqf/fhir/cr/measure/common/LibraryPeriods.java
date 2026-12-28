@@ -17,25 +17,34 @@ import org.hl7.elm.r1.VersionedIdentifier;
 import org.opencds.cqf.cql.engine.execution.CqlEngine;
 import org.opencds.cqf.cql.engine.execution.Libraries;
 import org.opencds.cqf.cql.engine.runtime.Interval;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * The measurement period of each library in a batch, and how to evaluate them with as few changes of
  * parameters as possible. The engine drops what it has cached for a subject whenever a parameter
  * changes, and measures often share libraries.
  * <p>
- * Usually all the periods are the same, and are one parameter. Otherwise each library gets its own, as
- * {@code Library.Measurement Period}, which the engine prefers. All of these can be set at once, unless
+ * Each library gets its own, as {@code Library.Measurement Period}. All of these can be set at once, unless
  * two measures include the same library and need different periods in it. Only then are they in different
  * groups.
+ * <p>
+ * That is also so if all the periods are the same. The engine keeps every parameter that it was ever given,
+ * and prefers one with the name of the library, so a period without that name could be overruled by one of
+ * an earlier request.
  */
 public final class LibraryPeriods {
 
     /** Libraries that can be evaluated together, with these parameters. */
     public record Group(List<VersionedIdentifier> libraries, Map<String, Object> parameters) {}
 
+    private static final Logger logger = LoggerFactory.getLogger(LibraryPeriods.class);
+
     private final CqlEngine engine;
     private final Map<VersionedIdentifier, Object> periods = new LinkedHashMap<>();
-    private final Set<VersionedIdentifier> fixed = new HashSet<>();
+
+    // What each library has the parameter in: itself and those that it includes
+    private final Map<VersionedIdentifier, List<VersionedIdentifier>> withParameter = new HashMap<>();
     private final List<Group> groups;
 
     /**
@@ -64,16 +73,21 @@ public final class LibraryPeriods {
             Object period =
                     MeasureProcessorTimeUtils.resolveMeasurementPeriod(requested, engine, library, elm, measureUrls);
             periods.put(library, period == null ? parameters.get(MEASUREMENT_PERIOD_PARAMETER_NAME) : period);
-            if (!hasPeriodParameter(library)) {
-                fixed.add(library);
+            try {
+                withParameter.put(
+                        library,
+                        withIncluded(library, new HashSet<>(), new ArrayList<>()).stream()
+                                .filter(this::hasParameter)
+                                .toList());
+            } catch (RuntimeException e) {
+                // An included library is missing, which the evaluation reports
+                logger.debug("Could not resolve what library {} includes", library.getId(), e);
             }
         }
         if (periods.isEmpty() && unresolved != null) {
             throw unresolved;
         }
-        groups = new HashSet<>(periods.values()).size() > 1
-                ? separate(libraries, parameters)
-                : List.of(together(libraries, parameters));
+        groups = group(libraries, parameters);
     }
 
     /** Every library is in one group. */
@@ -89,46 +103,31 @@ public final class LibraryPeriods {
 
     /** Whether neither the library nor any that it includes has the parameter, so no request can change its period. */
     public boolean isFixed(VersionedIdentifier library) {
-        return fixed.contains(library);
+        var found = withParameter.get(library);
+        return found != null && found.isEmpty();
     }
 
-    private boolean hasPeriodParameter(VersionedIdentifier library) {
-        try {
-            return withIncluded(library, new HashSet<>(), new ArrayList<>()).stream()
-                    .anyMatch(each -> Libraries.hasParameterDef(
-                            MEASUREMENT_PERIOD_PARAMETER_NAME,
-                            engine.getEnvironment().resolveLibrary(each)));
-        } catch (RuntimeException e) {
-            // An included library is missing, which the evaluation reports
-            return true;
-        }
+    private boolean hasParameter(VersionedIdentifier library) {
+        return Libraries.hasParameterDef(
+                MEASUREMENT_PERIOD_PARAMETER_NAME, engine.getEnvironment().resolveLibrary(library));
     }
 
-    private Group together(List<VersionedIdentifier> libraries, Map<String, Object> parameters) {
-        var all = new HashMap<>(parameters);
-        periods.values().stream()
-                .filter(Objects::nonNull)
-                .findFirst()
-                .ifPresent(period -> all.put(MEASUREMENT_PERIOD_PARAMETER_NAME, period));
-        return new Group(List.copyOf(libraries), all);
-    }
-
-    private List<Group> separate(List<VersionedIdentifier> libraries, Map<String, Object> parameters) {
-        var separated = new ArrayList<Group>();
+    private List<Group> group(List<VersionedIdentifier> libraries, Map<String, Object> parameters) {
+        var grouped = new ArrayList<Group>();
         for (var library : libraries) {
-            var needed = periods.containsKey(library) ? parametersOf(library) : Map.<String, Object>of();
-            var group = separated.stream()
+            var needed = parametersOf(library);
+            var group = grouped.stream()
                     .filter(candidate -> isCompatible(candidate.parameters(), needed))
                     .findFirst()
                     .orElseGet(() -> {
                         var added = new Group(new ArrayList<>(), new HashMap<>(parameters));
-                        separated.add(added);
+                        grouped.add(added);
                         return added;
                     });
             group.libraries().add(library);
             group.parameters().putAll(needed);
         }
-        return separated;
+        return grouped;
     }
 
     private static boolean isCompatible(Map<String, Object> parameters, Map<String, Object> needed) {
@@ -144,16 +143,11 @@ public final class LibraryPeriods {
     private Map<String, Object> parametersOf(VersionedIdentifier library) {
         var period = periods.get(library);
         var parameters = new HashMap<String, Object>();
-        for (var each : withIncluded(library, new HashSet<>(), new ArrayList<>())) {
-            var elm = engine.getEnvironment().resolveLibrary(each);
-            if (Libraries.hasParameterDef(MEASUREMENT_PERIOD_PARAMETER_NAME, elm)) {
-                // Without one from the measure's library, an included library uses its own default
-                parameters.put(
-                        elm.getIdentifier().getId() + "." + MEASUREMENT_PERIOD_PARAMETER_NAME,
-                        period == null
-                                ? engine.resolveParameterDefault(each, MEASUREMENT_PERIOD_PARAMETER_NAME)
-                                : period);
-            }
+        for (var each : withParameter.getOrDefault(library, List.of())) {
+            // Without one from the measure's library, an included library uses its own default
+            parameters.put(
+                    each.getId() + "." + MEASUREMENT_PERIOD_PARAMETER_NAME,
+                    period == null ? engine.resolveParameterDefault(each, MEASUREMENT_PERIOD_PARAMETER_NAME) : period);
         }
         return parameters;
     }

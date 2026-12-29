@@ -563,9 +563,7 @@ public class DataRequirementsVisitor extends BaseKnowledgeArtifactVisitor {
     }
 
     protected LibrarySourceProvider buildLibrarySource() {
-        IAdapterFactory adapterFactory = IAdapterFactory.forFhirContext(fhirContext());
-        return new RepositoryFhirLibrarySourceProvider(
-                repository, adapterFactory, new LibraryVersionSelector(adapterFactory));
+        return new RepositoryFhirLibrarySourceProvider(repository, new LibraryVersionSelector(fhirContext()));
     }
 
     /**

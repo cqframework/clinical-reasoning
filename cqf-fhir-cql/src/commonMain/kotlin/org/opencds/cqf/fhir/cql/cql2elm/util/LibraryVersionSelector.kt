@@ -2,28 +2,31 @@ package org.opencds.cqf.fhir.cql.cql2elm.util
 
 import kotlin.math.max
 import org.hl7.elm.r1.VersionedIdentifier
-import org.hl7.fhir.instance.model.api.IBaseResource
-import org.opencds.cqf.fhir.utility.adapter.IAdapterFactory
-import org.opencds.cqf.fhir.utility.adapter.ILibraryAdapter
+import org.opencds.cqf.fhir.context.FhirContext
+import org.opencds.cqf.fhir.fhirpath.evaluateFirst
+import org.opencds.cqf.fhir.instance.model.api.IBaseResource
+import org.opencds.cqf.fhir.instance.model.api.IPrimitiveType
+import org.opencds.cqf.fhir.utility.FhirPathCache
 
-class LibraryVersionSelector(private val adapterFactory: IAdapterFactory) {
+class LibraryVersionSelector(fhirContext: FhirContext) {
+    private val fhirPath = FhirPathCache.cachedForContext(fhirContext)
+
     fun select(
         libraryIdentifier: VersionedIdentifier,
         libraries: Collection<IBaseResource?>,
     ): IBaseResource? {
         val targetVersion = libraryIdentifier.version
 
-        val adapters = libraries.map { x -> this.adapterFactory.createLibrary(x!!) }
+        var library: IBaseResource? = null
+        var maxLibrary: IBaseResource? = null
+        var maxVersion: String? = null
 
-        var library: ILibraryAdapter? = null
-        var maxLibrary: ILibraryAdapter? = null
-
-        for (l in adapters) {
-            if (l.name != libraryIdentifier.id) {
+        for (l in libraries) {
+            if (evaluateString(l!!, "name") != libraryIdentifier.id) {
                 continue
             }
 
-            val currentVersion = l.version
+            val currentVersion = evaluateString(l, "version")
             if (
                 (targetVersion != null &&
                     currentVersion != null &&
@@ -33,8 +36,9 @@ class LibraryVersionSelector(private val adapterFactory: IAdapterFactory) {
                 library = l
             }
 
-            if (maxLibrary == null || compareVersions(maxLibrary.version, currentVersion) < 0) {
+            if (maxLibrary == null || compareVersions(maxVersion, currentVersion) < 0) {
                 maxLibrary = l
+                maxVersion = currentVersion
             }
         }
 
@@ -42,12 +46,11 @@ class LibraryVersionSelector(private val adapterFactory: IAdapterFactory) {
             library = maxLibrary
         }
 
-        if (library == null) {
-            return null
-        }
-
-        return library.get()
+        return library
     }
+
+    private fun evaluateString(library: IBaseResource, path: String): String? =
+        (fhirPath.evaluateFirst(library, path) as? IPrimitiveType<*>)?.getValueAsString()
 
     companion object {
         fun compareVersions(version1: String?, version2: String?): Int {

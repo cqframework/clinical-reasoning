@@ -8,22 +8,10 @@ import org.opencds.cqf.fhir.cr.measure.r4.Measure.Given;
  * the purpose of this test is to validate the output and required fields for evaluating a Measure with population basis that is neither resourceType or boolean
  */
 @SuppressWarnings("squid:S2699")
-class ApplyScoringSetMembershipTest {
-    // req'd populations
-    // exception works
-    // exclusion works
-    // has score
-    // resource based
-    // boolean based
-    // group scoring def
+class DateBasisMembershipTest {
     private static final Given given = Measure.given().repositoryFor("MeasureTest");
 
-    /**
-     * scoring set membership set to false,
-     * ("numerator")/("denominator" - "denominator-exclusion") => 1/(1-0) => NA
-     * Result should omit score because it can't be calculated
-     * This also validates that exclusion criteria is not removed from denominator or numerator
-     */
+    /** Every item is excluded, so there is nothing left to score. */
     @Test
     void datePopulation() {
 
@@ -53,12 +41,7 @@ class ApplyScoringSetMembershipTest {
                 .report();
     }
 
-    /**
-     * scoring set membership set to false,
-     * ("numerator")/("denominator") => 1/(1) => 1.0
-     * Result should have score because it can be calculated
-     * This also validates that exclusion criteria is not removed from denominator or numerator
-     */
+    /** The same without an exclusion: 10 of 10. */
     @Test
     void datePopulationHasScore() {
 

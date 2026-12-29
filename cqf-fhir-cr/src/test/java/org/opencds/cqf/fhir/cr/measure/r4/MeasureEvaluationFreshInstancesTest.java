@@ -31,7 +31,7 @@ import org.opencds.cqf.fhir.utility.repository.ig.IgRepository;
  * {@link HashSetForFhirResourcesAndCqlTypes} actually work.
  */
 @SuppressWarnings({"java:S2699"})
-class MeasureEvaluationApplyScoringTests {
+class MeasureEvaluationFreshInstancesTest {
 
     // These are "IG"'s used in other tests:
     private static final String IG_NAME_MEASURE_TEST = "MeasureTest";

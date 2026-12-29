@@ -63,13 +63,7 @@ public class MeasureEvaluationResultHandler {
             var evalResult = entry.getValue();
             try {
                 // populate CQL results into MeasureDef
-                measureEvaluator.evaluate(
-                        measureDef,
-                        measureEvalType,
-                        subjectTypePart,
-                        subjectIdPart,
-                        evalResult,
-                        measureEvaluationOptions.getApplyScoringSetMembership());
+                measureEvaluator.evaluate(measureDef, measureEvalType, subjectTypePart, subjectIdPart, evalResult);
             } catch (Exception e) {
                 // Catch Exceptions from evaluation per subject, but allow rest of subjects to be processed (if
                 // applicable)
@@ -91,8 +85,6 @@ public class MeasureEvaluationResultHandler {
 
         // Score all groups and stratifiers using version-agnostic scorer
         // Populates scores in MeasureDef before builders run
-        // Note: Scoring is always performed, independent of applyScoring flag
-        // (applyScoring controls set membership filtering, not numeric scoring)
         logger.debug("Scoring MeasureDef using MeasureReportDefScorer for measure: {}", measureDef.url());
         measureReportDefScorer.score(measureDef.url(), measureDef);
     }

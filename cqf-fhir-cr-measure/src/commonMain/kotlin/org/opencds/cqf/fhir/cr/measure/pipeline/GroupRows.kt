@@ -15,7 +15,6 @@ import org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType.MEASUREOBSER
 import org.opencds.cqf.fhir.cr.measure.common.MeasureValidationException
 import org.opencds.cqf.fhir.cr.measure.common.ObservationEntry
 import org.opencds.cqf.fhir.cr.measure.common.PopulationDef
-import org.opencds.cqf.fhir.cr.measure.common.QuantityDef
 import org.opencds.cqf.fhir.cr.measure.common.StratifierDef
 import org.opencds.cqf.fhir.cr.measure.common.SubjectMembership
 import org.opencds.cqf.fhir.cr.measure.common.SupportingEvidenceDef
@@ -27,7 +26,6 @@ import org.opencds.cqf.fhir.cr.measure.pipeline.MeasureResult.GroupResult
 import org.opencds.cqf.fhir.cr.measure.pipeline.MeasureResult.ItemRow
 import org.opencds.cqf.fhir.cr.measure.pipeline.MeasureResult.Listed
 import org.opencds.cqf.fhir.cr.measure.pipeline.MeasureResult.ObservationRow
-import org.opencds.cqf.fhir.cr.measure.pipeline.MeasureResult.ObservedValue
 import org.opencds.cqf.fhir.cr.measure.pipeline.MeasureResult.StratifierResult
 
 /**
@@ -64,7 +62,7 @@ internal class GroupRows(
     private fun itemRows(): List<ItemRow> =
         membership.items.map {
             ItemRow(
-                if (definition.isBooleanBasis) current.subjectId else values.itemKey(it.value.raw),
+                if (definition.isBooleanBasis) current.subjectId else values.itemKey(it.value),
                 it.populations,
             )
         }
@@ -72,7 +70,7 @@ internal class GroupRows(
     private fun observationRows(): List<ObservationRow> =
         definition.populations.flatMapIndexed { i, population ->
             observationsIn(population).map {
-                ObservationRow(i, values.itemKey(it.inputResource), observed(it.observation))
+                ObservationRow(i, values.itemKey(it.inputResource), it.observation)
             }
         }
 
@@ -80,12 +78,7 @@ internal class GroupRows(
         if (!isIn(population)) {
             return Listed.NONE
         }
-        return listed(
-            itemsIn(population)
-                .map { it.raw }
-                .filter(values::isResource)
-                .mapNotNull(values::itemKey)
-        )
+        return listed(itemsIn(population).filter(values::isResource).mapNotNull(values::itemKey))
     }
 
     // For the strata
@@ -108,8 +101,7 @@ internal class GroupRows(
     fun valuesOf(expression: String?): List<FunctionResultEntry>? = functions.valuesOf(expression)
 
     /** The subject's items that count in the population. */
-    fun itemsIn(population: PopulationDef): Set<CqlExpressionValue> =
-        membership.itemsIn(population).orEmpty()
+    fun itemsIn(population: PopulationDef): Set<Any?> = membership.itemsIn(population).orEmpty()
 
     fun observationsIn(population: PopulationDef): List<ObservationEntry> =
         functions.observationsOf(population).entries
@@ -117,16 +109,24 @@ internal class GroupRows(
     fun isIn(population: PopulationDef): Boolean =
         observationsIn(population).isNotEmpty() || itemsIn(population).isNotEmpty()
 
+    /** @param distinct the same as [all], to look them up */
+    class ItemKeys(val all: List<String>, val distinct: Set<String>)
+
+    private val keysByPopulation = HashMap<PopulationDef, ItemKeys>()
+
     /**
      * What the subject's items in the population are counted by, or for observations, their inputs.
+     * Every stratum asks for them, so they are only made once.
      */
-    fun itemKeys(population: PopulationDef): List<String> {
-        val items =
-            if (population.type == MEASUREOBSERVATION)
-                observationsIn(population).map { it.inputResource }
-            else itemsIn(population).map { it.raw }
-        return items.mapNotNull(values::itemKey)
-    }
+    fun itemKeys(population: PopulationDef): ItemKeys =
+        keysByPopulation.getOrPut(population) {
+            val items =
+                if (population.type == MEASUREOBSERVATION)
+                    observationsIn(population).map { it.inputResource }
+                else itemsIn(population)
+            val keys = items.mapNotNull(values::itemKey)
+            ItemKeys(keys, keys.toHashSet())
+        }
 
     fun listed(resources: List<String>): Listed =
         if (listsSubjects) Listed(setOf(current.subjectId), resources) else Listed.NONE
@@ -198,9 +198,6 @@ internal class GroupRows(
         }
 
     companion object {
-        fun observed(quantity: QuantityDef?): ObservedValue =
-            ObservedValue(quantity != null, quantity?.value)
-
         fun references(result: CqlExpressionValue?): Set<String> =
             result?.evaluatedResources.orEmpty().mapNotNullTo(LinkedHashSet()) {
                 (it as? ClassInstance)?.reference

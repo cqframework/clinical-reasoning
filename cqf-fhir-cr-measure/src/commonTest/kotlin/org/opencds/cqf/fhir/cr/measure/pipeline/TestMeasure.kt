@@ -30,7 +30,7 @@ import org.opencds.cqf.fhir.cr.measure.common.reference
  * A measure of one group, and what CQL returned for some members. [score] takes them through the
  * pipeline. Every population's expression is named after its code.
  */
-class TestMeasure(private val scoring: MeasureScoring?, basis: String) {
+class TestMeasure(private val scoring: MeasureScoring, basis: String) {
 
     private val basis = CodeDef(null, basis)
     private var improvement = "increase"

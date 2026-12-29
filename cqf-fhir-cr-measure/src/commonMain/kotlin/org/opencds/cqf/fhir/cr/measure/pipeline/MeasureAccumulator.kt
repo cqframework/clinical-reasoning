@@ -103,7 +103,7 @@ class MeasureAccumulator(@get:JvmName("definition") val definition: MeasureDef) 
             count += added
         }
 
-        fun observe(observed: MeasureResult.ObservedValue) {
+        fun observe(observed: Double) {
             observations.add(observed)
             observationCount++
         }

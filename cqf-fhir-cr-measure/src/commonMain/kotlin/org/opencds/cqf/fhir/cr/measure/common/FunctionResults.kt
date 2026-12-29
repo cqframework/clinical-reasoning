@@ -8,7 +8,7 @@ import kotlin.jvm.JvmName
  */
 data class ObservationEntry(
     @get:JvmName("inputResource") val inputResource: Any?,
-    @get:JvmName("observation") val observation: QuantityDef?,
+    @get:JvmName("observation") val observation: Double,
 )
 
 /** An item of the population and the value that the function gave it. */

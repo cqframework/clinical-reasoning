@@ -17,6 +17,7 @@ import org.opencds.cqf.fhir.cr.measure.pipeline.MeasureAccumulator;
 import org.opencds.cqf.fhir.cr.measure.pipeline.MeasurePipeline;
 import org.opencds.cqf.fhir.cr.measure.pipeline.ScoredMeasure;
 import org.opencds.cqf.fhir.cr.measure.pipeline.ScoredReport;
+import org.opencds.cqf.fhir.cr.measure.pipeline.SubjectResult;
 
 /**
  * Measures that are ready to be evaluated on an engine, for any subjects. It takes these through the
@@ -103,6 +104,17 @@ public final class MeasureRun<M extends IBaseResource, R extends IBaseResource> 
      */
     public List<MeasureAccumulator> totals(Iterable<String> subjects) {
         return MeasureRequests.checked(() -> pipeline.totals(subjects));
+    }
+
+    /**
+     * One subject's rows after another: what counts in which population, the observations and strata.
+     * Use this to store them, or to aggregate them elsewhere. Adding the rows of a measure to a {@link
+     * MeasureAccumulator} of its definition gives the same as {@link #totals}.
+     *
+     * @return for each subject, in their order
+     */
+    public List<SubjectResult> rows(Iterable<String> subjects) {
+        return MeasureRequests.checked(() -> pipeline.rows(subjects));
     }
 
     /** One report for each measure, about all the subjects that are in the totals. */

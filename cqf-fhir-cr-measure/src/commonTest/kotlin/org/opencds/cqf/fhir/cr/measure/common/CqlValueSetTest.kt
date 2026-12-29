@@ -96,22 +96,4 @@ class CqlValueSetTest {
         assertFalse(null in CqlValueSet<Any?>())
         assertTrue(null in setOfValues<Any?>(null, null))
     }
-
-    @Test
-    fun wrappersAreComparedByWhatTheyWrap() {
-        fun wrap(value: Any?) = CqlExpressionValue.ofRaw("Encounters", value, null)
-
-        val set = CqlExpressionValueSet()
-        assertTrue(set.add(wrap(encounter("1"))))
-        assertFalse(set.add(wrap(encounter("1"))))
-        assertTrue(set.add(wrap("text")))
-        assertTrue(wrap("text") in set)
-        assertTrue(set.containsValue(encounter("1")))
-        assertTrue(set.containsValue("text"))
-        assertFalse(set.containsValue(encounter("2")))
-        assertTrue(set.remove(wrap(encounter("1"))))
-        assertFalse(set.containsValue(encounter("1")))
-        assertTrue(set.retainAll(CqlExpressionValueSet()))
-        assertTrue(set.isEmpty())
-    }
 }

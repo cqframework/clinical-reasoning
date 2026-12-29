@@ -62,16 +62,7 @@ data class MeasureResult(
     data class ObservationRow(
         @get:JvmName("population") val population: Int,
         @get:JvmName("itemKey") val itemKey: String?,
-        @get:JvmName("observed") val observed: ObservedValue,
-    ) : JvmSerializable
-
-    /**
-     * @param present false when the function returned nothing for the item. The item still counts,
-     *   but it takes no part in the aggregate.
-     */
-    data class ObservedValue(
-        @get:JvmName("present") val present: Boolean,
-        @get:JvmName("value") val value: Double?,
+        @get:JvmName("observed") val observed: Double,
     ) : JvmSerializable
 
     /**
@@ -97,7 +88,7 @@ data class MeasureResult(
     data class StratumPopulationRow(
         @get:JvmName("count") val count: Int,
         @get:JvmName("criteriaItems") val criteriaItems: Set<String>,
-        @get:JvmName("observations") val observations: List<ObservedValue>,
+        @get:JvmName("observations") val observations: List<Double>,
         @get:JvmName("listed") val listed: Listed,
     ) : JvmSerializable
 

@@ -24,20 +24,20 @@ internal class SubjectMembership private constructor(val items: List<Item>) {
     /**
      * An item that any population's criteria returned, and the populations it counts in, if any.
      */
-    class Item(val value: CqlExpressionValue, val populations: Set<MeasurePopulationType>)
+    class Item(val value: Any?, val populations: Set<MeasurePopulationType>)
 
-    private val itemsByPopulation = HashMap<MeasurePopulationType, CqlExpressionValueSet>()
+    private val itemsByPopulation = HashMap<MeasurePopulationType, CqlValueSet<Any?>>()
 
     init {
         for (item in items) {
             for (type in item.populations) {
-                itemsByPopulation.getOrPut(type) { CqlExpressionValueSet() }.add(item.value)
+                itemsByPopulation.getOrPut(type) { CqlValueSet() }.add(item.value)
             }
         }
     }
 
     /** The subject's items that count in the population, or null when there are none. */
-    fun itemsIn(population: PopulationDef?): CqlExpressionValueSet? =
+    fun itemsIn(population: PopulationDef?): CqlValueSet<Any?>? =
         population?.let { itemsByPopulation[it.type] }
 
     /**
@@ -64,10 +64,10 @@ internal class SubjectMembership private constructor(val items: List<Item>) {
 
         val toObserve = ArrayList<Any?>()
         for (item in criteriaItems) {
-            if (kept == null || !kept.containsValue(item)) {
+            if (kept == null || item !in kept) {
                 return emptyList()
             }
-            if (excluded == null || !excluded.containsValue(item)) {
+            if (excluded == null || item !in excluded) {
                 toObserve += item
             } else if (ratio) {
                 return emptyList()
@@ -85,13 +85,13 @@ internal class SubjectMembership private constructor(val items: List<Item>) {
             subjectType: String,
             results: CqlEvaluationResult,
         ): SubjectMembership {
-            val returnedByType = LinkedHashMap<MeasurePopulationType, CqlExpressionValueSet>()
-            val distinct = CqlExpressionValueSet()
-            for (type in classifiedPopulations(group.measureScoring)) {
+            val returnedByType = LinkedHashMap<MeasurePopulationType, CqlValueSet<Any?>>()
+            val distinct = CqlValueSet<Any?>()
+            for (type in ScoringPopulations.of(group.measureScoring).classified) {
                 val returned = returnedFor(group.getSingle(type), subjectType, results)
                 if (returned.isNotEmpty()) {
                     returnedByType[type] = returned
-                    distinct += returned
+                    distinct.addAll(returned)
                 }
             }
 
@@ -151,36 +151,13 @@ internal class SubjectMembership private constructor(val items: List<Item>) {
                 else -> MEASUREPOPULATIONEXCLUSION
             }
 
-        // In the order of the enumeration, which decides the order of the items
-        private fun classifiedPopulations(scoring: MeasureScoring?): List<MeasurePopulationType> =
-            when (scoring) {
-                MeasureScoring.PROPORTION,
-                MeasureScoring.RATIO ->
-                    listOf(
-                        INITIALPOPULATION,
-                        NUMERATOR,
-                        NUMERATOREXCLUSION,
-                        DENOMINATOR,
-                        DENOMINATOREXCLUSION,
-                        DENOMINATOREXCEPTION,
-                    )
-                MeasureScoring.CONTINUOUSVARIABLE ->
-                    listOf(INITIALPOPULATION, MEASUREPOPULATION, MEASUREPOPULATIONEXCLUSION)
-                MeasureScoring.COHORT -> listOf(INITIALPOPULATION)
-                null -> throw MeasureValidationException("The group has no scoring")
-            }
-
         private fun returnedFor(
             population: PopulationDef?,
             subjectType: String,
             results: CqlEvaluationResult,
-        ): CqlExpressionValueSet {
-            val items = CqlExpressionValueSet()
-            val value = results[population?.expression] ?: return items
-            for (item in criteriaItems(subjectType, value, results)) {
-                items += CqlExpressionValue.ofRaw(value.expressionName, item, null)
-            }
-            return items
+        ): CqlValueSet<Any?> {
+            val value = results[population?.expression] ?: return CqlValueSet()
+            return CqlValueSet(criteriaItems(subjectType, value, results))
         }
 
         /**

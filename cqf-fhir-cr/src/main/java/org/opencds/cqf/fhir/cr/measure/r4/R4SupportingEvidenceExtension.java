@@ -156,7 +156,7 @@ public class R4SupportingEvidenceExtension {
     /**
      * Distinguish:
      * - NULL_RESULT: true null OR iterable containing only nulls
-     * - EMPTY_LIST: iterable/map with no entries
+     * - EMPTY_LIST: iterable with no entries
      * - NORMAL: everything else
      */
     private static ValueKind classifyValue(Object value) {
@@ -185,10 +185,6 @@ public class R4SupportingEvidenceExtension {
                 return ValueKind.NULL_RESULT;
             }
             return ValueKind.NORMAL;
-        }
-
-        if (value instanceof Map<?, ?>) {
-            return wrapper.isEmpty() ? ValueKind.EMPTY_LIST : ValueKind.NORMAL;
         }
 
         return ValueKind.NORMAL;
@@ -240,14 +236,6 @@ public class R4SupportingEvidenceExtension {
         if (wrapper.isIterable()) {
             for (Object item : wrapper.asIterable()) {
                 collectLeavesInto(item, out, depth + 1);
-            }
-            return;
-        }
-
-        // Optional: flatten map values (if you still want)
-        if (value instanceof Map<?, ?> map) {
-            for (Object v : map.values()) {
-                collectLeavesInto(v, out, depth + 1);
             }
             return;
         }

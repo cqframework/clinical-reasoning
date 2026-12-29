@@ -75,6 +75,16 @@ class SplitInvarianceTest {
             assertTrue(whole.getGroupFirstRep().getPopulationFirstRep().getCount() > 0, "nothing was counted");
         }
 
+        // Rows can be stored, and added up without what made them
+        var fromRows = new MeasureAccumulator(plan.measures().get(0).definition());
+        SerializationUtils.roundtrip(new ArrayList<>(run.rows(subjects)))
+                .forEach(subject -> fromRows.add(subject.measures().get(0)));
+        assertEquals(
+                CanonicalReports.canonical(List.of(whole)),
+                CanonicalReports.canonical(
+                        List.of(run.reportsOf(List.of(fromRows)).get(0).report())),
+                "from rows");
+
         var random = new Random(42);
         for (int parts = 2; parts <= subjects.size(); parts++) {
             Collections.shuffle(subjects, random);

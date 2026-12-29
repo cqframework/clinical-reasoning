@@ -2,10 +2,10 @@ package org.opencds.cqf.fhir.cr.measure.pipeline
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import org.opencds.cqf.fhir.cr.measure.common.ContinuousVariableObservationAggregateMethod
+import org.opencds.cqf.fhir.cr.measure.common.EvaluationError
 import org.opencds.cqf.fhir.cr.measure.common.MeasureEvalType
 import org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType.DENOMINATOR
 import org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType.DENOMINATOREXCEPTION
@@ -15,7 +15,6 @@ import org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType.MEASUREPOPUL
 import org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType.NUMERATOR
 import org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType.NUMERATOREXCLUSION
 import org.opencds.cqf.fhir.cr.measure.common.MeasureScoring
-import org.opencds.cqf.fhir.cr.measure.common.MeasureValidationException
 
 class MeasureScorerTest {
 
@@ -116,11 +115,29 @@ class MeasureScorerTest {
         assertNull(group.score)
     }
 
+    /** Otherwise it would only fail once everybody has been evaluated, with all other measures. */
     @Test
-    fun scoringIsRequired() {
-        val measure = TestMeasure(null, "boolean").populations(INITIALPOPULATION)
-        val error = assertFailsWith<MeasureValidationException> { measure.score() }
-        assertTrue("does not have a scoring methodology" in error.message!!)
+    fun observationsNeedAnAggregateMethodBeforeAnyoneIsEvaluated() {
+        for (scoring in listOf(MeasureScoring.CONTINUOUSVARIABLE, MeasureScoring.RATIO)) {
+            val sides =
+                if (scoring == MeasureScoring.RATIO) listOf(DENOMINATOR, NUMERATOR)
+                else listOf(MEASUREPOPULATION)
+            val measure =
+                TestMeasure(scoring, "boolean")
+                    .populations(INITIALPOPULATION, *sides.toTypedArray())
+            sides.forEach {
+                measure.observation(it, ContinuousVariableObservationAggregateMethod.N_A)
+            }
+            val member = measure.member("1").isIn(INITIALPOPULATION, *sides.toTypedArray())
+            sides.forEach { member.observed(it, null to 10.0) }
+
+            val scored = measure.score()
+            val error = scored.errors.single()
+            assertEquals(EvaluationError.Stage.BIND, error.stage)
+            assertTrue("has no aggregate method" in error.message, error.message)
+            assertEquals(0, scored.groups[0].population(INITIALPOPULATION)!!.count)
+            assertEquals(emptyList(), measure.called)
+        }
     }
 
     @Test

@@ -64,9 +64,7 @@ class MeasureChecks(model: FhirModel) {
     fun check(measure: MeasureDef, library: Library?): CheckedMeasure =
         try {
             for (group in measure.groups) {
-                if (group.measureScoring != null) {
-                    ScoringPopulations.check(group)
-                }
+                ScoringPopulations.check(group)
                 checkObservations(measure, group)
                 if (library != null) {
                     checkPopulations(group, library)
@@ -106,6 +104,16 @@ class MeasureChecks(model: FhirModel) {
         }
         if (group.measureScoring == MeasureScoring.CONTINUOUSVARIABLE) {
             group.getSingle(MEASUREOBSERVATION)
+        }
+        for (observation in observations) {
+            if (
+                observation.aggregateMethod == null ||
+                    observation.aggregateMethod == ContinuousVariableObservationAggregateMethod.N_A
+            ) {
+                throw MeasureValidationException(
+                    "Measure observation '${observation.expression}' has no aggregate method, which '${group.measureScoring.toCode()}' scoring requires"
+                )
+            }
         }
     }
 

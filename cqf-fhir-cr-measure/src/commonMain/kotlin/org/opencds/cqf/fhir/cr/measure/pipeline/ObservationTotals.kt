@@ -8,8 +8,6 @@ import org.opencds.cqf.fhir.cr.measure.common.MeasureScoreCalculator
 import org.opencds.cqf.fhir.cr.measure.common.MeasureScoreCalculator.larger
 import org.opencds.cqf.fhir.cr.measure.common.MeasureScoreCalculator.smaller
 import org.opencds.cqf.fhir.cr.measure.common.MeasureScoreCalculator.toDecimal
-import org.opencds.cqf.fhir.cr.measure.common.QuantityDef
-import org.opencds.cqf.fhir.cr.measure.pipeline.MeasureResult.ObservedValue
 
 /**
  * Running totals of an observation, enough for its aggregate method. Only a median needs the values
@@ -19,16 +17,14 @@ internal class ObservationTotals(
     private val method: ContinuousVariableObservationAggregateMethod?
 ) : JvmSerializable {
 
-    private var anyPresent = false
     private var count = 0
     private var sum: BigDecimal = ZERO
     private var min: BigDecimal? = null
     private var max: BigDecimal? = null
     private val values = ArrayList<BigDecimal>()
 
-    fun add(observed: ObservedValue) {
-        anyPresent = anyPresent || observed.present
-        val value = observed.value?.toDecimal() ?: return
+    fun add(observed: Double) {
+        val value = observed.toDecimal()
         count++
         sum = sum.add(value)
         min = min?.let { smaller(it, value) } ?: value
@@ -39,7 +35,6 @@ internal class ObservationTotals(
     }
 
     fun merge(other: ObservationTotals) {
-        anyPresent = anyPresent || other.anyPresent
         val otherMin = other.min ?: return
         val otherMax = other.max ?: return
         count += other.count
@@ -50,14 +45,12 @@ internal class ObservationTotals(
     }
 
     /**
-     * The same result as [MeasureScoreCalculator.aggregateContinuousVariable] over all the values.
+     * The same result as [MeasureScoreCalculator.aggregateContinuousVariable] over all the values,
+     * or null if there are none.
      */
-    fun aggregate(): QuantityDef? {
-        if (!anyPresent) {
-            return null
-        }
+    fun aggregate(): Double? {
         if (count == 0) {
-            return QuantityDef.fromBigDecimal(ZERO)
+            return null
         }
         val total =
             when (checkNotNull(method) { "The observation has no aggregate method" }) {
@@ -76,6 +69,6 @@ internal class ObservationTotals(
                         method,
                     )
             }
-        return QuantityDef.fromBigDecimal(total)
+        return total.toDouble()
     }
 }

@@ -16,7 +16,6 @@ import org.opencds.cqf.fhir.cr.measure.common.MeasureScoring
 import org.opencds.cqf.fhir.cr.measure.common.MeasureValidationException
 import org.opencds.cqf.fhir.cr.measure.common.ObservationEntry
 import org.opencds.cqf.fhir.cr.measure.common.PopulationDef
-import org.opencds.cqf.fhir.cr.measure.common.QuantityDef
 import org.opencds.cqf.fhir.cr.measure.common.StratifierDef
 import org.opencds.cqf.fhir.cr.measure.common.SubjectMembership
 import org.opencds.cqf.fhir.cr.measure.common.reference
@@ -52,7 +51,7 @@ private constructor(private val group: GroupDef, private val current: SubjectMea
         val read = createIdentityHashMap<Any, Boolean>()
         for (item in membership.itemsToObserve(group, population!!, returned)) {
             val result = functions.call(observation.expression!!, argument(item))
-            entries += ObservationEntry(item, toQuantity(result.raw, item))
+            entries += ObservationEntry(item, toNumber(result.raw, item))
             for (resource in result.evaluatedResources) {
                 if (resource != null && read.put(resource, true) == null) {
                     (resource as? ClassInstance)?.reference?.let { references += it }
@@ -102,14 +101,12 @@ private constructor(private val group: GroupDef, private val current: SubjectMea
     private fun argument(item: Any?): Any? = if (group.isBooleanBasis) null else item
 
     /** CQL can only return a string or an integer here, and never a FHIR Quantity. */
-    private fun toQuantity(result: Any?, item: Any?): QuantityDef =
+    private fun toNumber(result: Any?, item: Any?): Double =
         when (result) {
-            is Integer -> QuantityDef(result.value.toDouble())
+            is Integer -> result.value.toDouble()
             is CqlString ->
-                QuantityDef(
-                    result.value.toDoubleOrNull()
-                        ?: throw MeasureValidationException("String is not a valid number: $result")
-                )
+                result.value.toDoubleOrNull()
+                    ?: throw MeasureValidationException("String is not a valid number: $result")
             else ->
                 throw IllegalArgumentException(
                     "continuous variable observation CQL \"MeasureObservation\" function result must be of type String or Integer but was: ${EvaluationResultFormatter.printValue(item)}"

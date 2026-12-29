@@ -405,12 +405,12 @@ ScoredMeasure ─ report builder ─> MeasureReport                           (n
 | `CheckedMeasure` | A definition, and what is wrong with it if anything is. `MeasureChecks` has the rules |
 | `SubjectCqlSource` | Where the pipeline gets CQL results. `MeasureSession` evaluates a plan on one engine, and tests can say what CQL returned |
 | `SubjectCql`, `MeasureCql` | What CQL returned for one subject, and a way to call functions for it. Only of use until the next subject. `MeasureRun.observedBy` shows it to an observer |
-| `SubjectResult`, `MeasureResult` | One subject's rows: items with the populations they count in, observations, strata, supplemental data and errors |
+| `SubjectResult`, `MeasureResult` | One subject's rows: items with the populations they count in, observations, strata, supplemental data and errors. `MeasureRun.rows` gives them to whoever stores or aggregates them elsewhere |
 | `IndividualDetails` | Evidence and evaluated resources of one subject, apart from the rows, for individual reports |
 | `MeasureAccumulator` | Totals for one measure. `merge` combines the totals of parts of a cohort |
 | `ScoredMeasure` | Counts, scores, strata and supplemental data, for a report builder to write |
 
-An `EvaluationError` has the stage, the subject if it concerns only one, and the message. What is wrong with a measure is reported once, and leaves the other measures alone. What is wrong for one subject leaves the other subjects alone, and a wrong value of a stratifier costs the subject only its place in that stratifier.
+An `EvaluationError` has the stage, the subject if it concerns only one, and the message. What is wrong with a measure is reported once, and leaves the other measures alone. Nobody counts in that measure, also when only one part of a divided cohort found it wrong, because the counts of the other parts would look complete. What is wrong for one subject leaves the other subjects alone, and a wrong value of a stratifier costs the subject only its place in that stratifier.
 
 CQL evaluates each population's criteria on its own. How populations relate, such as that only items in the denominator count in the numerator, is decided after that by `SubjectMembership`, and always as the measure's scoring requires. There is no option to turn this off. To see intermediate results, observe the CQL results with `MeasureRun.observedBy`, or have expressions reported with the supporting evidence extension.
 

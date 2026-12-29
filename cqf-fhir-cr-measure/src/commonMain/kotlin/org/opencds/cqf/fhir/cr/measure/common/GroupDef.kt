@@ -8,7 +8,7 @@ class GroupDef(
     @get:JvmName("code") val code: ConceptDef?,
     stratifiers: List<StratifierDef>,
     populations: List<PopulationDef>,
-    @get:JvmName("measureScoring") val measureScoring: MeasureScoring?,
+    @get:JvmName("measureScoring") val measureScoring: MeasureScoring,
     val isGroupImprovementNotation: Boolean,
     val improvementNotation: CodeDef?,
     val populationBasis: CodeDef,

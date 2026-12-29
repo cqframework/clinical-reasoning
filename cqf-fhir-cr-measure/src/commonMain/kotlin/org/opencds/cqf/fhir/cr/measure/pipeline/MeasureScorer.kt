@@ -1,6 +1,7 @@
 package org.opencds.cqf.fhir.cr.measure.pipeline
 
 import kotlin.jvm.JvmStatic
+import org.opencds.cqf.fhir.cr.measure.common.EvaluationError
 import org.opencds.cqf.fhir.cr.measure.common.GroupDef
 import org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType
 import org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType.DENOMINATOR
@@ -11,7 +12,6 @@ import org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType.NUMERATOR
 import org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType.NUMERATOREXCLUSION
 import org.opencds.cqf.fhir.cr.measure.common.MeasureScoreCalculator
 import org.opencds.cqf.fhir.cr.measure.common.MeasureScoring
-import org.opencds.cqf.fhir.cr.measure.common.MeasureValidationException
 import org.opencds.cqf.fhir.cr.measure.common.PopulationDef
 import org.opencds.cqf.fhir.cr.measure.common.StratifierDef
 import org.opencds.cqf.fhir.cr.measure.pipeline.IndividualDetails.PopulationDetails
@@ -35,26 +35,27 @@ import org.opencds.cqf.fhir.cr.measure.pipeline.ScoredMeasure.Stratum
  * | ratio with observations | numerator observations / denominator observations    |
  * | continuous variable     | the observations, combined by their aggregate method |
  * | cohort                  | none                                                 |
+ *
+ * A measure that could not be used counts nobody. When only some parts of a cohort found it so,
+ * such as those that could not reach a terminology server, the counts of the others would look
+ * complete.
  */
 object MeasureScorer {
 
     @JvmStatic
-    fun score(totals: MeasureAccumulator): ScoredMeasure {
-        val measure = totals.definition
+    fun score(accumulated: MeasureAccumulator): ScoredMeasure {
+        val measure = accumulated.definition
+        val isUsable = accumulated.errors.none { it.stage == EvaluationError.Stage.BIND }
+        val totals = if (isUsable) accumulated else MeasureAccumulator(measure)
         val groups =
             measure.groups.mapIndexed { i, group ->
-                if (group.measureScoring == null) {
-                    throw MeasureValidationException(
-                        "Measure does not have a scoring methodology defined. Add a \"scoring\" property to the measure definition or the group definition for measure: ${measure.url}"
-                    )
-                }
                 scoreGroup(group, totals.groups[i], totals.details?.groups?.get(i).orEmpty())
             }
         return ScoredMeasure(
             measure,
             groups,
             sdes(totals),
-            totals.errors.toList(),
+            accumulated.errors,
             totals.details?.expressions.orEmpty(),
         )
     }
@@ -175,7 +176,7 @@ object MeasureScorer {
             population,
             count,
             totals.observationCount,
-            if (isScored) totals.observations.aggregate()?.value else null,
+            if (isScored) totals.observations.aggregate() else null,
             totals.subjects,
             totals.resources,
             details?.evaluatedReferences.orEmpty(),

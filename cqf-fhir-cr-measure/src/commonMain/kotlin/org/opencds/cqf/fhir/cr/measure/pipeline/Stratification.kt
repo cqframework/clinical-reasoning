@@ -3,12 +3,10 @@ package org.opencds.cqf.fhir.cr.measure.pipeline
 import io.github.oshai.kotlinlogging.KotlinLogging
 import org.opencds.cqf.fhir.cr.measure.common.CqlExpressionValue
 import org.opencds.cqf.fhir.cr.measure.common.FunctionResultEntry
-import org.opencds.cqf.fhir.cr.measure.common.ObservationEntry
 import org.opencds.cqf.fhir.cr.measure.common.PopulationDef
 import org.opencds.cqf.fhir.cr.measure.common.StratifierComponentDef
 import org.opencds.cqf.fhir.cr.measure.common.StratifierDef
 import org.opencds.cqf.fhir.cr.measure.pipeline.MeasureResult.Listed
-import org.opencds.cqf.fhir.cr.measure.pipeline.MeasureResult.ObservedValue
 import org.opencds.cqf.fhir.cr.measure.pipeline.MeasureResult.StratifierResult
 import org.opencds.cqf.fhir.cr.measure.pipeline.MeasureResult.StratumPopulationRow
 import org.opencds.cqf.fhir.cr.measure.pipeline.MeasureResult.StratumRow
@@ -40,10 +38,9 @@ internal class Stratification(private val group: GroupRows, private val values: 
         val populations =
             group.definition.populations.map { population ->
                 val common =
-                    group
-                        .itemsIn(population)
-                        .mapNotNull { it.raw }
-                        .filter { stratumItems != null && it in stratumItems }
+                    group.itemsIn(population).filterNotNull().filter {
+                        stratumItems != null && it in stratumItems
+                    }
                 // The same item can be in the stratum through several subjects, and then counts
                 // once
                 val keys =
@@ -197,7 +194,7 @@ internal class Stratification(private val group: GroupRows, private val values: 
             return StratumPopulationRow(
                 1,
                 emptySet(),
-                observed(observations),
+                observations.map { it.observation },
                 group.listed(emptyList()),
             )
         }
@@ -205,27 +202,21 @@ internal class Stratification(private val group: GroupRows, private val values: 
         val unitItems = units.mapNotNull { it.item }
         // Values that are not about particular items hold for all of the subject's
         val items =
-            if (unitItems.isEmpty()) populationItems
-            else {
-                val retained = populationItems.toHashSet()
-                unitItems.filter { it in retained }
-            }
+            if (unitItems.isEmpty()) populationItems.all
+            else unitItems.filter { it in populationItems.distinct }
         val counted = items.toHashSet()
         return StratumPopulationRow(
             items.size,
             emptySet(),
-            observed(
-                observations.filter {
+            observations
+                .filter {
                     values.isResource(it.inputResource) &&
                         values.itemKey(it.inputResource) in counted
                 }
-            ),
+                .map { it.observation },
             group.listed(items),
         )
     }
-
-    private fun observed(observations: List<ObservationEntry>): List<ObservedValue> =
-        observations.mapNotNull { it.observation }.map(GroupRows::observed)
 
     private companion object {
         val SUBJECT = Unit(null)

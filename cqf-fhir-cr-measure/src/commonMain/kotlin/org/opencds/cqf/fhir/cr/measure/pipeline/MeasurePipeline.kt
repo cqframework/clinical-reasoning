@@ -87,6 +87,17 @@ constructor(
         return aggregate(measures, subjects.asSequence().map { populationsOf(it, measures) })
     }
 
+    /**
+     * The same up to the rows, for whoever stores them or adds them up elsewhere. Adding them to a
+     * [MeasureAccumulator] of each measure's definition gives the same totals as [totals].
+     *
+     * @return for each subject, in their order
+     */
+    fun rows(subjects: Iterable<String>): List<SubjectResult> {
+        val measures = cql.check()
+        return subjects.map { populationsOf(it, measures) }
+    }
+
     /** One subject × every measure. Functions can be called until this returns. */
     private fun populationsOf(subject: String, measures: List<CheckedMeasure>): SubjectResult =
         cql.evaluate(subject, measures) { results ->
@@ -94,7 +105,10 @@ constructor(
             SubjectResult(
                 subject,
                 measures.zip(results.measures) { measure, cql ->
-                    populationsOf(subject, measure.definition, cql)
+                    // Rows can be all that is kept of the measure, so they say what is wrong with
+                    // it
+                    if (measure.error != null) MeasureResult.ofErrors(listOf(measure.error))
+                    else populationsOf(subject, measure.definition, cql)
                 },
             )
         }

@@ -3,6 +3,8 @@ package org.opencds.cqf.fhir.cr.measure.pipeline
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import org.opencds.cqf.fhir.cr.measure.common.CheckedMeasure
+import org.opencds.cqf.fhir.cr.measure.common.EvaluationError
 import org.opencds.cqf.fhir.cr.measure.common.MeasureDef
 import org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType.INITIALPOPULATION
 import org.opencds.cqf.fhir.cr.measure.common.MeasureScoring
@@ -67,6 +69,24 @@ class MeasureAccumulatorTest {
                 emptyList(),
             )
         return MeasureResult(listOf(group), emptyList(), emptyList(), null)
+    }
+
+    /** The other part's count would look like that of the whole cohort. */
+    @Test
+    fun nobodyCountsWhenAnyPartCouldNotUseTheMeasure() {
+        val error = EvaluationError(EvaluationError.Stage.BIND, null, "No terminology")
+        fun failed() = MeasureAccumulator(CheckedMeasure(definition, error))
+        for (merged in
+            listOf(
+                totals().add(perItem).merge(failed()),
+                failed().merge(totals().add(perItem)),
+                totals().add(perItem).add(MeasureResult.ofErrors(listOf(error))),
+            )) {
+            val scored = MeasureScorer.score(merged)
+            assertEquals(0, scored.groups[0].populations[0].count)
+            assertEquals(emptyList(), scored.groups[0].stratifiers[0].strata)
+            assertEquals(listOf(error), scored.errors)
+        }
     }
 
     @Test

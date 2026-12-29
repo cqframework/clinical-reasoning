@@ -59,7 +59,7 @@ internal sealed interface IdentityKey {
  * everything else its own `equals`. The first of several equal elements is kept, and iteration is
  * in the order of insertion.
  */
-open class CqlValueSet<T>() : AbstractMutableSet<T>() {
+class CqlValueSet<T>() : AbstractMutableSet<T>() {
 
     private val elementsByKey = LinkedHashMap<IdentityKey, T>()
 
@@ -67,18 +67,13 @@ open class CqlValueSet<T>() : AbstractMutableSet<T>() {
         addAll(elements)
     }
 
-    /** What decides about equality, for elements that wrap it. */
-    protected open fun identityOf(element: Any?): Any? = element
-
-    private fun keyFor(element: Any?): IdentityKey = IdentityKey.of(identityOf(element))
-
     override val size: Int
         get() = elementsByKey.size
 
     override fun iterator(): MutableIterator<T> = elementsByKey.values.iterator()
 
     override fun add(element: T): Boolean {
-        val key = keyFor(element)
+        val key = IdentityKey.of(element)
         if (elementsByKey.containsKey(key)) {
             return false
         }
@@ -86,13 +81,10 @@ open class CqlValueSet<T>() : AbstractMutableSet<T>() {
         return true
     }
 
-    override fun contains(element: T): Boolean = containsValue(element)
-
-    /** Whether the set has a value, which for wrapped elements doesn't have to be wrapped. */
-    fun containsValue(value: Any?): Boolean = elementsByKey.containsKey(keyFor(value))
+    override fun contains(element: T): Boolean = elementsByKey.containsKey(IdentityKey.of(element))
 
     override fun remove(element: T): Boolean {
-        val key = keyFor(element)
+        val key = IdentityKey.of(element)
         if (!elementsByKey.containsKey(key)) {
             return false
         }
@@ -109,7 +101,7 @@ open class CqlValueSet<T>() : AbstractMutableSet<T>() {
      * of what the other collection is.
      */
     override fun retainAll(elements: Collection<T>): Boolean =
-        elementsByKey.keys.retainAll(elements.mapTo(HashSet()) { keyFor(it) })
+        elementsByKey.keys.retainAll(elements.mapTo(HashSet()) { IdentityKey.of(it) })
 
     /** Overridden for the same reason as [retainAll]. */
     override fun removeAll(elements: Collection<T>): Boolean {
@@ -119,10 +111,4 @@ open class CqlValueSet<T>() : AbstractMutableSet<T>() {
     }
 
     override fun clear() = elementsByKey.clear()
-}
-
-/** A set of [CqlExpressionValue] that identifies elements by what they wrap. */
-internal class CqlExpressionValueSet : CqlValueSet<CqlExpressionValue>() {
-    override fun identityOf(element: Any?): Any? =
-        if (element is CqlExpressionValue) element.raw else element
 }

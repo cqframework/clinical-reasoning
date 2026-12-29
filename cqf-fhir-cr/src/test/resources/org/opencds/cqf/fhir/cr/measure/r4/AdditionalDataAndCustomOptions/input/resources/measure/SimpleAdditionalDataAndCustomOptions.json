@@ -25,7 +25,7 @@
       },
       "criteria": {
         "language": "text/cql-identifier",
-        "expression": "Initial Population"
+        "expression": "Initial Population Boolean"
       }
     } ]
   } ]

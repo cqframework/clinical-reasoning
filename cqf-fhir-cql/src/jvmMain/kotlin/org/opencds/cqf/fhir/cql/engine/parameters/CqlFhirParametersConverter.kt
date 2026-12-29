@@ -299,7 +299,11 @@ class CqlFhirParametersConverter(
     fun toCqlParameters(parameters: Map<kotlin.String, Any?>): MutableMap<kotlin.String, Value?> {
         val parameterMap = mutableMapOf<kotlin.String, Value?>()
         parameters.forEach { (k, v) ->
-            val className = v!!.javaClass.name
+            if (v == null) {
+                parameterMap[k] = null
+                return@forEach
+            }
+            val className = v.javaClass.name
             val value: Value?
             if (v is kotlin.collections.List<*>) {
                 value = List(v.map { value -> this.convertToCqlIfNeeded(value!!) })

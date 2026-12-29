@@ -421,19 +421,6 @@
         "language": "text/cql.identifier",
         "expression": "Numerator"
       }
-    }, {
-      "id": "denominator-exception",
-      "code": {
-        "coding": [ {
-          "system": "http://terminology.hl7.org/CodeSystem/measure-population",
-          "code": "denominator-exception",
-          "display": "Denominator Exception"
-        } ]
-      },
-      "criteria": {
-        "language": "text/cql.identifier",
-        "expression": "Denominator Exception"
-      }
     } ]
   } ]
 }

@@ -68,7 +68,7 @@
           },
           "criteria": {
             "language": "text/cql-identifier",
-            "expression": "Measure Population Exclusion Resource"
+            "expression": "Measure Population Exclusions Resource"
           }
         }
       ]

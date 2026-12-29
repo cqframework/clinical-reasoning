@@ -68,7 +68,7 @@
           },
           "criteria": {
             "language": "text/cql-identifier",
-            "expression": "Measure Population Exclusion Boolean"
+            "expression": "Measure Population Exclusions Boolean"
           }
         },
         {

@@ -37,7 +37,7 @@
           },
           "criteria": {
             "language": "text/cql-identifier",
-            "expression": "initial population"
+            "expression": "initial population resource"
           }
         }
       ],

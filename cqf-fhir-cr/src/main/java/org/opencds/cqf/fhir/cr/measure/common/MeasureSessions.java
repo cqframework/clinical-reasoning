@@ -17,9 +17,13 @@ import org.opencds.cqf.fhir.cql.Engines;
 import org.opencds.cqf.fhir.cql.engine.parameters.CqlFhirParametersConverter;
 import org.opencds.cqf.fhir.cr.measure.common.EvaluationPlan.PlannedMeasure;
 import org.opencds.cqf.fhir.cr.measure.common.EvaluationPlan.PlannedPeriod;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /** Makes plans, and opens sessions for them on an engine. */
 public final class MeasureSessions {
+
+    private static final Logger logger = LoggerFactory.getLogger(MeasureSessions.class);
 
     private MeasureSessions() {}
 
@@ -65,21 +69,52 @@ public final class MeasureSessions {
         var batches = periods.groups().stream()
                 .map(group -> new LibraryBatch(group.libraries(), converter.toCqlParameters(group.parameters())))
                 .toList();
+        // Not a stream's list, because a period can be null
         var reportPeriods = new ArrayList<Interval>();
-        for (var library : libraries) {
-            reportPeriods.add(requested != null ? requested : toInterval(periods.periodOf(library), converter));
+        for (var measure : plan.measures()) {
+            reportPeriods.add(reportPeriod(measure, requested, periods, converter));
         }
         return new MeasureSession(
                 plan, engine, model, ZonedDateTime.parse(plan.evaluationDateTime()), reportPeriods, batches);
     }
 
+    /**
+     * What the measure is evaluated for: its effective period if its CQL has no period to set, and
+     * otherwise what was asked for, or the default of its CQL.
+     */
     @Nullable
-    private static Interval toInterval(@Nullable Object period, CqlFhirParametersConverter converter) {
-        return period != null
-                        && converter.toCqlParameters(Map.of("period", period)).get("period")
-                                instanceof Interval interval
-                ? interval
-                : null;
+    private static Interval reportPeriod(
+            PlannedMeasure measure,
+            @Nullable Interval requested,
+            LibraryPeriods periods,
+            CqlFhirParametersConverter converter) {
+        var library = new VersionedIdentifier().withId(measure.library());
+        var effective = EffectivePeriods.toInterval(measure.definition().effectivePeriod());
+        if (effective != null && periods.isFixed(library)) {
+            if (requested != null && !EffectivePeriods.isSameDays(effective, requested)) {
+                logger.warn(
+                        "Measure {} is evaluated for its effective period, {}, and not for {}, because its CQL has no \"Measurement Period\" parameter",
+                        measure.definition().url(),
+                        effective,
+                        requested);
+            }
+            return effective;
+        }
+        if (requested != null) {
+            return requested;
+        }
+        var period = periods.periodOf(library);
+        return period == null ? null : toInterval(period, converter);
+    }
+
+    private static Interval toInterval(Object period, CqlFhirParametersConverter converter) {
+        var value = converter.toCqlParameters(Map.of("period", period)).get("period");
+        if (value instanceof Interval interval) {
+            return interval;
+        }
+        // Only a parameter of the request can be of another type
+        throw new MeasureValidationException(
+                "The parameter \"Measurement Period\" must be a period, but is: %s".formatted(value), null);
     }
 
     private static PlannedPeriod toPlanned(Interval interval) {

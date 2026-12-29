@@ -1,9 +1,12 @@
 package org.opencds.cqf.fhir.cr.measure.r4;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import ca.uhn.fhir.context.FhirContext;
+import ca.uhn.fhir.rest.server.exceptions.InvalidRequestException;
 import java.nio.charset.StandardCharsets;
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
@@ -23,6 +26,7 @@ import org.hl7.fhir.r4.model.Expression;
 import org.hl7.fhir.r4.model.Library;
 import org.hl7.fhir.r4.model.Measure;
 import org.hl7.fhir.r4.model.MeasureReport;
+import org.hl7.fhir.r4.model.Parameters;
 import org.hl7.fhir.r4.model.Patient;
 import org.hl7.fhir.r4.model.Period;
 import org.hl7.fhir.r4.model.Reference;
@@ -205,6 +209,89 @@ class MeasurePeriodsTest {
         var whole = run.reports(List.of("Patient/0", "Patient/1"));
         assertEquals(canonical(whole), canonical(run.reportsOf(totals)));
         assertEquals(List.of(4, 6), whole.stream().map(r -> count(r.report())).toList());
+    }
+
+    /** The period is written in its CQL, so asking for another cannot change it. */
+    @Test
+    void aMeasureWithoutTheParameterReportsItsEffectivePeriod() {
+        var fixed = """
+                context Patient
+                define private "Measurement period": Interval[@2023-01-01, @2023-12-31]
+                define "Found": [Encounter] E where date from start of E.period in "Measurement period"
+                define function "Year"(encounter Encounter): year from start of "Measurement period"
+                """;
+        var named = "parameter \"Measurement period\" Interval<Date> default Interval[@2023-01-01, @2023-12-31]\n"
+                + fixed.replace("define private \"Measurement period\": Interval[@2023-01-01, @2023-12-31]\n", "");
+        var shared = Shared.WITHOUT_PERIOD;
+        var content = Map.of(
+                "Fixed", header("Fixed") + fixed,
+                "Named", header("Named") + named,
+                "Standard", shared.measure("Standard", "DateTime", year(2023)));
+        for (var requested : Arrays.asList(null, period2022())) {
+            var batch = new Batch(shared, content, List.of("Fixed", "Named", "Standard"));
+            batch.measures.forEach(measure -> measure.getEffectivePeriod()
+                    .setStartElement(new DateTimeType("2023-01-01T00:00:00.000Z"))
+                    .setEndElement(new DateTimeType("2023")));
+            var reports = batch.reports(requested, MeasureEvalType.POPULATION);
+            for (var report : reports.subList(0, 2)) {
+                assertEquals(3, count(report));
+                assertEquals("2023-01-01", report.getPeriod().getStartElement().getValueAsString());
+                assertEquals("2023-12-31", report.getPeriod().getEndElement().getValueAsString());
+                assertFalse(report.hasContained());
+            }
+            // One with the parameter can be evaluated for any period, whatever its effective period
+            var standard = reports.get(2);
+            assertEquals(requested == null ? 3 : 2, count(standard));
+            assertEquals(
+                    requested == null ? 2023 : 2022,
+                    standard.getPeriod()
+                            .getStart()
+                            .toInstant()
+                            .atZone(ZoneOffset.UTC)
+                            .getYear());
+        }
+    }
+
+    /** Its type error would otherwise only be found if the CQL uses the period. */
+    @Test
+    void aRequestedPeriodMustBeAPeriod() {
+        var shared = Shared.WITHOUT_PERIOD;
+        var content = Map.of("Unused", header("Unused") + """
+                parameter "Measurement Period" Interval<DateTime>
+                context Patient
+                define "Found": [Encounter]
+                define function "Year"(encounter Encounter): 1
+                """);
+        var batch = new Batch(shared, content, List.of("Unused"));
+        var parameters = new Parameters().addParameter("Measurement Period", "2022");
+        var plan = batch.service.plan(batch.measures, null, parameters, MeasureEvalType.POPULATION);
+
+        var error = assertThrows(
+                InvalidRequestException.class, () -> batch.service.open(batch.measures, plan, batch.engine));
+        assertEquals("The parameter \"Measurement Period\" must be a period, but is: '2022'", error.getMessage());
+    }
+
+    /** What the measure includes can have the parameter, and then a request matters. */
+    @Test
+    void anIncludedParameterCounts() {
+        var content = Map.of("Including", header("Including") + """
+                include Shared called Shared
+                context Patient
+                define "Found": Shared."In period"
+                define function "Year"(encounter Encounter): 1
+                """);
+        var batch = new Batch(Shared.WITH_PERIOD, content, List.of("Including"));
+        batch.measures
+                .get(0)
+                .getEffectivePeriod()
+                .setStartElement(new DateTimeType("2023"))
+                .setEndElement(new DateTimeType("2023"));
+
+        var report = batch.reports(period2022(), MeasureEvalType.POPULATION).get(0);
+        assertEquals(2, count(report));
+        assertEquals(
+                2022,
+                report.getPeriod().getStart().toInstant().atZone(ZoneOffset.UTC).getYear());
     }
 
     /** The engine keeps the parameters of an earlier request, and what it evaluated with them. */

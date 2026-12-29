@@ -95,9 +95,7 @@ class MultiLibEvalComplexCqlTest {
     }
 
     private static MeasureEvaluationOptions getEvaluationOptions() {
-        return MeasureEvaluationOptions.defaultOptions()
-                .setApplyScoringSetMembership(false)
-                .setEvaluationSettings(getEvaluationSettings());
+        return MeasureEvaluationOptions.defaultOptions().setEvaluationSettings(getEvaluationSettings());
     }
 
     private static EvaluationSettings getEvaluationSettings() {

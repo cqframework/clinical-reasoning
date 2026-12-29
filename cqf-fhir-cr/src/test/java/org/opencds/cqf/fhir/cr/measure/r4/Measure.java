@@ -5,7 +5,6 @@ import static org.opencds.cqf.fhir.test.Resources.getResourcePath;
 
 import ca.uhn.fhir.context.FhirContext;
 import ca.uhn.fhir.repository.IRepository;
-import jakarta.annotation.Nullable;
 import java.nio.file.Path;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -81,12 +80,8 @@ public class Measure {
         }
     }
 
-    public static Given given(@Nullable Boolean applyScoringSetMembership) {
-        return new Given(applyScoringSetMembership);
-    }
-
     public static Given given() {
-        return new Given(true);
+        return new Given();
     }
 
     public static class Given {
@@ -95,15 +90,8 @@ public class Measure {
         private String serverBase;
         private final MeasurePeriodValidator measurePeriodValidator;
 
-        public Given(@Nullable Boolean applyScoringSetMembership) {
+        public Given() {
             this.evaluationOptions = MeasureEvaluationOptions.defaultOptions();
-            if (applyScoringSetMembership != null && !applyScoringSetMembership) {
-                MeasureEvaluationOptions options = MeasureEvaluationOptions.defaultOptions();
-                options.setApplyScoringSetMembership(false);
-                this.evaluationOptions = options;
-            } else {
-                this.evaluationOptions = MeasureEvaluationOptions.defaultOptions();
-            }
 
             this.evaluationOptions
                     .getEvaluationSettings()

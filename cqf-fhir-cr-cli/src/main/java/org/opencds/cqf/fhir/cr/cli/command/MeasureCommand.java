@@ -81,8 +81,7 @@ public class MeasureCommand implements Callable<Integer> {
         var measure = bundle.repository().read(Measure.class, new IdType(args.measureName));
 
         // Create measure processor once
-        R4MeasureProcessor processor = getR4MeasureProcessor(
-                bundle.evaluationSettings(), bundle.repository(), Boolean.parseBoolean(args.applyScoring));
+        R4MeasureProcessor processor = getR4MeasureProcessor(bundle.evaluationSettings(), bundle.repository());
 
         // Parse period dates once
         var start = args.periodStart != null
@@ -179,10 +178,9 @@ public class MeasureCommand implements Callable<Integer> {
 
     @Nonnull
     private static R4MeasureProcessor getR4MeasureProcessor(
-            EvaluationSettings evaluationSettings, IRepository repository, boolean applyScoring) {
+            EvaluationSettings evaluationSettings, IRepository repository) {
 
         MeasureEvaluationOptions evaluationOptions = new MeasureEvaluationOptions();
-        evaluationOptions.setApplyScoringSetMembership(applyScoring);
         evaluationOptions.setEvaluationSettings(evaluationSettings);
 
         return new R4MeasureProcessor(repository, evaluationOptions);

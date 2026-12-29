@@ -59,40 +59,23 @@ public class MeasureEvaluator {
             MeasureEvalType measureEvalType,
             String subjectType,
             String subjectId,
-            CqlEvaluationResult evaluationResult,
-            boolean applyScoring) {
+            CqlEvaluationResult evaluationResult) {
         Objects.requireNonNull(measureDef, "measureDef is a required argument");
         Objects.requireNonNull(subjectId, "subjectIds is a required argument");
 
         return switch (measureEvalType) {
             case PATIENT, SUBJECT ->
                 this.evaluateSubject(
-                        measureDef,
-                        subjectType,
-                        subjectId,
-                        MeasureReportType.INDIVIDUAL,
-                        evaluationResult,
-                        applyScoring);
+                        measureDef, subjectType, subjectId, MeasureReportType.INDIVIDUAL, evaluationResult);
             case SUBJECTLIST ->
                 this.evaluateSubject(
-                        measureDef,
-                        subjectType,
-                        subjectId,
-                        MeasureReportType.SUBJECTLIST,
-                        evaluationResult,
-                        applyScoring);
+                        measureDef, subjectType, subjectId, MeasureReportType.SUBJECTLIST, evaluationResult);
             case PATIENTLIST ->
                 // DSTU3 Only
                 this.evaluateSubject(
-                        measureDef,
-                        subjectType,
-                        subjectId,
-                        MeasureReportType.PATIENTLIST,
-                        evaluationResult,
-                        applyScoring);
+                        measureDef, subjectType, subjectId, MeasureReportType.PATIENTLIST, evaluationResult);
             case POPULATION ->
-                this.evaluateSubject(
-                        measureDef, subjectType, subjectId, MeasureReportType.SUMMARY, evaluationResult, applyScoring);
+                this.evaluateSubject(measureDef, subjectType, subjectId, MeasureReportType.SUMMARY, evaluationResult);
         };
     }
 
@@ -101,11 +84,10 @@ public class MeasureEvaluator {
             String subjectType,
             String subjectId,
             MeasureReportType reportType,
-            CqlEvaluationResult evaluationResult,
-            boolean applyScoring) {
+            CqlEvaluationResult evaluationResult) {
         evaluateSdes(subjectId, measureDef.sdes(), evaluationResult);
         for (GroupDef groupDef : measureDef.groups()) {
-            evaluateGroup(measureDef, groupDef, subjectType, subjectId, reportType, evaluationResult, applyScoring);
+            evaluateGroup(measureDef, groupDef, subjectType, subjectId, reportType, evaluationResult);
         }
         return measureDef;
     }
@@ -239,8 +221,7 @@ public class MeasureEvaluator {
             String subjectType,
             String subjectId,
             MeasureReportType reportType,
-            CqlEvaluationResult evaluationResult,
-            boolean applyScoring) {
+            CqlEvaluationResult evaluationResult) {
         // check populations
         R4MeasureScoringTypePopulations.validateScoringTypePopulations(
                 groupDef.populations().stream().map(PopulationDef::type).toList(), groupDef.measureScoring());
@@ -265,14 +246,12 @@ public class MeasureEvaluator {
         initialPopulation = evaluatePopulationMembership(subjectType, subjectId, initialPopulation, evaluationResult);
         denominator = evaluatePopulationMembership(subjectType, subjectId, denominator, evaluationResult);
         numerator = evaluatePopulationMembership(subjectType, subjectId, numerator, evaluationResult);
-        if (applyScoring) {
-            // remove denominator values not in IP
-            denominator.retainAllResources(subjectId, initialPopulation);
-            denominator.retainAllSubjects(initialPopulation);
-            // remove numerator values if not in Denominator
-            numerator.retainAllSubjects(denominator);
-            numerator.retainAllResources(subjectId, denominator);
-        }
+        // remove denominator values not in IP
+        denominator.retainAllResources(subjectId, initialPopulation);
+        denominator.retainAllSubjects(initialPopulation);
+        // remove numerator values if not in Denominator
+        numerator.retainAllSubjects(denominator);
+        numerator.retainAllResources(subjectId, denominator);
         // Evaluate Exclusions and Exception Populations
         if (denominatorExclusion != null) {
             denominatorExclusion =
@@ -289,7 +268,7 @@ public class MeasureEvaluator {
         // Apply Exclusions and Exceptions
         if (groupDef.isBooleanBasis()) {
             // Remove Subject and Resource Exclusions
-            if (denominatorExclusion != null && applyScoring) {
+            if (denominatorExclusion != null) {
                 // numerator should not include den-exclusions
                 numerator.removeAllSubjects(denominatorExclusion);
 
@@ -297,12 +276,12 @@ public class MeasureEvaluator {
                 denominatorExclusion.retainAllResources(subjectId, denominator);
                 denominatorExclusion.retainAllSubjects(denominator);
             }
-            if (numeratorExclusion != null && applyScoring) {
+            if (numeratorExclusion != null) {
                 // verify results are in Numerator
                 numeratorExclusion.retainAllResources(subjectId, numerator);
                 numeratorExclusion.retainAllSubjects(numerator);
             }
-            if (denominatorException != null && applyScoring) {
+            if (denominatorException != null) {
                 // Remove Subjects Exceptions that are present in Numerator
                 denominatorException.removeAllSubjects(numerator);
                 denominatorException.removeAllResources(subjectId, numerator);
@@ -315,17 +294,17 @@ public class MeasureEvaluator {
             // Remove Only Resource Exclusions
             // * Multiple resources can be from one subject and represented in multiple populations
             // * This is why we only remove resources and not subjects too for `Resource Basis`.
-            if (denominatorExclusion != null && applyScoring) {
+            if (denominatorExclusion != null) {
                 // remove any denominator-exclusion subjects/resources found in Numerator
                 numerator.removeAllResources(subjectId, denominatorExclusion);
                 // verify exclusion results are found in denominator
                 denominatorExclusion.retainAllResources(subjectId, denominator);
             }
-            if (numeratorExclusion != null && applyScoring) {
+            if (numeratorExclusion != null) {
                 // verify exclusion results are found in numerator results, otherwise remove
                 numeratorExclusion.retainAllResources(subjectId, numerator);
             }
-            if (denominatorException != null && applyScoring) {
+            if (denominatorException != null) {
                 // Remove Resource Exceptions that are present in Numerator
                 denominatorException.removeAllResources(subjectId, numerator);
                 // verify exception results are found in denominator
@@ -406,7 +385,6 @@ public class MeasureEvaluator {
             String subjectType,
             String subjectId,
             CqlEvaluationResult evaluationResult,
-            boolean applyScoring,
             MeasureReportType reportType) {
         PopulationDef initialPopulation = groupDef.getSingle(INITIALPOPULATION);
         PopulationDef measurePopulation = groupDef.getSingle(MEASUREPOPULATION);
@@ -419,7 +397,7 @@ public class MeasureEvaluator {
         initialPopulation = evaluatePopulationMembership(subjectType, subjectId, initialPopulation, evaluationResult);
         // Evaluate Population Expressions
         measurePopulation = evaluatePopulationMembership(subjectType, subjectId, measurePopulation, evaluationResult);
-        if (measurePopulation != null && initialPopulation != null && applyScoring) {
+        if (measurePopulation != null && initialPopulation != null) {
             // verify initial-population are in measure-population
             measurePopulation.retainAllResources(subjectId, initialPopulation);
             measurePopulation.retainAllSubjects(initialPopulation);
@@ -428,7 +406,7 @@ public class MeasureEvaluator {
         if (measurePopulationExclusion != null) {
             evaluatePopulationMembership(
                     subjectType, subjectId, groupDef.getSingle(MEASUREPOPULATIONEXCLUSION), evaluationResult);
-            if (applyScoring && measurePopulation != null) {
+            if (measurePopulation != null) {
                 // verify exclusions are in measure-population
                 measurePopulationExclusion.retainAllResources(subjectId, measurePopulation);
                 measurePopulationExclusion.retainAllSubjects(measurePopulation);
@@ -441,7 +419,7 @@ public class MeasureEvaluator {
             // assumes only one population
             evaluatePopulationMembership(
                     subjectType, subjectId, groupDef.getSingle(MEASUREOBSERVATION), evaluationResult, expressionName);
-            if (applyScoring && measurePopulation != null) {
+            if (measurePopulation != null) {
                 // only measureObservations that intersect with measureObservation should be retained
                 retainObservationResourcesInPopulation(subjectId, measurePopulation, measurePopulationObservation);
                 retainObservationSubjectResourcesInPopulation(
@@ -621,8 +599,7 @@ public class MeasureEvaluator {
             String subjectType,
             String subjectId,
             MeasureReportType reportType,
-            CqlEvaluationResult evaluationResult,
-            boolean applyScoring) {
+            CqlEvaluationResult evaluationResult) {
 
         populationBasisValidator.validateGroupPopulations(measureDef, groupDef, evaluationResult);
         populationBasisValidator.validateStratifiers(measureDef, groupDef, evaluationResult);
@@ -632,11 +609,10 @@ public class MeasureEvaluator {
         var scoring = groupDef.measureScoring();
         switch (scoring) {
             case PROPORTION, RATIO:
-                evaluateProportion(groupDef, subjectType, subjectId, reportType, evaluationResult, applyScoring);
+                evaluateProportion(groupDef, subjectType, subjectId, reportType, evaluationResult);
                 break;
             case CONTINUOUSVARIABLE:
-                evaluateContinuousVariable(
-                        groupDef, subjectType, subjectId, evaluationResult, applyScoring, reportType);
+                evaluateContinuousVariable(groupDef, subjectType, subjectId, evaluationResult, reportType);
                 break;
             case COHORT:
                 evaluateCohort(groupDef, subjectType, subjectId, evaluationResult, reportType);

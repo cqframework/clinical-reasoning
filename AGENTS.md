@@ -48,6 +48,8 @@ See the [ARCHITECTURE.md](ARCHITECTURE.md) document for a detailed overview of t
 
 Modules that apply `cqf.kotlin-multiplatform-conventions` use the standard Kotlin Multiplatform layout (`src/commonMain`, `src/jvmMain`, `src/jvmTest`).
 
+`cqf-fhir-cr-measure` also compiles to JavaScript, so its `commonMain` can't use JVM classes. Run its tests on both with `./gradlew :cqf-fhir-cr-measure:allTests`.
+
 ### Code Formatting and Quality
 ```bash
 # Check code formatting (runs in CI on PRs)

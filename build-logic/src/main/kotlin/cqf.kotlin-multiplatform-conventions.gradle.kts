@@ -41,3 +41,34 @@ tasks.withType<Checkstyle>().configureEach {
         enabled = false
     }
 }
+
+// Gradle finds the JVM classes through the module metadata, which Maven doesn't read. For Maven,
+// the
+// main artifact depends on the one that has them.
+plugins.withId("maven-publish") {
+    configure<PublishingExtension> {
+        publications
+            .withType<MavenPublication>()
+            .matching { it.name == "kotlinMultiplatform" }
+            .configureEach {
+                val jvmArtifact = "${project.name}-jvm"
+                pom.withXml {
+                    val root = asElement()
+                    val document = root.ownerDocument
+                    val dependencies =
+                        root.getElementsByTagName("dependencies").item(0)
+                            ?: root.appendChild(document.createElement("dependencies"))
+                    val dependency = dependencies.appendChild(document.createElement("dependency"))
+                    mapOf(
+                            "groupId" to project.group.toString(),
+                            "artifactId" to jvmArtifact,
+                            "version" to project.version.toString(),
+                            "scope" to "compile",
+                        )
+                        .forEach { (name, value) ->
+                            dependency.appendChild(document.createElement(name)).textContent = value
+                        }
+                }
+            }
+    }
+}

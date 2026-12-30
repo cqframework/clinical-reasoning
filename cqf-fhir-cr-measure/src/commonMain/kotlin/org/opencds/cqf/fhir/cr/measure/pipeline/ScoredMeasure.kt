@@ -1,13 +1,13 @@
 package org.opencds.cqf.fhir.cr.measure.pipeline
 
 import kotlin.jvm.JvmName
-import org.opencds.cqf.fhir.cr.measure.core.EvaluationError
-import org.opencds.cqf.fhir.cr.measure.core.GroupDef
-import org.opencds.cqf.fhir.cr.measure.core.MeasureDef
-import org.opencds.cqf.fhir.cr.measure.core.MeasurePopulationType
-import org.opencds.cqf.fhir.cr.measure.core.PopulationDef
-import org.opencds.cqf.fhir.cr.measure.core.SdeDef
-import org.opencds.cqf.fhir.cr.measure.core.StratifierDef
+import org.opencds.cqf.fhir.cr.measure.common.EvaluationError
+import org.opencds.cqf.fhir.cr.measure.common.GroupDef
+import org.opencds.cqf.fhir.cr.measure.common.MeasureDef
+import org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType
+import org.opencds.cqf.fhir.cr.measure.common.PopulationDef
+import org.opencds.cqf.fhir.cr.measure.common.SdeDef
+import org.opencds.cqf.fhir.cr.measure.common.StratifierDef
 import org.opencds.cqf.fhir.cr.measure.pipeline.IndividualDetails.ComplianceDates
 import org.opencds.cqf.fhir.cr.measure.pipeline.MeasureRows.SdeResource
 import org.opencds.cqf.fhir.cr.measure.pipeline.MeasureRows.StratumValue

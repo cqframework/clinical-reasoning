@@ -1,12 +1,12 @@
 package org.opencds.cqf.fhir.cr.measure.pipeline
 
 import org.opencds.cqf.cql.engine.runtime.ClassInstance
-import org.opencds.cqf.fhir.cr.measure.core.CqlExpressionValue
-import org.opencds.cqf.fhir.cr.measure.core.GroupDef
-import org.opencds.cqf.fhir.cr.measure.core.MeasurePopulationType.DATEOFCOMPLIANCE
-import org.opencds.cqf.fhir.cr.measure.core.MeasurePopulationType.MEASUREOBSERVATION
-import org.opencds.cqf.fhir.cr.measure.core.PopulationDef
-import org.opencds.cqf.fhir.cr.measure.core.reference
+import org.opencds.cqf.fhir.cr.measure.common.CqlExpressionValue
+import org.opencds.cqf.fhir.cr.measure.common.GroupDef
+import org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType.DATEOFCOMPLIANCE
+import org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType.MEASUREOBSERVATION
+import org.opencds.cqf.fhir.cr.measure.common.PopulationDef
+import org.opencds.cqf.fhir.cr.measure.common.reference
 
 /**
  * All that is known about one subject in one group: which items count, and what functions returned

@@ -19,8 +19,8 @@ import org.hl7.fhir.r4.model.MeasureReport.MeasureReportStatus;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentMatchers;
 import org.mockito.stubbing.Answer;
-import org.opencds.cqf.fhir.cr.measure.core.CqlValueSet;
-import org.opencds.cqf.fhir.cr.measure.core.MeasurePopulationType;
+import org.opencds.cqf.fhir.cr.measure.common.CqlValueSet;
+import org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType;
 import org.opencds.cqf.fhir.utility.repository.ig.IgRepository;
 
 /**

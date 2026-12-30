@@ -18,7 +18,7 @@ import org.opencds.cqf.fhir.cr.hapi.TestHapiFhirCrPartitionConfig;
 import org.opencds.cqf.fhir.cr.hapi.config.dstu3.CrDstu3Config;
 import org.opencds.cqf.fhir.cr.hapi.config.test.TestCqlProperties;
 import org.opencds.cqf.fhir.cr.hapi.config.test.TestCrConfig;
-import org.opencds.cqf.fhir.cr.measure.core.MeasureEvaluationOptions;
+import org.opencds.cqf.fhir.cr.measure.MeasureEvaluationOptions;
 import org.opencds.cqf.fhir.utility.ValidationProfile;
 import org.opencds.cqf.fhir.utility.client.TerminologyServerClientSettings;
 import org.springframework.context.annotation.Bean;

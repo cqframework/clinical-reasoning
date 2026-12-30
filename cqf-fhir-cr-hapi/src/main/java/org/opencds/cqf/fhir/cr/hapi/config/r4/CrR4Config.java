@@ -46,12 +46,12 @@ import org.opencds.cqf.fhir.cr.hapi.r4.measure.DataRequirementsOperationProvider
 import org.opencds.cqf.fhir.cr.hapi.r4.measure.MeasureOperationsProvider;
 import org.opencds.cqf.fhir.cr.hapi.r4.measure.SubmitDataProvider;
 import org.opencds.cqf.fhir.cr.measure.CareGapsProperties;
+import org.opencds.cqf.fhir.cr.measure.MeasureEvaluationOptions;
 import org.opencds.cqf.fhir.cr.measure.MeasureService;
-import org.opencds.cqf.fhir.cr.measure.core.MeasureEvaluationOptions;
-import org.opencds.cqf.fhir.cr.measure.core.r4.R4MeasureVersion;
 import org.opencds.cqf.fhir.cr.measure.r4.R4CareGapsService;
 import org.opencds.cqf.fhir.cr.measure.r4.R4CollectDataService;
 import org.opencds.cqf.fhir.cr.measure.r4.R4DataRequirementsService;
+import org.opencds.cqf.fhir.cr.measure.r4.R4MeasureVersion;
 import org.opencds.cqf.fhir.cr.measure.r4.R4SubmitDataService;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.ApplicationContext;

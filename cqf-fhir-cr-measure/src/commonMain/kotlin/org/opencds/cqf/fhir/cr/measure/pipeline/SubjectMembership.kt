@@ -1,21 +1,21 @@
 package org.opencds.cqf.fhir.cr.measure.pipeline
 
-import org.opencds.cqf.fhir.cr.measure.core.CqlEvaluationResult
-import org.opencds.cqf.fhir.cr.measure.core.CqlExpressionValue
-import org.opencds.cqf.fhir.cr.measure.core.CqlValueSet
-import org.opencds.cqf.fhir.cr.measure.core.GroupDef
-import org.opencds.cqf.fhir.cr.measure.core.MeasurePopulationType
-import org.opencds.cqf.fhir.cr.measure.core.MeasurePopulationType.DENOMINATOR
-import org.opencds.cqf.fhir.cr.measure.core.MeasurePopulationType.DENOMINATOREXCEPTION
-import org.opencds.cqf.fhir.cr.measure.core.MeasurePopulationType.DENOMINATOREXCLUSION
-import org.opencds.cqf.fhir.cr.measure.core.MeasurePopulationType.INITIALPOPULATION
-import org.opencds.cqf.fhir.cr.measure.core.MeasurePopulationType.MEASUREPOPULATION
-import org.opencds.cqf.fhir.cr.measure.core.MeasurePopulationType.MEASUREPOPULATIONEXCLUSION
-import org.opencds.cqf.fhir.cr.measure.core.MeasurePopulationType.NUMERATOR
-import org.opencds.cqf.fhir.cr.measure.core.MeasurePopulationType.NUMERATOREXCLUSION
-import org.opencds.cqf.fhir.cr.measure.core.MeasureScoring
-import org.opencds.cqf.fhir.cr.measure.core.PopulationDef
-import org.opencds.cqf.fhir.cr.measure.core.ScoringPopulations
+import org.opencds.cqf.fhir.cr.measure.common.CqlEvaluationResult
+import org.opencds.cqf.fhir.cr.measure.common.CqlExpressionValue
+import org.opencds.cqf.fhir.cr.measure.common.CqlValueSet
+import org.opencds.cqf.fhir.cr.measure.common.GroupDef
+import org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType
+import org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType.DENOMINATOR
+import org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType.DENOMINATOREXCEPTION
+import org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType.DENOMINATOREXCLUSION
+import org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType.INITIALPOPULATION
+import org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType.MEASUREPOPULATION
+import org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType.MEASUREPOPULATIONEXCLUSION
+import org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType.NUMERATOR
+import org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType.NUMERATOREXCLUSION
+import org.opencds.cqf.fhir.cr.measure.common.MeasureScoring
+import org.opencds.cqf.fhir.cr.measure.common.PopulationDef
+import org.opencds.cqf.fhir.cr.measure.common.ScoringPopulations
 
 /**
  * Which of a group's populations each of one subject's items counts in. CQL evaluates every

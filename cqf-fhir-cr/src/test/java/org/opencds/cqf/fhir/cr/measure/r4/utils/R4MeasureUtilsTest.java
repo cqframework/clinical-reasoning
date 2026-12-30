@@ -24,11 +24,10 @@ import org.hl7.fhir.r4.model.Measure.MeasureGroupPopulationComponent;
 import org.hl7.fhir.r4.model.MeasureReport.MeasureReportGroupComponent;
 import org.hl7.fhir.r4.model.StringType;
 import org.junit.jupiter.api.Test;
-import org.opencds.cqf.fhir.cr.measure.core.CodeDef;
-import org.opencds.cqf.fhir.cr.measure.core.ContinuousVariableObservationAggregateMethod;
-import org.opencds.cqf.fhir.cr.measure.core.MeasurePopulationType;
-import org.opencds.cqf.fhir.cr.measure.core.MeasureScoring;
-import org.opencds.cqf.fhir.cr.measure.core.r4.utils.R4MeasureUtils;
+import org.opencds.cqf.fhir.cr.measure.common.CodeDef;
+import org.opencds.cqf.fhir.cr.measure.common.ContinuousVariableObservationAggregateMethod;
+import org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType;
+import org.opencds.cqf.fhir.cr.measure.common.MeasureScoring;
 
 class R4MeasureUtilsTest {
 

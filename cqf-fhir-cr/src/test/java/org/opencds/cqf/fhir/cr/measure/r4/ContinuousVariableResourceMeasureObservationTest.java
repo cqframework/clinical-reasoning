@@ -5,8 +5,8 @@ import java.time.Month;
 import java.time.Period;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
-import org.opencds.cqf.fhir.cr.measure.core.ContinuousVariableObservationAggregateMethod;
-import org.opencds.cqf.fhir.cr.measure.core.MeasurePopulationType;
+import org.opencds.cqf.fhir.cr.measure.common.ContinuousVariableObservationAggregateMethod;
+import org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType;
 import org.opencds.cqf.fhir.cr.measure.r4.Measure.Given;
 
 @SuppressWarnings("squid:S2699")

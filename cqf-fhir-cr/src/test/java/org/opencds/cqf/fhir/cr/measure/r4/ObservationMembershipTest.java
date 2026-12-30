@@ -29,11 +29,10 @@ import org.hl7.fhir.r4.model.StringType;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.opencds.cqf.fhir.cql.EvaluationSettings;
+import org.opencds.cqf.fhir.cr.measure.MeasureEvaluationOptions;
 import org.opencds.cqf.fhir.cr.measure.MeasureRequest;
 import org.opencds.cqf.fhir.cr.measure.MeasureService;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureReference;
-import org.opencds.cqf.fhir.cr.measure.core.MeasureEvaluationOptions;
-import org.opencds.cqf.fhir.cr.measure.core.r4.R4MeasureVersion;
 import org.opencds.cqf.fhir.utility.repository.InMemoryFhirRepository;
 
 /**

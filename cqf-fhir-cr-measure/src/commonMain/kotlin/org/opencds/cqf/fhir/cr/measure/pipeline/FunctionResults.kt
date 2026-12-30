@@ -1,6 +1,6 @@
 package org.opencds.cqf.fhir.cr.measure.pipeline
 
-import org.opencds.cqf.fhir.cr.measure.core.PopulationDef
+import org.opencds.cqf.fhir.cr.measure.common.PopulationDef
 
 /** What the functions of one group returned for one subject's items. */
 internal class FunctionResults(

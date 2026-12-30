@@ -1,30 +1,30 @@
 package org.opencds.cqf.fhir.cr.measure.pipeline
 
 import org.opencds.cqf.cql.engine.runtime.ClassInstance
-import org.opencds.cqf.fhir.cr.measure.core.CheckedMeasure
-import org.opencds.cqf.fhir.cr.measure.core.CodeDef
-import org.opencds.cqf.fhir.cr.measure.core.ContinuousVariableObservationAggregateMethod
-import org.opencds.cqf.fhir.cr.measure.core.CqlEvaluationResult
-import org.opencds.cqf.fhir.cr.measure.core.CqlExpressionValue
-import org.opencds.cqf.fhir.cr.measure.core.GroupDef
-import org.opencds.cqf.fhir.cr.measure.core.ItemFunctions
-import org.opencds.cqf.fhir.cr.measure.core.MeasureChecks
-import org.opencds.cqf.fhir.cr.measure.core.MeasureCql
-import org.opencds.cqf.fhir.cr.measure.core.MeasureDef
-import org.opencds.cqf.fhir.cr.measure.core.MeasureEvalType
-import org.opencds.cqf.fhir.cr.measure.core.MeasurePopulationType
-import org.opencds.cqf.fhir.cr.measure.core.MeasureScoring
-import org.opencds.cqf.fhir.cr.measure.core.MeasureStratifierType
-import org.opencds.cqf.fhir.cr.measure.core.PopulationDef
-import org.opencds.cqf.fhir.cr.measure.core.SdeDef
-import org.opencds.cqf.fhir.cr.measure.core.StratifierComponentDef
-import org.opencds.cqf.fhir.cr.measure.core.StratifierDef
-import org.opencds.cqf.fhir.cr.measure.core.SubjectCql
-import org.opencds.cqf.fhir.cr.measure.core.SubjectCqlSource
-import org.opencds.cqf.fhir.cr.measure.core.SupportingEvidenceMode
-import org.opencds.cqf.fhir.cr.measure.core.TestModel
-import org.opencds.cqf.fhir.cr.measure.core.cql
-import org.opencds.cqf.fhir.cr.measure.core.reference
+import org.opencds.cqf.fhir.cr.measure.MeasureStratifierType
+import org.opencds.cqf.fhir.cr.measure.common.CheckedMeasure
+import org.opencds.cqf.fhir.cr.measure.common.CodeDef
+import org.opencds.cqf.fhir.cr.measure.common.ContinuousVariableObservationAggregateMethod
+import org.opencds.cqf.fhir.cr.measure.common.CqlEvaluationResult
+import org.opencds.cqf.fhir.cr.measure.common.CqlExpressionValue
+import org.opencds.cqf.fhir.cr.measure.common.GroupDef
+import org.opencds.cqf.fhir.cr.measure.common.ItemFunctions
+import org.opencds.cqf.fhir.cr.measure.common.MeasureChecks
+import org.opencds.cqf.fhir.cr.measure.common.MeasureCql
+import org.opencds.cqf.fhir.cr.measure.common.MeasureDef
+import org.opencds.cqf.fhir.cr.measure.common.MeasureEvalType
+import org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType
+import org.opencds.cqf.fhir.cr.measure.common.MeasureScoring
+import org.opencds.cqf.fhir.cr.measure.common.PopulationDef
+import org.opencds.cqf.fhir.cr.measure.common.SdeDef
+import org.opencds.cqf.fhir.cr.measure.common.StratifierComponentDef
+import org.opencds.cqf.fhir.cr.measure.common.StratifierDef
+import org.opencds.cqf.fhir.cr.measure.common.SubjectCql
+import org.opencds.cqf.fhir.cr.measure.common.SubjectCqlSource
+import org.opencds.cqf.fhir.cr.measure.common.SupportingEvidenceMode
+import org.opencds.cqf.fhir.cr.measure.common.TestModel
+import org.opencds.cqf.fhir.cr.measure.common.cql
+import org.opencds.cqf.fhir.cr.measure.common.reference
 
 /**
  * A measure of one group, and what CQL returned for some members. [score] takes them through the

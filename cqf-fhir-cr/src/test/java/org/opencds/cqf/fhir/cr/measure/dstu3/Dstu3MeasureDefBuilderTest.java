@@ -14,9 +14,8 @@ import org.hl7.fhir.dstu3.model.Extension;
 import org.hl7.fhir.dstu3.model.Measure;
 import org.hl7.fhir.dstu3.model.StringType;
 import org.junit.jupiter.api.Test;
-import org.opencds.cqf.fhir.cr.measure.core.MeasurePopulationType;
-import org.opencds.cqf.fhir.cr.measure.core.MeasureScoring;
-import org.opencds.cqf.fhir.cr.measure.core.dstu3.Dstu3MeasureDefBuilder;
+import org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType;
+import org.opencds.cqf.fhir.cr.measure.common.MeasureScoring;
 
 class Dstu3MeasureDefBuilderTest {
 

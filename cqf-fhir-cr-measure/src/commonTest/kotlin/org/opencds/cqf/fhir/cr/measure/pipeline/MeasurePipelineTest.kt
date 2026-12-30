@@ -5,19 +5,19 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
-import org.opencds.cqf.fhir.cr.measure.core.ContinuousVariableObservationAggregateMethod.SUM
-import org.opencds.cqf.fhir.cr.measure.core.EvaluationError.Stage
-import org.opencds.cqf.fhir.cr.measure.core.MeasureEvalType
-import org.opencds.cqf.fhir.cr.measure.core.MeasurePopulationType
-import org.opencds.cqf.fhir.cr.measure.core.MeasurePopulationType.DENOMINATOR
-import org.opencds.cqf.fhir.cr.measure.core.MeasurePopulationType.DENOMINATOREXCLUSION
-import org.opencds.cqf.fhir.cr.measure.core.MeasurePopulationType.INITIALPOPULATION
-import org.opencds.cqf.fhir.cr.measure.core.MeasurePopulationType.MEASUREPOPULATION
-import org.opencds.cqf.fhir.cr.measure.core.MeasurePopulationType.MEASUREPOPULATIONEXCLUSION
-import org.opencds.cqf.fhir.cr.measure.core.MeasurePopulationType.NUMERATOR
-import org.opencds.cqf.fhir.cr.measure.core.MeasureScoring
-import org.opencds.cqf.fhir.cr.measure.core.encounter
-import org.opencds.cqf.fhir.cr.measure.core.fhir
+import org.opencds.cqf.fhir.cr.measure.common.ContinuousVariableObservationAggregateMethod.SUM
+import org.opencds.cqf.fhir.cr.measure.common.EvaluationError.Stage
+import org.opencds.cqf.fhir.cr.measure.common.MeasureEvalType
+import org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType
+import org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType.DENOMINATOR
+import org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType.DENOMINATOREXCLUSION
+import org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType.INITIALPOPULATION
+import org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType.MEASUREPOPULATION
+import org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType.MEASUREPOPULATIONEXCLUSION
+import org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType.NUMERATOR
+import org.opencds.cqf.fhir.cr.measure.common.MeasureScoring
+import org.opencds.cqf.fhir.cr.measure.common.encounter
+import org.opencds.cqf.fhir.cr.measure.common.fhir
 
 private val A = encounter("a")
 private val B = encounter("b")

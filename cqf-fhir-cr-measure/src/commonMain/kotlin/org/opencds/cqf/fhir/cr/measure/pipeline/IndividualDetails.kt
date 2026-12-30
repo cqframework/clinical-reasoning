@@ -2,7 +2,7 @@ package org.opencds.cqf.fhir.cr.measure.pipeline
 
 import kotlin.jvm.JvmName
 import org.opencds.cqf.cql.engine.util.Date
-import org.opencds.cqf.fhir.cr.measure.core.JvmSerializable
+import org.opencds.cqf.fhir.cr.measure.common.JvmSerializable
 
 /**
  * What only individual reports show: why a subject is in each population. It is kept apart from the
@@ -22,7 +22,7 @@ data class IndividualDetails(
     /**
      * @param evaluatedReferences the resources that the criteria used
      * @param evidence the results of the population's supporting evidence, in its order, each
-     *   encoded by a [FhirModel][org.opencds.cqf.fhir.cr.measure.core.FhirModel], or null if it
+     *   encoded by a [FhirModel][org.opencds.cqf.fhir.cr.measure.common.FhirModel], or null if it
      *   cannot be shown
      */
     data class PopulationDetails(

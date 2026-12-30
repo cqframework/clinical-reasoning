@@ -12,7 +12,7 @@ import org.opencds.cqf.fhir.benchmark.measure.synthetic.SyntheticRepository;
 import org.opencds.cqf.fhir.cr.measure.MeasureRequest;
 import org.opencds.cqf.fhir.cr.measure.MeasureService;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureReference;
-import org.opencds.cqf.fhir.cr.measure.core.r4.R4MeasureVersion;
+import org.opencds.cqf.fhir.cr.measure.r4.R4MeasureVersion;
 import org.openjdk.jmh.annotations.AuxCounters;
 import org.openjdk.jmh.annotations.Benchmark;
 import org.openjdk.jmh.annotations.BenchmarkMode;

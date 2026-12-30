@@ -1,10 +1,10 @@
 package org.opencds.cqf.fhir.cr.measure.pipeline
 
 import io.github.oshai.kotlinlogging.KotlinLogging
-import org.opencds.cqf.fhir.cr.measure.core.CqlEvaluationResult
-import org.opencds.cqf.fhir.cr.measure.core.EvaluationError
-import org.opencds.cqf.fhir.cr.measure.core.EvaluationError.Stage
-import org.opencds.cqf.fhir.cr.measure.core.MeasureDef
+import org.opencds.cqf.fhir.cr.measure.common.CqlEvaluationResult
+import org.opencds.cqf.fhir.cr.measure.common.EvaluationError
+import org.opencds.cqf.fhir.cr.measure.common.EvaluationError.Stage
+import org.opencds.cqf.fhir.cr.measure.common.MeasureDef
 
 private val logger = KotlinLogging.logger {}
 

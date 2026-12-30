@@ -10,8 +10,8 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
-import org.opencds.cqf.fhir.cr.measure.core.ContinuousVariableObservationAggregateMethod;
-import org.opencds.cqf.fhir.cr.measure.core.MeasurePopulationType;
+import org.opencds.cqf.fhir.cr.measure.common.ContinuousVariableObservationAggregateMethod;
+import org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType;
 import org.opencds.cqf.fhir.cr.measure.pipeline.MeasureRows.StratumValue;
 import org.opencds.cqf.fhir.cr.measure.pipeline.ScoredMeasure;
 

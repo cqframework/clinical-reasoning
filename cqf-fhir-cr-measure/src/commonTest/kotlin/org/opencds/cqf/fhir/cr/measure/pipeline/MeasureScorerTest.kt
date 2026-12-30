@@ -4,17 +4,17 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
-import org.opencds.cqf.fhir.cr.measure.core.ContinuousVariableObservationAggregateMethod
-import org.opencds.cqf.fhir.cr.measure.core.EvaluationError
-import org.opencds.cqf.fhir.cr.measure.core.MeasureEvalType
-import org.opencds.cqf.fhir.cr.measure.core.MeasurePopulationType.DENOMINATOR
-import org.opencds.cqf.fhir.cr.measure.core.MeasurePopulationType.DENOMINATOREXCEPTION
-import org.opencds.cqf.fhir.cr.measure.core.MeasurePopulationType.DENOMINATOREXCLUSION
-import org.opencds.cqf.fhir.cr.measure.core.MeasurePopulationType.INITIALPOPULATION
-import org.opencds.cqf.fhir.cr.measure.core.MeasurePopulationType.MEASUREPOPULATION
-import org.opencds.cqf.fhir.cr.measure.core.MeasurePopulationType.NUMERATOR
-import org.opencds.cqf.fhir.cr.measure.core.MeasurePopulationType.NUMERATOREXCLUSION
-import org.opencds.cqf.fhir.cr.measure.core.MeasureScoring
+import org.opencds.cqf.fhir.cr.measure.common.ContinuousVariableObservationAggregateMethod
+import org.opencds.cqf.fhir.cr.measure.common.EvaluationError
+import org.opencds.cqf.fhir.cr.measure.common.MeasureEvalType
+import org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType.DENOMINATOR
+import org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType.DENOMINATOREXCEPTION
+import org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType.DENOMINATOREXCLUSION
+import org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType.INITIALPOPULATION
+import org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType.MEASUREPOPULATION
+import org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType.NUMERATOR
+import org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType.NUMERATOREXCLUSION
+import org.opencds.cqf.fhir.cr.measure.common.MeasureScoring
 
 class MeasureScorerTest {
 

@@ -27,8 +27,7 @@ import org.mockito.quality.Strictness;
 import org.opencds.cqf.cql.engine.execution.Environment;
 import org.opencds.cqf.cql.engine.terminology.TerminologyProvider;
 import org.opencds.cqf.cql.engine.terminology.ValueSetInfo;
-import org.opencds.cqf.fhir.cr.measure.core.MeasureChecks;
-import org.opencds.cqf.fhir.cr.measure.core.r4.R4MeasureVersion;
+import org.opencds.cqf.fhir.cr.measure.r4.R4MeasureVersion;
 
 /** What {@link MeasureChecks} finds wrong with libraries. */
 @ExtendWith(MockitoExtension.class)

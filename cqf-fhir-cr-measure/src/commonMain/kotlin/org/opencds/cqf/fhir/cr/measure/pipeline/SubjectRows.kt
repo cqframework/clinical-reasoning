@@ -1,9 +1,9 @@
 package org.opencds.cqf.fhir.cr.measure.pipeline
 
 import kotlin.jvm.JvmName
-import org.opencds.cqf.fhir.cr.measure.core.EvaluationError
-import org.opencds.cqf.fhir.cr.measure.core.JvmSerializable
-import org.opencds.cqf.fhir.cr.measure.core.MeasurePopulationType
+import org.opencds.cqf.fhir.cr.measure.common.EvaluationError
+import org.opencds.cqf.fhir.cr.measure.common.JvmSerializable
+import org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType
 
 /**
  * One subject's rows.

@@ -12,7 +12,7 @@ import java.util.stream.Collectors;
 import org.hl7.fhir.r4.model.Extension;
 import org.hl7.fhir.r4.model.MeasureReport;
 import org.junit.jupiter.api.Test;
-import org.opencds.cqf.fhir.cr.measure.core.SupportingEvidenceMode;
+import org.opencds.cqf.fhir.cr.measure.common.SupportingEvidenceMode;
 import org.opencds.cqf.fhir.cr.measure.r4.Measure.Given;
 
 /**

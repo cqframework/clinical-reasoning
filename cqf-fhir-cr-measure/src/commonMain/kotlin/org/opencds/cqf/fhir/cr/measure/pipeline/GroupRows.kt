@@ -1,7 +1,7 @@
 package org.opencds.cqf.fhir.cr.measure.pipeline
 
-import org.opencds.cqf.fhir.cr.measure.core.EvaluationError.Stage
-import org.opencds.cqf.fhir.cr.measure.core.PopulationDef
+import org.opencds.cqf.fhir.cr.measure.common.EvaluationError.Stage
+import org.opencds.cqf.fhir.cr.measure.common.PopulationDef
 import org.opencds.cqf.fhir.cr.measure.pipeline.MeasureRows.GroupResult
 import org.opencds.cqf.fhir.cr.measure.pipeline.MeasureRows.ItemRow
 import org.opencds.cqf.fhir.cr.measure.pipeline.MeasureRows.Listed

@@ -1,9 +1,9 @@
 package org.opencds.cqf.fhir.cr.measure.pipeline
 
-import org.opencds.cqf.fhir.cr.measure.core.CqlExpressionValue
-import org.opencds.cqf.fhir.cr.measure.core.EvaluationError.Stage
-import org.opencds.cqf.fhir.cr.measure.core.SdeDef
-import org.opencds.cqf.fhir.cr.measure.core.reference
+import org.opencds.cqf.fhir.cr.measure.common.CqlExpressionValue
+import org.opencds.cqf.fhir.cr.measure.common.EvaluationError.Stage
+import org.opencds.cqf.fhir.cr.measure.common.SdeDef
+import org.opencds.cqf.fhir.cr.measure.common.reference
 import org.opencds.cqf.fhir.cr.measure.pipeline.FhirValues.Described
 import org.opencds.cqf.fhir.cr.measure.pipeline.MeasureRows.SdeResource
 import org.opencds.cqf.fhir.cr.measure.pipeline.MeasureRows.SdeRow

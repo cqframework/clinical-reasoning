@@ -1,14 +1,14 @@
 package org.opencds.cqf.fhir.cr.measure.pipeline
 
 import kotlin.jvm.JvmName
-import org.opencds.cqf.fhir.cr.measure.core.CheckedMeasure
-import org.opencds.cqf.fhir.cr.measure.core.EvaluationError
-import org.opencds.cqf.fhir.cr.measure.core.GroupDef
-import org.opencds.cqf.fhir.cr.measure.core.JvmSerializable
-import org.opencds.cqf.fhir.cr.measure.core.MeasureDef
-import org.opencds.cqf.fhir.cr.measure.core.MeasurePopulationType.MEASUREOBSERVATION
-import org.opencds.cqf.fhir.cr.measure.core.PopulationDef
-import org.opencds.cqf.fhir.cr.measure.core.StratifierDef
+import org.opencds.cqf.fhir.cr.measure.common.CheckedMeasure
+import org.opencds.cqf.fhir.cr.measure.common.EvaluationError
+import org.opencds.cqf.fhir.cr.measure.common.GroupDef
+import org.opencds.cqf.fhir.cr.measure.common.JvmSerializable
+import org.opencds.cqf.fhir.cr.measure.common.MeasureDef
+import org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType.MEASUREOBSERVATION
+import org.opencds.cqf.fhir.cr.measure.common.PopulationDef
+import org.opencds.cqf.fhir.cr.measure.common.StratifierDef
 import org.opencds.cqf.fhir.cr.measure.pipeline.MeasureRows.GroupResult
 import org.opencds.cqf.fhir.cr.measure.pipeline.MeasureRows.Listed
 import org.opencds.cqf.fhir.cr.measure.pipeline.MeasureRows.SdeResource

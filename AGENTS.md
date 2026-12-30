@@ -130,13 +130,16 @@ mkdocs serve  # Browse at http://127.0.0.1:8000/
 
 ## Code for humans
 
+The [Coding Values](ARCHITECTURE.md#coding-values) say how to design. These rules are about how the code reads:
+
 - Write the cases the way you would say them. "For an individual report, score each subject. Otherwise, score them all together" is an `if` with two branches. Do not reshape data so that two cases fit one path.
 - Ask a question once. If the same condition is checked twice in a function, split the function at that condition.
 - Share the work, not the control flow. When two branches do the same thing, move that into a function that both call. Look for an existing one first.
 - One step per line. Name an intermediate result if the line would otherwise evaluate, convert and pass on.
+- Consider private extension functions where they avoid deeply nested calls. `measures.totalsFor(subjects).scored()` reads in the order that it happens, unlike `score(totals(subjects, measures))`. Give them names from the domain: `add` on a list of totals looks like it adds to the list.
 - Name things by their role. A callback is a `consumer`, not `scored`. A reader should not have to look up a type to know what an argument is for.
 - Treat an explaining comment as a warning. If it says what the code does, rewrite the code. Keep comments that say why, such as a constraint or an order that matters.
-- Prefer the plain construct. Use a sequence, a scope function or a generic helper only if the code is easier to explain with it.
+- Prefer the plain construct. Use a sequence, a scope function or a generic helper only if the code is easier to explain with it. Add a type if it removes a check, a `!!` or a placeholder value.
 - Before finishing, have a sub-agent with only the changed file explain each main function in a sentence or two. Rewrite what it gets wrong, or can only explain by tracing values.
 
 For example, this puts a single subject in a list so that both kinds of report fit one loop. The reader has to undo that, and the condition is still checked twice:
@@ -154,16 +157,16 @@ for (cohort in cohorts) {
 }
 ```
 
-This says the same as two cases. The inner loop is now the function `totals`, which other callers use too:
+This says the same as two cases. The inner loop is now the extension function `totalsFor`, which other callers use too:
 
 ```kotlin
 if (evalType.isIndividual) {
     for (subject in subjects) {
-        val scores = score(totals(listOf(subject), measures))
+        val scores = measures.totalsFor(listOf(subject)).scored()
         consumer.accept(subject, scores)
     }
 } else {
-    val scores = score(totals(subjects, measures))
+    val scores = measures.totalsFor(subjects).scored()
     consumer.accept(null, scores)
 }
 ```

@@ -138,7 +138,7 @@ mkdocs serve  # Browse at http://127.0.0.1:8000/
 ### Docs for humans
 
 - Name the reader and what they need to do before drafting.
-- Start with what this is, why it exists, and one diagram.
+- Start with what this is, why it exists, and one diagram. Use more diagrams later in the doc where they help.
 - One document type per file: tutorial, how-to, reference, or explanation.
 - Use Simple Technical English: short sentences, one idea each.
 - Use names from the code. Define any other term on first use.

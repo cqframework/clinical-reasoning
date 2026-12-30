@@ -19,11 +19,11 @@ import org.hl7.fhir.r4.model.Measure.MeasureGroupComponent;
 import org.hl7.fhir.r4.model.Measure.MeasureGroupPopulationComponent;
 import org.hl7.fhir.r4.model.MeasureReport.MeasureReportGroupComponent;
 import org.hl7.fhir.r4.model.Type;
+import org.opencds.cqf.fhir.cr.measure.constant.MeasureConstants;
 import org.opencds.cqf.fhir.cr.measure.core.CodeDef;
 import org.opencds.cqf.fhir.cr.measure.core.ContinuousVariableObservationAggregateMethod;
 import org.opencds.cqf.fhir.cr.measure.core.MeasurePopulationType;
 import org.opencds.cqf.fhir.cr.measure.core.MeasureScoring;
-import org.opencds.cqf.fhir.cr.measure.constant.MeasureConstants;
 
 /**
  * Utility class for extracting data from R4 FHIR Measure resources.

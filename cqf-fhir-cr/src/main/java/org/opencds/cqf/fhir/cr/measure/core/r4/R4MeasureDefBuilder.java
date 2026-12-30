@@ -1,6 +1,5 @@
 package org.opencds.cqf.fhir.cr.measure.core.r4;
 
-import static org.opencds.cqf.fhir.cr.measure.core.MeasurePopulationType.DATEOFCOMPLIANCE;
 import static org.opencds.cqf.fhir.cr.measure.constant.MeasureConstants.CQFM_CARE_GAP_DATE_OF_COMPLIANCE_EXT_URL;
 import static org.opencds.cqf.fhir.cr.measure.constant.MeasureConstants.EXT_CQFM_CRITERIA_REFERENCE;
 import static org.opencds.cqf.fhir.cr.measure.constant.MeasureConstants.EXT_CQF_EXPRESSION_CODE;
@@ -8,6 +7,7 @@ import static org.opencds.cqf.fhir.cr.measure.constant.MeasureConstants.EXT_SUPP
 import static org.opencds.cqf.fhir.cr.measure.constant.MeasureReportConstants.EXT_SUPPORTING_EVIDENCE_URL;
 import static org.opencds.cqf.fhir.cr.measure.constant.MeasureReportConstants.RISK_ADJUSTMENT_USAGE_CODE;
 import static org.opencds.cqf.fhir.cr.measure.constant.MeasureReportConstants.SDE_USAGE_CODE;
+import static org.opencds.cqf.fhir.cr.measure.core.MeasurePopulationType.DATEOFCOMPLIANCE;
 import static org.opencds.cqf.fhir.cr.measure.core.r4.utils.R4MeasureUtils.isBooleanPopulationBasis;
 
 import ca.uhn.fhir.rest.server.exceptions.InvalidRequestException;
@@ -32,7 +32,7 @@ import org.hl7.fhir.r4.model.Measure.MeasureGroupStratifierComponent;
 import org.hl7.fhir.r4.model.Measure.MeasureGroupStratifierComponentComponent;
 import org.hl7.fhir.r4.model.Measure.MeasureSupplementalDataComponent;
 import org.hl7.fhir.r4.model.Resource;
-import org.opencds.cqf.fhir.cr.measure.core.MeasureStratifierType;
+import org.opencds.cqf.fhir.cr.measure.constant.MeasureConstants;
 import org.opencds.cqf.fhir.cr.measure.core.CodeDef;
 import org.opencds.cqf.fhir.cr.measure.core.ConceptDef;
 import org.opencds.cqf.fhir.cr.measure.core.ContinuousVariableObservationAggregateMethod;
@@ -41,13 +41,14 @@ import org.opencds.cqf.fhir.cr.measure.core.InvalidMeasureDefinitionException;
 import org.opencds.cqf.fhir.cr.measure.core.MeasureDef;
 import org.opencds.cqf.fhir.cr.measure.core.MeasureDefBuilder;
 import org.opencds.cqf.fhir.cr.measure.core.MeasurePopulationType;
+import org.opencds.cqf.fhir.cr.measure.core.MeasureRequests;
 import org.opencds.cqf.fhir.cr.measure.core.MeasureScoring;
+import org.opencds.cqf.fhir.cr.measure.core.MeasureStratifierType;
 import org.opencds.cqf.fhir.cr.measure.core.PopulationDef;
 import org.opencds.cqf.fhir.cr.measure.core.SdeDef;
 import org.opencds.cqf.fhir.cr.measure.core.StratifierComponentDef;
 import org.opencds.cqf.fhir.cr.measure.core.StratifierDef;
 import org.opencds.cqf.fhir.cr.measure.core.SupportingEvidenceDef;
-import org.opencds.cqf.fhir.cr.measure.constant.MeasureConstants;
 import org.opencds.cqf.fhir.cr.measure.core.r4.utils.R4MeasureUtils;
 
 @SuppressWarnings("squid:S1135")
@@ -74,7 +75,11 @@ public class R4MeasureDefBuilder implements MeasureDefBuilder<Measure> {
 
         return new MeasureDef(
                 // We don't need either the version of the "Measure" qualifier here
-                measure.getIdElement(), measure.getUrl(), measure.getVersion(), groups, getSdeDefs(measure));
+                measure.getIdElement().toUnqualifiedVersionless().getValue(),
+                measure.getUrl(),
+                measure.getVersion(),
+                groups,
+                getSdeDefs(measure));
     }
 
     private GroupDef buildGroupDef(
@@ -135,13 +140,13 @@ public class R4MeasureDefBuilder implements MeasureDefBuilder<Measure> {
                 throw new InvalidRequestException("Extension does not contain valueExpression");
             }
 
-            supportingEvidenceDefs.add(new SupportingEvidenceDef(
+            supportingEvidenceDefs.add(MeasureRequests.checked(() -> new SupportingEvidenceDef(
                     expressionValue.getExpression(),
                     EXT_SUPPORTING_EVIDENCE_URL,
                     expressionValue.getDescription(),
                     expressionValue.getName(),
                     expressionValue.getLanguage(),
-                    extractConceptDefFromExpression(expressionValue)));
+                    extractConceptDefFromExpression(expressionValue))));
         }
 
         return supportingEvidenceDefs;

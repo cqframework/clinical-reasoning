@@ -10,6 +10,7 @@ plugins {
 
 dependencies {
     api(project(":cqf-fhir-cql"))
+    api(project(":cqf-fhir-cr-measure"))
     api(project(":cqf-fhir-utility"))
 
     // Test dependencies

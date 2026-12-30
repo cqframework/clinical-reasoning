@@ -28,9 +28,9 @@ import org.opencds.cqf.cql.engine.runtime.ClassInstance;
 import org.opencds.cqf.cql.engine.runtime.Code;
 import org.opencds.cqf.cql.engine.runtime.Value;
 import org.opencds.cqf.fhir.cql.Engines;
-import org.opencds.cqf.fhir.cr.measure.core.BaseHapiFhirModel;
-import org.opencds.cqf.fhir.cr.measure.core.CqlValueSet;
-import org.opencds.cqf.fhir.cr.measure.core.SupportingEvidenceDef;
+import org.opencds.cqf.fhir.cr.measure.common.BaseHapiFhirModel;
+import org.opencds.cqf.fhir.cr.measure.common.CqlValueSet;
+import org.opencds.cqf.fhir.cr.measure.common.SupportingEvidenceDef;
 
 /**
  * The pipeline reads FHIR values as CQL evaluation makes them, without a FHIR library, and its own

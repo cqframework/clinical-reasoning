@@ -3,9 +3,9 @@ package org.opencds.cqf.fhir.cr.measure.pipeline
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
-import org.opencds.cqf.fhir.cr.measure.core.CqlEvaluationResult
-import org.opencds.cqf.fhir.cr.measure.core.CqlExpressionValue
-import org.opencds.cqf.fhir.cr.measure.core.cql
+import org.opencds.cqf.fhir.cr.measure.common.CqlEvaluationResult
+import org.opencds.cqf.fhir.cr.measure.common.CqlExpressionValue
+import org.opencds.cqf.fhir.cr.measure.common.cql
 
 /** Which items the results of criteria stand for. */
 class SubjectMembershipTest {

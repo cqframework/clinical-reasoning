@@ -1,7 +1,7 @@
 package org.opencds.cqf.fhir.cr.measure.constant;
 
 import java.sql.Date;
-import org.opencds.cqf.fhir.cr.measure.core.SupportingEvidenceDef;
+import org.opencds.cqf.fhir.cr.measure.common.SupportingEvidenceDef;
 
 /*
 constants used on MeasureReport resources

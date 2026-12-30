@@ -2,12 +2,12 @@ package org.opencds.cqf.fhir.cr.measure.pipeline
 
 import org.cqframework.cql.shared.BigDecimal
 import org.cqframework.cql.shared.ZERO
-import org.opencds.cqf.fhir.cr.measure.core.ContinuousVariableObservationAggregateMethod
-import org.opencds.cqf.fhir.cr.measure.core.JvmSerializable
-import org.opencds.cqf.fhir.cr.measure.core.MeasureScoreCalculator
-import org.opencds.cqf.fhir.cr.measure.core.MeasureScoreCalculator.larger
-import org.opencds.cqf.fhir.cr.measure.core.MeasureScoreCalculator.smaller
-import org.opencds.cqf.fhir.cr.measure.core.MeasureScoreCalculator.toDecimal
+import org.opencds.cqf.fhir.cr.measure.common.ContinuousVariableObservationAggregateMethod
+import org.opencds.cqf.fhir.cr.measure.common.JvmSerializable
+import org.opencds.cqf.fhir.cr.measure.common.MeasureScoreCalculator
+import org.opencds.cqf.fhir.cr.measure.common.MeasureScoreCalculator.larger
+import org.opencds.cqf.fhir.cr.measure.common.MeasureScoreCalculator.smaller
+import org.opencds.cqf.fhir.cr.measure.common.MeasureScoreCalculator.toDecimal
 
 /**
  * Running totals of an observation, enough for its aggregate method. Only a median needs the values

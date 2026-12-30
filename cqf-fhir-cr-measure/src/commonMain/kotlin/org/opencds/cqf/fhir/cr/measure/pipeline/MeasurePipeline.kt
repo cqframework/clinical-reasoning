@@ -2,16 +2,16 @@ package org.opencds.cqf.fhir.cr.measure.pipeline
 
 import kotlin.jvm.JvmOverloads
 import kotlin.jvm.JvmStatic
-import org.opencds.cqf.fhir.cr.measure.core.CheckedMeasure
-import org.opencds.cqf.fhir.cr.measure.core.EvaluationError.Stage
-import org.opencds.cqf.fhir.cr.measure.core.FhirModel
-import org.opencds.cqf.fhir.cr.measure.core.GroupDef
-import org.opencds.cqf.fhir.cr.measure.core.ItemFunctions
-import org.opencds.cqf.fhir.cr.measure.core.MeasureCql
-import org.opencds.cqf.fhir.cr.measure.core.MeasureEvalType
-import org.opencds.cqf.fhir.cr.measure.core.SubjectCql
-import org.opencds.cqf.fhir.cr.measure.core.SubjectCqlSource
-import org.opencds.cqf.fhir.cr.measure.core.SupportingEvidenceMode
+import org.opencds.cqf.fhir.cr.measure.common.CheckedMeasure
+import org.opencds.cqf.fhir.cr.measure.common.EvaluationError.Stage
+import org.opencds.cqf.fhir.cr.measure.common.FhirModel
+import org.opencds.cqf.fhir.cr.measure.common.GroupDef
+import org.opencds.cqf.fhir.cr.measure.common.ItemFunctions
+import org.opencds.cqf.fhir.cr.measure.common.MeasureCql
+import org.opencds.cqf.fhir.cr.measure.common.MeasureEvalType
+import org.opencds.cqf.fhir.cr.measure.common.SubjectCql
+import org.opencds.cqf.fhir.cr.measure.common.SubjectCqlSource
+import org.opencds.cqf.fhir.cr.measure.common.SupportingEvidenceMode
 
 /**
  * Measure evaluation from end to end:

@@ -26,11 +26,10 @@ import org.opencds.cqf.cql.engine.data.DataProvider;
 import org.opencds.cqf.fhir.cql.CqlEngineFactory;
 import org.opencds.cqf.fhir.cql.KnowledgeEnvironment;
 import org.opencds.cqf.fhir.cql.SubjectDataSource;
+import org.opencds.cqf.fhir.cr.measure.MeasureEvaluationOptions;
 import org.opencds.cqf.fhir.cr.measure.MeasureService;
-import org.opencds.cqf.fhir.cr.measure.core.EvaluationPlan;
-import org.opencds.cqf.fhir.cr.measure.core.MeasureEvalType;
-import org.opencds.cqf.fhir.cr.measure.core.MeasureEvaluationOptions;
-import org.opencds.cqf.fhir.cr.measure.core.r4.R4MeasureVersion;
+import org.opencds.cqf.fhir.cr.measure.common.EvaluationPlan;
+import org.opencds.cqf.fhir.cr.measure.common.MeasureEvalType;
 import org.opencds.cqf.fhir.utility.repository.InMemoryFhirRepository;
 
 /**

@@ -18,9 +18,8 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
-import org.opencds.cqf.fhir.cr.measure.core.MeasureEvaluationOptions;
-import org.opencds.cqf.fhir.cr.measure.core.dstu3.Dstu3MeasureVersion;
-import org.opencds.cqf.fhir.cr.measure.core.r4.R4MeasureVersion;
+import org.opencds.cqf.fhir.cr.measure.dstu3.Dstu3MeasureVersion;
+import org.opencds.cqf.fhir.cr.measure.r4.R4MeasureVersion;
 import org.opencds.cqf.fhir.utility.repository.ig.IgRepository;
 import org.opencds.cqf.fhir.utility.search.Searches;
 

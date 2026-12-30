@@ -2,7 +2,7 @@ package org.opencds.cqf.fhir.cr.measure.r4;
 
 import org.hl7.fhir.r4.model.Quantity;
 import org.opencds.cqf.fhir.cr.measure.common.ContinuousVariableObservationConverter;
-import org.opencds.cqf.fhir.cr.measure.core.QuantityDef;
+import org.opencds.cqf.fhir.cr.measure.common.QuantityDef;
 
 // Updated by Claude Sonnet 4.5 on 2025-12-02
 /**

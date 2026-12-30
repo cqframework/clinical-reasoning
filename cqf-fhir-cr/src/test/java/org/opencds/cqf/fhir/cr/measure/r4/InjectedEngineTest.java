@@ -9,11 +9,10 @@ import org.hl7.fhir.r4.model.IdType;
 import org.junit.jupiter.api.Test;
 import org.opencds.cqf.cql.engine.data.DataProvider;
 import org.opencds.cqf.fhir.cql.RepositoryEngineFactoryProvider;
+import org.opencds.cqf.fhir.cr.measure.MeasureEvaluationOptions;
 import org.opencds.cqf.fhir.cr.measure.MeasureRequest;
 import org.opencds.cqf.fhir.cr.measure.MeasureService;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureReference;
-import org.opencds.cqf.fhir.cr.measure.core.MeasureEvaluationOptions;
-import org.opencds.cqf.fhir.cr.measure.core.r4.R4MeasureVersion;
 
 /** The measure services use the engines they are given. */
 class InjectedEngineTest {

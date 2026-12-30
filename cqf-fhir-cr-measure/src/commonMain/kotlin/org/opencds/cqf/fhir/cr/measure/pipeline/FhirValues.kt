@@ -7,16 +7,16 @@ import org.opencds.cqf.cql.engine.runtime.Decimal
 import org.opencds.cqf.cql.engine.runtime.Integer
 import org.opencds.cqf.cql.engine.runtime.Long as CqlLong
 import org.opencds.cqf.cql.engine.runtime.String as CqlString
-import org.opencds.cqf.fhir.cr.measure.core.FhirModel
-import org.opencds.cqf.fhir.cr.measure.core.MeasureValidationException
-import org.opencds.cqf.fhir.cr.measure.core.ResultTypes
-import org.opencds.cqf.fhir.cr.measure.core.firstOf
-import org.opencds.cqf.fhir.cr.measure.core.isFhirPrimitive
-import org.opencds.cqf.fhir.cr.measure.core.isFhirType
-import org.opencds.cqf.fhir.cr.measure.core.primitiveText
-import org.opencds.cqf.fhir.cr.measure.core.reference
-import org.opencds.cqf.fhir.cr.measure.core.textOf
-import org.opencds.cqf.fhir.cr.measure.core.typeName
+import org.opencds.cqf.fhir.cr.measure.common.FhirModel
+import org.opencds.cqf.fhir.cr.measure.common.MeasureValidationException
+import org.opencds.cqf.fhir.cr.measure.common.ResultTypes
+import org.opencds.cqf.fhir.cr.measure.common.firstOf
+import org.opencds.cqf.fhir.cr.measure.common.isFhirPrimitive
+import org.opencds.cqf.fhir.cr.measure.common.isFhirType
+import org.opencds.cqf.fhir.cr.measure.common.primitiveText
+import org.opencds.cqf.fhir.cr.measure.common.reference
+import org.opencds.cqf.fhir.cr.measure.common.textOf
+import org.opencds.cqf.fhir.cr.measure.common.typeName
 
 /**
  * Reduces CQL results to the keys and text that rows hold. After this nothing in the pipeline

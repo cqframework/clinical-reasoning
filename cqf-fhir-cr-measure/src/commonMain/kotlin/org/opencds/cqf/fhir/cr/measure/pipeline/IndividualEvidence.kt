@@ -5,13 +5,13 @@ import org.opencds.cqf.cql.engine.runtime.DateTime
 import org.opencds.cqf.cql.engine.runtime.Interval
 import org.opencds.cqf.cql.engine.runtime.Value
 import org.opencds.cqf.cql.engine.util.Date
-import org.opencds.cqf.fhir.cr.measure.core.EvaluationError.Stage
-import org.opencds.cqf.fhir.cr.measure.core.MeasurePopulationType.DATEOFCOMPLIANCE
-import org.opencds.cqf.fhir.cr.measure.core.MeasureValidationException
-import org.opencds.cqf.fhir.cr.measure.core.PopulationDef
-import org.opencds.cqf.fhir.cr.measure.core.SupportingEvidenceDef
-import org.opencds.cqf.fhir.cr.measure.core.SupportingEvidenceMode
-import org.opencds.cqf.fhir.cr.measure.core.SupportingEvidenceValueFilter
+import org.opencds.cqf.fhir.cr.measure.common.EvaluationError.Stage
+import org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType.DATEOFCOMPLIANCE
+import org.opencds.cqf.fhir.cr.measure.common.MeasureValidationException
+import org.opencds.cqf.fhir.cr.measure.common.PopulationDef
+import org.opencds.cqf.fhir.cr.measure.common.SupportingEvidenceDef
+import org.opencds.cqf.fhir.cr.measure.common.SupportingEvidenceMode
+import org.opencds.cqf.fhir.cr.measure.common.SupportingEvidenceValueFilter
 import org.opencds.cqf.fhir.cr.measure.pipeline.IndividualDetails.ComplianceDates
 import org.opencds.cqf.fhir.cr.measure.pipeline.IndividualDetails.PopulationDetails
 

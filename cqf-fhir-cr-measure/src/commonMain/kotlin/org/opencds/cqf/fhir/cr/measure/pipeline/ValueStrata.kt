@@ -1,8 +1,8 @@
 package org.opencds.cqf.fhir.cr.measure.pipeline
 
 import io.github.oshai.kotlinlogging.KotlinLogging
-import org.opencds.cqf.fhir.cr.measure.core.StratifierComponentDef
-import org.opencds.cqf.fhir.cr.measure.core.StratifierDef
+import org.opencds.cqf.fhir.cr.measure.common.StratifierComponentDef
+import org.opencds.cqf.fhir.cr.measure.common.StratifierDef
 import org.opencds.cqf.fhir.cr.measure.pipeline.FunctionResults.ItemValue
 import org.opencds.cqf.fhir.cr.measure.pipeline.MeasureRows.StratumValue
 

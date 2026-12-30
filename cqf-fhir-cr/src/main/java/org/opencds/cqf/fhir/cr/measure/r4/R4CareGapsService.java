@@ -8,8 +8,8 @@ import org.hl7.fhir.r4.model.Parameters;
 import org.opencds.cqf.fhir.cql.EngineFactoryProvider;
 import org.opencds.cqf.fhir.cql.RepositoryEngineFactoryProvider;
 import org.opencds.cqf.fhir.cr.measure.CareGapsProperties;
+import org.opencds.cqf.fhir.cr.measure.MeasureEvaluationOptions;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureReference;
-import org.opencds.cqf.fhir.cr.measure.core.MeasureEvaluationOptions;
 
 /**
  * Care Gap service that processes and produces care-gaps report as a result

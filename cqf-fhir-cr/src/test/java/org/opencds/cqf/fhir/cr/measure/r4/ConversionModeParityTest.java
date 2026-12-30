@@ -12,7 +12,7 @@ import org.opencds.cqf.fhir.cql.engine.retrieve.RetrieveSettings.CONVERSION_MODE
 import org.opencds.cqf.fhir.cql.engine.retrieve.RetrieveSettings.SEARCH_FILTER_MODE;
 import org.opencds.cqf.fhir.cql.engine.retrieve.RetrieveSettings.TERMINOLOGY_FILTER_MODE;
 import org.opencds.cqf.fhir.cql.engine.terminology.TerminologySettings.VALUESET_EXPANSION_MODE;
-import org.opencds.cqf.fhir.cr.measure.core.MeasureEvaluationOptions;
+import org.opencds.cqf.fhir.cr.measure.MeasureEvaluationOptions;
 
 /**
  * Parity gate for opt-in lazy FHIR→CQL conversion (engine {@code lazyComposites}, wired through

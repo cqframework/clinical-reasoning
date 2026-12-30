@@ -6,12 +6,12 @@ import java.util.List;
 import org.hl7.fhir.instance.model.api.IBase;
 import org.hl7.fhir.instance.model.api.IBaseParameters;
 import org.hl7.fhir.instance.model.api.IBaseResource;
+import org.opencds.cqf.fhir.cr.measure.common.BaseHapiFhirModel;
+import org.opencds.cqf.fhir.cr.measure.common.MeasureDef;
+import org.opencds.cqf.fhir.cr.measure.common.MeasureEvalType;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureReference;
+import org.opencds.cqf.fhir.cr.measure.common.MeasureReportBuilder;
 import org.opencds.cqf.fhir.cr.measure.common.SubjectProvider;
-import org.opencds.cqf.fhir.cr.measure.core.BaseHapiFhirModel;
-import org.opencds.cqf.fhir.cr.measure.core.MeasureDef;
-import org.opencds.cqf.fhir.cr.measure.core.MeasureEvalType;
-import org.opencds.cqf.fhir.cr.measure.core.MeasureReportBuilder;
 
 /**
  * All that measure evaluation needs to know about a FHIR version: how to read its measures, and how to

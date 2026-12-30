@@ -3,11 +3,11 @@ package org.opencds.cqf.fhir.cr.measure.pipeline
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
-import org.opencds.cqf.fhir.cr.measure.core.CheckedMeasure
-import org.opencds.cqf.fhir.cr.measure.core.EvaluationError
-import org.opencds.cqf.fhir.cr.measure.core.MeasureDef
-import org.opencds.cqf.fhir.cr.measure.core.MeasurePopulationType.INITIALPOPULATION
-import org.opencds.cqf.fhir.cr.measure.core.MeasureScoring
+import org.opencds.cqf.fhir.cr.measure.common.CheckedMeasure
+import org.opencds.cqf.fhir.cr.measure.common.EvaluationError
+import org.opencds.cqf.fhir.cr.measure.common.MeasureDef
+import org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType.INITIALPOPULATION
+import org.opencds.cqf.fhir.cr.measure.common.MeasureScoring
 import org.opencds.cqf.fhir.cr.measure.pipeline.MeasureRows.GroupResult
 import org.opencds.cqf.fhir.cr.measure.pipeline.MeasureRows.ItemRow
 import org.opencds.cqf.fhir.cr.measure.pipeline.MeasureRows.Listed

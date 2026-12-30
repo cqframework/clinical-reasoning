@@ -1,10 +1,10 @@
 package org.opencds.cqf.fhir.cr.measure.pipeline
 
 import io.github.oshai.kotlinlogging.KotlinLogging
-import org.opencds.cqf.fhir.cr.measure.core.CqlValueSet
-import org.opencds.cqf.fhir.cr.measure.core.MeasurePopulationType.MEASUREOBSERVATION
-import org.opencds.cqf.fhir.cr.measure.core.PopulationDef
-import org.opencds.cqf.fhir.cr.measure.core.StratifierDef
+import org.opencds.cqf.fhir.cr.measure.common.CqlValueSet
+import org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType.MEASUREOBSERVATION
+import org.opencds.cqf.fhir.cr.measure.common.PopulationDef
+import org.opencds.cqf.fhir.cr.measure.common.StratifierDef
 import org.opencds.cqf.fhir.cr.measure.pipeline.MeasureRows.Listed
 import org.opencds.cqf.fhir.cr.measure.pipeline.MeasureRows.StratifierResult
 import org.opencds.cqf.fhir.cr.measure.pipeline.MeasureRows.StratumPopulationRow

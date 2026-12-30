@@ -1,7 +1,6 @@
 package org.opencds.cqf.fhir.cr.measure.common;
 
 import org.hl7.fhir.instance.model.api.ICompositeType;
-import org.opencds.cqf.fhir.cr.measure.core.QuantityDef;
 
 // Updated by Claude Sonnet 4.5 on 2025-12-02
 /**

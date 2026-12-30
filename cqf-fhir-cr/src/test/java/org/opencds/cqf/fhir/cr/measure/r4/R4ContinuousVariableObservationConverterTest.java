@@ -4,7 +4,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import org.hl7.fhir.r4.model.Quantity;
 import org.junit.jupiter.api.Test;
-import org.opencds.cqf.fhir.cr.measure.common.QuantityDef;
+import org.opencds.cqf.fhir.cr.measure.core.QuantityDef;
 
 // Updated by Claude Sonnet 4.5 on 2025-12-02
 // Trimmed to only test convertToFhirQuantity() - conversion FROM CQL is now in ContinuousVariableObservationHandler

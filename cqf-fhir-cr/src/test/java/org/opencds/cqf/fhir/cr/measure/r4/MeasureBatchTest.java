@@ -9,14 +9,26 @@ import java.time.LocalDate;
 import java.time.Month;
 import java.time.ZoneId;
 import java.util.Date;
+import java.util.List;
 import org.hl7.fhir.r4.model.MeasureReport.MeasureReportStatus;
 import org.junit.jupiter.api.Test;
-import org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType;
+import org.opencds.cqf.fhir.cr.measure.core.MeasurePopulationType;
 import org.opencds.cqf.fhir.cr.measure.r4.MultiMeasure.Given;
 
 @SuppressWarnings({"java:S2699"})
-class MultiMeasureServiceTest {
+class MeasureBatchTest {
     private static final Given GIVEN_REPO = MultiMeasure.given().repositoryFor("MinimalMeasureEvaluation");
+    private static final List<String> ALL_PATIENTS = List.of(
+            "female-1914",
+            "female-1931",
+            "female-1944",
+            "female-1988",
+            "female-1988-2",
+            "female-2021",
+            "male-1931",
+            "male-1944",
+            "male-1988",
+            "male-2022");
     private static final Given GIVEN_STRATIFIER_REPO = MultiMeasure.given().repositoryFor("MeasureStratifierTest");
 
     @Test
@@ -200,11 +212,9 @@ class MultiMeasureServiceTest {
                 .evaluate();
 
         when.then()
-                // MeasureDef assertions (pre-scoring) - verify internal state after processing
-                .defs()
-                .hasCount(7)
-                .byMeasureUrl("http://example.com/Measure/MinimalProportionNoBasisSingleGroup")
-                .first()
+                // what the pipeline calculated
+                .hasScoredCount(7)
+                .scored("http://example.com/Measure/MinimalProportionNoBasisSingleGroup")
                 .hasNoErrors()
                 .firstGroup()
                 .population(MeasurePopulationType.INITIALPOPULATION)
@@ -228,11 +238,9 @@ class MultiMeasureServiceTest {
                 // TODO: Add score assertion in subsequent measure scoring refactoring PR
                 .up()
                 .up()
-                .up()
-                .up()
                 .reportBundles()
                 .logReportBundlesJson()
-                // MeasureReport assertions (post-scoring) - verify FHIR resource output
+                // how the report shows it
                 // This is a population/summary report so we should have a single bundle containing
                 // all MeasureReports
                 .hasBundleCount(1)
@@ -376,26 +384,20 @@ class MultiMeasureServiceTest {
                 .evaluate();
 
         when.then()
-                // MeasureDef assertions (pre-scoring) - verify internal state after processing
-                .defs()
-                .hasCount(70)
-                .first()
+                // what the pipeline calculated
+                .hasScoredCount(70)
+                .firstScored()
                 .hasNoErrors()
                 .firstGroup()
                 .population(MeasurePopulationType.INITIALPOPULATION)
-                .hasCount(10)
+                .hasCount(1)
                 .up()
                 .population(MeasurePopulationType.DENOMINATOR)
-                .hasCount(10)
-                .up()
-                .population(MeasurePopulationType.NUMERATOR)
-                .hasCount(7)
-                .up()
-                // TODO: Add score assertion in subsequent measure scoring refactoring PR
+                .hasCount(1)
                 .up()
                 .up()
                 .up()
-                // MeasureReport assertions (post-scoring) - verify FHIR resource output
+                // how the report shows it
                 // This is a subject/individual report so we should have one bundle per subject
                 // so 10 bundles
                 .hasBundleCount(10)
@@ -418,6 +420,25 @@ class MultiMeasureServiceTest {
                 .hasContainedOperationOutcome()
                 .hasContainedOperationOutcomeMsg("Patient/female-1988-2")
                 .hasContainedOperationOutcomeMsg("Invalid Interval");
+
+        // Together, the individual reports count the same as the population report does
+        int numerators = 0;
+        for (var patient : ALL_PATIENTS) {
+            var numerator = when
+                    .then()
+                    .measureReport(
+                            "http://example.com/Measure/MinimalProportionNoBasisSingleGroup", "Patient/" + patient)
+                    .report()
+                    .getGroupFirstRep()
+                    .getPopulation()
+                    .stream()
+                    .filter(population -> "numerator"
+                            .equals(population.getCode().getCodingFirstRep().getCode()))
+                    .findFirst()
+                    .orElseThrow();
+            numerators += numerator.getCount();
+        }
+        assertEquals(7, numerators);
     }
 
     @Test

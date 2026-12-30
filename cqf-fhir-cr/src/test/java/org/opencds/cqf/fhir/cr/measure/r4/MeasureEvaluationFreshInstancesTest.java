@@ -19,8 +19,8 @@ import org.hl7.fhir.r4.model.MeasureReport.MeasureReportStatus;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentMatchers;
 import org.mockito.stubbing.Answer;
-import org.opencds.cqf.fhir.cr.measure.common.HashSetForFhirResourcesAndCqlTypes;
-import org.opencds.cqf.fhir.cr.measure.common.MeasurePopulationType;
+import org.opencds.cqf.fhir.cr.measure.core.CqlValueSet;
+import org.opencds.cqf.fhir.cr.measure.core.MeasurePopulationType;
 import org.opencds.cqf.fhir.utility.repository.ig.IgRepository;
 
 /**
@@ -28,7 +28,7 @@ import org.opencds.cqf.fhir.utility.repository.ig.IgRepository;
  * database queries, and returning new instances of resources each time, rather than the same
  * instance in memory. * It effectively copies tests that were failing when swapping the behaviour,
  * and running them under these conditions.  In other words, these tests prove the changes to use
- * {@link HashSetForFhirResourcesAndCqlTypes} actually work.
+ * {@link CqlValueSet} actually work.
  */
 @SuppressWarnings({"java:S2699"})
 class MeasureEvaluationFreshInstancesTest {
@@ -79,6 +79,23 @@ class MeasureEvaluationFreshInstancesTest {
                 .hasScore("0.3333333333333333")
                 .up()
                 .report();
+    }
+
+    /** An individual report is about one member, so it never has the totals of the group. */
+    @Test
+    void individualReportForAGroupIsOfItsFirstMember() {
+        GIVEN_SINGLE
+                .when()
+                .measureId("ProportionResourceAllPopulations")
+                .reportType("subject")
+                .subject("Group/group-patients-1")
+                .evaluate()
+                .then()
+                .hasReportType("Individual")
+                .hasSubjectReference("Patient/patient-1")
+                .firstGroup()
+                .population(MeasurePopulationType.INITIALPOPULATION)
+                .hasCount(1);
     }
 
     @Test
@@ -393,7 +410,20 @@ class MeasureEvaluationFreshInstancesTest {
                 .getFirstMeasureReport()
                 .hasContainedOperationOutcome()
                 .hasContainedOperationOutcomeMsg(
-                        "continuous variable observation CQL \"MeasureObservation\" function result must be of type String or Integer but was: Encounter/male-1988-encounter-1");
+                        "continuous variable observation CQL \"MeasureObservation\" function result must be of type String or Integer but is declared as: FHIR.Encounter");
+    }
+
+    /** Without a period every item is excluded, so the function is never evaluated. */
+    @Test
+    void invalidObservationFunctionIsReportedEvenIfNothingIsObserved() {
+        GIVEN_MULTI
+                .when()
+                .measureId("MinimalContinuousVariableResourceBasisSingleGroupINVALID")
+                .reportType("population")
+                .evaluate()
+                .then()
+                .getFirstMeasureReport()
+                .hasContainedOperationOutcomeMsg("must be of type String or Integer but is declared as");
     }
 
     @Test

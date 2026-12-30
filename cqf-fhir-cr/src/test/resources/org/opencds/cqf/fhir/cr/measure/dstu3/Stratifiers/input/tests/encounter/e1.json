@@ -1,0 +1,8 @@
+{
+  "resourceType": "Encounter",
+  "id": "e1",
+  "status": "finished",
+  "subject": {
+    "reference": "Patient/female-1"
+  }
+}

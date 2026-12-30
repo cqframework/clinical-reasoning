@@ -1,0 +1,8 @@
+{
+  "resourceType": "Encounter",
+  "id": "e2",
+  "status": "planned",
+  "subject": {
+    "reference": "Patient/female-1"
+  }
+}

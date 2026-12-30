@@ -1,0 +1,721 @@
+package org.opencds.cqf.fhir.cr.measure.core.dstu3;
+
+import static org.opencds.cqf.fhir.cql.ClassInstanceHelper.getId;
+
+import ca.uhn.fhir.rest.server.exceptions.InvalidRequestException;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
+import org.hl7.fhir.dstu3.model.CodeableConcept;
+import org.hl7.fhir.dstu3.model.Coding;
+import org.hl7.fhir.dstu3.model.DomainResource;
+import org.hl7.fhir.dstu3.model.Extension;
+import org.hl7.fhir.dstu3.model.IdType;
+import org.hl7.fhir.dstu3.model.ListResource;
+import org.hl7.fhir.dstu3.model.Measure;
+import org.hl7.fhir.dstu3.model.Measure.MeasureGroupComponent;
+import org.hl7.fhir.dstu3.model.Measure.MeasureGroupPopulationComponent;
+import org.hl7.fhir.dstu3.model.Measure.MeasureGroupStratifierComponent;
+import org.hl7.fhir.dstu3.model.MeasureReport;
+import org.hl7.fhir.dstu3.model.MeasureReport.MeasureReportGroupComponent;
+import org.hl7.fhir.dstu3.model.MeasureReport.MeasureReportGroupPopulationComponent;
+import org.hl7.fhir.dstu3.model.MeasureReport.MeasureReportGroupStratifierComponent;
+import org.hl7.fhir.dstu3.model.MeasureReport.StratifierGroupComponent;
+import org.hl7.fhir.dstu3.model.MeasureReport.StratifierGroupPopulationComponent;
+import org.hl7.fhir.dstu3.model.Observation;
+import org.hl7.fhir.dstu3.model.Period;
+import org.hl7.fhir.dstu3.model.Quantity;
+import org.hl7.fhir.dstu3.model.Reference;
+import org.hl7.fhir.dstu3.model.StringType;
+import org.hl7.fhir.instance.model.api.IBaseResource;
+import org.opencds.cqf.cql.engine.runtime.ClassInstance;
+import org.opencds.cqf.cql.engine.runtime.Date;
+import org.opencds.cqf.cql.engine.runtime.DateTime;
+import org.opencds.cqf.cql.engine.runtime.Interval;
+import org.opencds.cqf.cql.engine.runtime.Value;
+import org.opencds.cqf.fhir.cr.measure.core.CqlExpressionValue;
+import org.opencds.cqf.fhir.cr.measure.core.GroupDef;
+import org.opencds.cqf.fhir.cr.measure.core.MeasureDef;
+import org.opencds.cqf.fhir.cr.measure.common.MeasureInfo;
+import org.opencds.cqf.fhir.cr.measure.core.MeasurePopulationType;
+import org.opencds.cqf.fhir.cr.measure.core.MeasureReportBuilder;
+import org.opencds.cqf.fhir.cr.measure.core.MeasureReportType;
+import org.opencds.cqf.fhir.cr.measure.core.PopulationDef;
+import org.opencds.cqf.fhir.cr.measure.core.SdeDef;
+import org.opencds.cqf.fhir.cr.measure.core.StratifierDef;
+import org.opencds.cqf.fhir.cr.measure.common.StratumDef;
+import org.opencds.cqf.fhir.cr.measure.common.StratumValueWrapper;
+import org.opencds.cqf.fhir.cr.measure.constant.MeasureConstants;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+public class Dstu3MeasureReportBuilder implements MeasureReportBuilder<Measure, MeasureReport, DomainResource> {
+
+    private static final Logger logger = LoggerFactory.getLogger(Dstu3MeasureReportBuilder.class);
+
+    protected static final String POPULATION_SUBJECT_SET = "POPULATION_SUBJECT_SET";
+    protected static final String EXT_POPULATION_DESCRIPTION_URL =
+            "http://hl7.org/fhir/StructureDefinition/measurereport-populationDescription";
+    // DEQM STU5: R5 cross-version extension for MeasureReport.supplementalData
+    protected static final String EXT_SDE_REFERENCE_URL =
+            "http://hl7.org/fhir/5.0/StructureDefinition/extension-MeasureReport.supplementalData";
+    protected static final String POPULATION_BASIS_URL =
+            "http://hl7.org/fhir/us/cqfmeasures/StructureDefinition/cqfm-populationBasis";
+
+    protected Measure measure = null;
+    protected MeasureReport report = null;
+    protected HashMap<String, Reference> evaluatedResourceReferences = null;
+
+    protected void reset() {
+        this.measure = null;
+        this.report = null;
+        this.evaluatedResourceReferences = null;
+    }
+
+    @Override
+    public MeasureReport build(
+            Measure measure,
+            MeasureDef measureDef,
+            MeasureReportType measureReportType,
+            Interval measurementPeriod,
+            List<String> subjectIds) {
+        this.reset();
+
+        this.measure = measure;
+        this.report = this.createMeasureReport(measure, measureReportType, subjectIds, measurementPeriod);
+
+        buildGroups(measure, measureDef);
+        processSdes(measureDef);
+
+        // Copy scores from Def objects (populated by MeasureReportDefScorer in MeasureEvaluationResultHandler)
+        copyScoresFromDef(measureDef);
+
+        // Only add evaluated resources to individual reports
+        if (measureReportType == MeasureReportType.INDIVIDUAL) {
+            ListResource references = this.createReferenceList(
+                    "evaluated-resources-references",
+                    this.getEvaluatedResourceReferences().values());
+            this.report.addContained(references);
+            this.report.setEvaluatedResources(new Reference("#" + references.getId()));
+        }
+
+        return this.report;
+    }
+
+    protected void buildGroups(Measure measure, MeasureDef measureDef) {
+        if (measure.getGroup().size() != measureDef.groups().size()) {
+            // This is not a user error:
+            throw new IllegalArgumentException(
+                    "The Measure has a different number of groups defined than the MeasureDef");
+        }
+
+        // ASSUMPTION: The groups are in the same order in both the Measure and the
+        // MeasureDef
+        for (int i = 0; i < measure.getGroup().size(); i++) {
+            MeasureGroupComponent mgc = measure.getGroup().get(i);
+            String groupKey = this.getKey("group", mgc.getId(), null, i);
+            buildGroup(
+                    measureDef,
+                    groupKey,
+                    mgc,
+                    this.report.addGroup(),
+                    measureDef.groups().get(i));
+        }
+    }
+
+    protected void buildGroup(
+            MeasureDef measureDef,
+            String groupKey,
+            MeasureGroupComponent measureGroup,
+            MeasureReportGroupComponent reportGroup,
+            GroupDef groupDef) {
+        if (measureGroup.getPopulation().size() != (groupDef.populations().size())) {
+            // This is not a user error:
+            throw new IllegalArgumentException(
+                    "The MeasureGroup has a different number of populations defined than the GroupDef");
+        }
+
+        if (measureGroup.getStratifier().size() != groupDef.stratifiers().size()) {
+            throw new IllegalArgumentException(
+                    "The MeasureGroup has a different number of stratifiers defined than the GroupDef");
+        }
+
+        reportGroup.setId(measureGroup.getId());
+
+        if (measureGroup.hasDescription()) {
+            reportGroup.addExtension(
+                    this.createStringExtension(EXT_POPULATION_DESCRIPTION_URL, measureGroup.getDescription()));
+        }
+
+        for (MeasureGroupPopulationComponent mgpc : measureGroup.getPopulation()) {
+            buildPopulation(
+                    measureDef,
+                    groupKey,
+                    mgpc,
+                    reportGroup.addPopulation(),
+                    groupDef.getSingle(MeasurePopulationType.fromCode(
+                            mgpc.getCode().getCodingFirstRep().getCode())));
+        }
+
+        for (int i = 0; i < measureGroup.getStratifier().size(); i++) {
+            buildStratifier(
+                    groupKey,
+                    i,
+                    measureGroup.getStratifier().get(i),
+                    reportGroup.addStratifier(),
+                    groupDef.stratifiers().get(i),
+                    measureGroup.getPopulation());
+        }
+    }
+
+    protected String getKey(String prefix, String id, CodeableConcept code, Integer index) {
+        if (id != null) {
+            return prefix + "-" + id;
+        }
+
+        // TODO: Consider using coding.code as a fallback
+        if (code != null && code.hasText()) {
+            return prefix + "-" + this.escapeForFhirId(code.getText());
+        }
+
+        return prefix + "-" + Integer.toString(index + 1);
+    }
+
+    protected void buildStratifier(
+            String groupKey,
+            Integer stratIndex,
+            MeasureGroupStratifierComponent measureStratifier,
+            MeasureReportGroupStratifierComponent reportStratifier,
+            StratifierDef stratifierDef,
+            List<MeasureGroupPopulationComponent> populations) {
+        reportStratifier.setId(measureStratifier.getId());
+
+        // NOTE: DSTU3 does not support descriptions
+
+        String stratifierKey = this.getKey("stratifier", measureStratifier.getId(), null, stratIndex);
+
+        var subjectValues = stratifierDef.getResults();
+
+        // Because most of the types we're dealing with don't implement hashCode or
+        // equals
+        // the StratumValueWrapper does it for them.
+        Map<StratumValueWrapper, List<String>> subjectsByValue = subjectValues.keySet().stream()
+                .collect(Collectors.groupingBy(x -> {
+                    var wrapper = subjectValues.get(x);
+                    return new StratumValueWrapper(wrapper == null ? null : wrapper.raw());
+                }));
+
+        for (Map.Entry<StratumValueWrapper, List<String>> stratValue : subjectsByValue.entrySet()) {
+            buildStratum(
+                    groupKey,
+                    stratifierKey,
+                    reportStratifier.addStratum(),
+                    stratValue.getKey(),
+                    stratValue.getValue(),
+                    populations);
+        }
+    }
+
+    protected void buildStratum(
+            String groupKey,
+            String stratifierKey,
+            StratifierGroupComponent stratum,
+            StratumValueWrapper value,
+            List<String> subjectIds,
+            List<MeasureGroupPopulationComponent> populations) {
+
+        String stratumKey = this.escapeForFhirId(value.getKey());
+
+        stratum.setValue(value.getValueAsString());
+
+        for (MeasureGroupPopulationComponent mgpc : populations) {
+            buildStratumPopulation(groupKey, stratifierKey, stratumKey, stratum.addPopulation(), subjectIds, mgpc);
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    protected void buildStratumPopulation(
+            String groupKey,
+            String stratifierKey,
+            String stratumKey,
+            StratifierGroupPopulationComponent sgpc,
+            List<String> subjectIds,
+            MeasureGroupPopulationComponent population) {
+        sgpc.setCode(population.getCode());
+        sgpc.setId(population.getId());
+
+        if (population.hasDescription()) {
+            sgpc.addExtension(this.createStringExtension(EXT_POPULATION_DESCRIPTION_URL, population.getDescription()));
+        }
+
+        // This is a temporary resource that was carried by the population component
+        Set<String> popSubjectIds = (Set<String>) population.getUserData(POPULATION_SUBJECT_SET);
+
+        if (popSubjectIds == null) {
+            sgpc.setCount(0);
+            return;
+        }
+
+        Set<String> intersection = new HashSet<>(subjectIds);
+        intersection.retainAll(popSubjectIds);
+        sgpc.setCount(intersection.size());
+
+        if (intersection.size() > 0
+                && this.report.getType() == org.hl7.fhir.dstu3.model.MeasureReport.MeasureReportType.PATIENTLIST) {
+            ListResource popSubjectList = this.createIdList(
+                    "subject-list-" + groupKey + "-" + stratifierKey + "-" + "stratum-" + stratumKey + "-"
+                            + population.getCode().getCodingFirstRep().getCode(),
+                    intersection);
+            this.report.addContained(popSubjectList);
+            sgpc.setPatients(new Reference().setReference("#" + popSubjectList.getId()));
+        }
+    }
+
+    protected void buildPopulation(
+            MeasureDef measureDef,
+            String groupKey,
+            MeasureGroupPopulationComponent measurePopulation,
+            MeasureReportGroupPopulationComponent reportPopulation,
+            PopulationDef populationDef) {
+
+        reportPopulation.setCode(measurePopulation.getCode());
+        reportPopulation.setId(measurePopulation.getId());
+
+        if (!measureDef.groups().isEmpty() && !measureDef.groups().get(0).isBooleanBasis()) {
+            reportPopulation.setCount(populationDef.getAllSubjectResources().size());
+        } else {
+            reportPopulation.setCount(populationDef.getSubjects().size());
+        }
+
+        if (measurePopulation.hasDescription()) {
+            reportPopulation.addExtension(
+                    this.createStringExtension(EXT_POPULATION_DESCRIPTION_URL, measurePopulation.getDescription()));
+        }
+
+        addResourceReferences(populationDef.type(), populationDef.getEvaluatedResources());
+
+        // This is a temporary list carried forward to stratifiers
+        Set<String> populationSet = populationDef.getSubjects();
+        measurePopulation.setUserData(POPULATION_SUBJECT_SET, populationSet);
+
+        // Report Type behavior
+        switch (this.report.getType()) {
+            case PATIENTLIST:
+                if (populationSet.size() > 0) {
+                    ListResource subjectList = createIdList(
+                            "subject-list-" + groupKey + "-"
+                                    + populationDef.type().toCode(),
+                            populationSet);
+                    this.report.addContained(subjectList);
+                    reportPopulation.setPatients(new Reference("#" + subjectList.getId()));
+                }
+
+                break;
+            default:
+                break;
+        }
+
+        // Population Type behavior
+        switch (populationDef.type()) {
+            case MEASUREOBSERVATION:
+                buildMeasureObservations(populationDef.expression(), populationDef.getAllSubjectResources());
+                break;
+            default:
+                break;
+        }
+    }
+
+    protected void buildMeasureObservations(String observationName, Collection<CqlExpressionValue> resources) {
+        for (int i = 0; i < resources.size(); i++) {
+            // TODO: Do something with the resource...
+            Observation observation =
+                    createMeasureObservation("measure-observation-" + observationName + "-" + (i + 1), observationName);
+            this.report.addContained(observation);
+        }
+    }
+
+    protected ListResource createList(String id) {
+        ListResource list = new ListResource();
+        list.setId(id);
+        return list;
+    }
+
+    protected ListResource createIdList(String id, Collection<String> ids) {
+        return this.createReferenceList(
+                id, ids.stream().map(x -> new Reference(x)).collect(Collectors.toList()));
+    }
+
+    protected ListResource createReferenceList(String id, Collection<Reference> references) {
+        ListResource referenceList = createList(id);
+        for (Reference reference : references) {
+            referenceList.addEntry().setItem(reference);
+        }
+
+        return referenceList;
+    }
+
+    private void addResourceReferences(MeasurePopulationType measurePopulationType, Set<Value> evaluatedResources) {
+        if (!evaluatedResources.isEmpty()) {
+            for (var object : evaluatedResources) {
+                var resource = (ClassInstance) object;
+                var resourceId = getId(resource);
+                var reference = this.getEvaluatedResourceReference(resourceId);
+                var ext = createStringExtension(
+                        MeasureConstants.EXT_DAVINCI_POPULATION_REFERENCE, measurePopulationType.toCode());
+                addExtensionToReference(reference, ext);
+            }
+        }
+    }
+
+    protected HashMap<String, Reference> getEvaluatedResourceReferences() {
+        if (this.evaluatedResourceReferences == null) {
+            this.evaluatedResourceReferences = new HashMap<>();
+        }
+
+        return this.evaluatedResourceReferences;
+    }
+
+    protected Reference getEvaluatedResourceReference(String id) {
+        return this.getEvaluatedResourceReferences().computeIfAbsent(id, x -> new Reference(id));
+    }
+
+    protected void processSdes(MeasureDef measureDef) {
+        for (SdeDef sde : measureDef.sdes()) {
+            // DSTU3-specific: evaluated resource extensions
+            processSdeEvaluatedResourceExtension(sde);
+
+            String sdeId = sde.id();
+            String sdeKey = "sde-observation-" + this.escapeForFhirId(sdeId);
+            for (Map.Entry<StratumValueWrapper, Long> accumulator :
+                    sde.getAccumulatedValues().entrySet()) {
+
+                String valueCode = accumulator.getKey().getValueAsString();
+                String valueKey = accumulator.getKey().getKey();
+                Long valueCount = accumulator.getValue();
+
+                if (valueKey == null) {
+                    valueKey = valueCode;
+                }
+
+                valueKey = this.escapeForFhirId(valueKey);
+
+                Coding valueCoding = new Coding().setCode(valueCode);
+
+                DomainResource obs = null;
+                switch (this.report.getType()) {
+                    case INDIVIDUAL:
+                        obs = createPatientObservation(sdeKey + "-" + valueKey, sdeId, valueCoding);
+                        break;
+                    default:
+                        obs = createPopulationObservation(sdeKey + "-" + valueKey, sdeId, valueCoding, valueCount);
+                        break;
+                }
+
+                report.addExtension(this.createReferenceExtension(EXT_SDE_REFERENCE_URL, "#" + obs.getId()));
+                report.addContained(obs);
+            }
+        }
+    }
+
+    private void processSdeEvaluatedResourceExtension(SdeDef sdeDef) {
+        for (Object o : sdeDef.getAllEvaluatedResources()) {
+            if (o instanceof IBaseResource iBaseResource) {
+                // extension item
+                Extension extension = new Extension(MeasureConstants.EXT_SDE_URL);
+
+                // adding value to extension
+                extension.setValue(new StringType(
+                        new StringBuilder(iBaseResource.getIdElement().getResourceType())
+                                .append("/")
+                                .append(iBaseResource.getIdElement().getIdPart())
+                                .toString()));
+
+                // adding item extension to MR extension list
+                report.getExtension().add(extension);
+            }
+        }
+    }
+
+    protected Period getPeriod(Interval measurementPeriod) {
+        if (measurementPeriod.getStart() instanceof DateTime) {
+            DateTime dtStart = (DateTime) measurementPeriod.getStart();
+            DateTime dtEnd = (DateTime) measurementPeriod.getEnd();
+
+            return new Period().setStart(dtStart.toJavaDate()).setEnd(dtEnd.toJavaDate());
+
+        } else if (measurementPeriod.getStart() instanceof Date) {
+            Date dStart = (Date) measurementPeriod.getStart();
+            Date dEnd = (Date) measurementPeriod.getEnd();
+            return new Period().setStart(dStart.toJavaDate()).setEnd(dEnd.toJavaDate());
+        } else {
+            throw new InvalidRequestException(
+                    "Measurement period should be an interval of CQL DateTime or Date: " + measurementPeriod);
+        }
+    }
+
+    protected MeasureReport createMeasureReport(
+            Measure measure, MeasureReportType type, List<String> subjectIds, Interval measurementPeriod) {
+        MeasureReport report = new MeasureReport();
+        report.setStatus(MeasureReport.MeasureReportStatus.fromCode("complete"));
+        report.setType(org.hl7.fhir.dstu3.model.MeasureReport.MeasureReportType.fromCode(type.toCode()));
+
+        if (type == MeasureReportType.INDIVIDUAL && !subjectIds.isEmpty()) {
+            report.setPatient(new Reference(subjectIds.get(0)));
+        }
+
+        if (measurementPeriod != null) {
+            report.setPeriod(getPeriod(measurementPeriod));
+        }
+
+        report.setMeasure(new Reference(measure.getId()));
+        report.setDate(new java.util.Date());
+        report.setImplicitRules(measure.getImplicitRules());
+        report.setLanguage(measure.getLanguage());
+
+        if (measure.hasDescription()) {
+            report.addExtension(this.createStringExtension(EXT_POPULATION_DESCRIPTION_URL, measure.getDescription()));
+        }
+
+        // TODO: Allow a way to pass in or set a default reporter
+        // report.setReporter(value)
+
+        return report;
+    }
+
+    protected Extension createStringExtension(String url, String value) {
+        Extension ext = new Extension().setUrl(url);
+        ext.setValue(new StringType(value));
+        return ext;
+    }
+
+    protected Extension createReferenceExtension(String url, String reference) {
+        Extension ext = new Extension().setUrl(url);
+        ext.setValue(new Reference(reference));
+
+        return ext;
+    }
+
+    protected void addExtensionToReference(Reference reference, Extension extension) {
+        List<Extension> extensions = reference.getExtensionsByUrl(extension.getUrl());
+        for (Extension e : extensions) {
+            if (e.getValue().equalsShallow(extension.getValue())) {
+                return;
+            }
+        }
+
+        reference.addExtension(extension);
+    }
+
+    protected Extension createMeasureInfoExtension(MeasureInfo measureInfo) {
+
+        Extension extExtMeasure =
+                new Extension().setUrl(MeasureInfo.MEASURE).setValue(new IdType(measureInfo.getMeasure()));
+
+        Extension extExtPop = new Extension()
+                .setUrl(MeasureInfo.POPULATION_ID)
+                .setValue(new StringType(measureInfo.getPopulationId()));
+
+        Extension obsExtension = new Extension().setUrl(MeasureInfo.EXT_URL);
+        obsExtension.addExtension(extExtMeasure);
+        obsExtension.addExtension(extExtPop);
+
+        return obsExtension;
+    }
+
+    protected DomainResource createPopulationObservation(
+            String id, String populationId, Coding valueCoding, Long sdeAccumulatorValue) {
+
+        Observation obs = createObservation(id, populationId);
+
+        CodeableConcept obsCodeableConcept = new CodeableConcept();
+        obsCodeableConcept.setCoding(Collections.singletonList(valueCoding));
+
+        obs.setCode(obsCodeableConcept);
+        obs.setValue(new Quantity().setValue(sdeAccumulatorValue));
+
+        return obs;
+    }
+
+    protected DomainResource createPatientObservation(String id, String populationId, Coding valueCoding) {
+
+        Observation obs = createObservation(id, populationId);
+
+        CodeableConcept codeCodeableConcept = new CodeableConcept().setText(populationId);
+        obs.setCode(codeCodeableConcept);
+
+        CodeableConcept valueCodeableConcept = new CodeableConcept();
+        valueCodeableConcept.setCoding(Collections.singletonList(valueCoding));
+        obs.setValue(valueCodeableConcept);
+        return obs;
+    }
+
+    protected Observation createObservation(String id, String populationId) {
+        MeasureInfo measureInfo = new MeasureInfo()
+                .withMeasure(
+                        this.measure.hasUrl()
+                                ? measure.getUrl()
+                                : (measure.hasId()
+                                        ? MeasureInfo.MEASURE_PREFIX
+                                                + measure.getIdElement().getIdPart()
+                                        : ""))
+                .withPopulationId(populationId);
+
+        Observation obs = new Observation();
+        obs.setStatus(Observation.ObservationStatus.FINAL);
+        obs.setId(id);
+        obs.addExtension(createMeasureInfoExtension(measureInfo));
+
+        return obs;
+    }
+
+    protected Observation createMeasureObservation(String id, String observationName) {
+        Observation obs = this.createObservation(id, observationName);
+        CodeableConcept cc = new CodeableConcept();
+        cc.setText(observationName);
+        obs.setCode(cc);
+        return obs;
+    }
+
+    protected String escapeForFhirId(String value) {
+        if (value == null) {
+            return null;
+        }
+
+        return value.toLowerCase().trim().replace(" ", "-").replace("_", "-");
+    }
+
+    /**
+     * Copy scores from MeasureDef to MeasureReport.
+     * Part 1: Does nothing (MeasureDef scores are null - MeasureDefScorer not yet integrated).
+     * Part 2: Becomes active when MeasureDefScorer is called during evaluation flow.
+     * <p>
+     * Logic is driven by GroupDef objects (from MeasureDef), matching report groups by ID.
+     *
+     * @param measureDef the MeasureDef containing computed scores
+     */
+    private void copyScoresFromDef(MeasureDef measureDef) {
+        // Iterate through GroupDefs (drive from Def side)
+        for (var groupDef : measureDef.groups()) {
+            MeasureReportGroupComponent reportGroup = null;
+
+            // For single-group measures, use positional matching (no ID required)
+            // For multi-group measures, match by ID
+            if (this.report.getGroup().size() == 1) {
+                reportGroup = this.report.getGroupFirstRep();
+            } else {
+                // Multi-group: match by ID
+                reportGroup = this.report.getGroup().stream()
+                        .filter(rg -> groupDef.id() != null && groupDef.id().equals(rg.getId()))
+                        .findFirst()
+                        .orElse(null);
+            }
+
+            if (reportGroup == null) {
+                logger.warn("No matching MeasureReport group found for GroupDef with id: {}", groupDef.id());
+                continue;
+            }
+
+            // Copy group-level score (DSTU3 uses setMeasureScore(Double) directly)
+            Double groupScore = groupDef.getScore();
+            if (groupScore != null) {
+                reportGroup.setMeasureScore(groupScore);
+            }
+
+            // Copy stratifier scores
+            copyStratifierScores(reportGroup, groupDef);
+        }
+    }
+
+    /**
+     * Copy stratifier and stratum scores from GroupDef to MeasureReport group.
+     * Part 1: Does nothing (scores are null).
+     * Part 2: Copies computed stratifier scores after MeasureDefScorer runs.
+     * <p>
+     * Logic is driven by StratifierDef objects, matching report stratifiers by ID.
+     *
+     * @param reportGroup the MeasureReport group component
+     * @param groupDef the GroupDef containing stratifier scores
+     */
+    private void copyStratifierScores(MeasureReportGroupComponent reportGroup, GroupDef groupDef) {
+        // Iterate through StratifierDefs (drive from Def side)
+        for (var stratifierDef : groupDef.stratifiers()) {
+            // Find matching report stratifier by ID
+            var reportStratifier = reportGroup.getStratifier().stream()
+                    .filter(rs -> stratifierDef.id().equals(rs.getId()))
+                    .findFirst()
+                    .orElse(null);
+
+            if (reportStratifier == null) {
+                logger.warn(
+                        "No matching MeasureReport stratifier found for StratifierDef with id: {}", stratifierDef.id());
+                continue;
+            }
+
+            // Iterate through StratumDefs (drive from Def side)
+            for (var stratumDef : stratifierDef.getStratum()) {
+                // Find matching report stratum by comparing value strings
+                var reportStratum = reportStratifier.getStratum().stream()
+                        .filter(rs -> matchesStratumValue(rs, stratumDef))
+                        .findFirst()
+                        .orElse(null);
+
+                if (reportStratum == null) {
+                    logger.debug(
+                            "No matching MeasureReport stratum found for StratumDef in stratifier: {}",
+                            stratifierDef.id());
+                    continue;
+                }
+
+                // Copy stratum score (DSTU3 uses setMeasureScore(Double) directly)
+                Double stratumScore = stratumDef.getScore();
+                if (stratumScore != null) {
+                    reportStratum.setMeasureScore(stratumScore);
+                }
+            }
+        }
+    }
+
+    /**
+     * Check if a MeasureReport stratum matches a StratumDef.
+     * DSTU3 uses simple string-based comparison (no component stratifiers in DSTU3).
+     *
+     * @param reportStratum the MeasureReport stratum component
+     * @param stratumDef the StratumDef to match
+     * @return true if the stratum matches
+     */
+    private boolean matchesStratumValue(StratifierGroupComponent reportStratum, StratumDef stratumDef) {
+        // DSTU3: getValue() returns String directly (simpler than R4)
+        String reportValue = reportStratum.hasValue() ? reportStratum.getValue() : null;
+        String defValue = getStratumDefValue(stratumDef);
+        return java.util.Objects.equals(reportValue, defValue);
+    }
+
+    /**
+     * Extract the value string from a StratumDef for DSTU3 matching.
+     * DSTU3 doesn't have component stratifiers, so this is simpler than R4.
+     *
+     * @param stratumDef the StratumDef
+     * @return the value string representation
+     */
+    private String getStratumDefValue(StratumDef stratumDef) {
+        // DSTU3: Single value, no components
+        if (stratumDef.valueDefs().isEmpty()) {
+            return null;
+        }
+
+        var valuePair = stratumDef.valueDefs().iterator().next();
+        var value = valuePair.value();
+
+        if (value == null) {
+            return null;
+        }
+
+        // Use getValueAsString() for consistent string representation
+        return value.getValueAsString();
+    }
+}

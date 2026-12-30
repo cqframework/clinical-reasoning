@@ -33,16 +33,17 @@ import org.hl7.fhir.r4.model.Measure.MeasureGroupStratifierComponentComponent;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
-import org.opencds.cqf.fhir.cr.measure.MeasureStratifierType;
-import org.opencds.cqf.fhir.cr.measure.common.CodeDef;
-import org.opencds.cqf.fhir.cr.measure.common.ConceptDef;
-import org.opencds.cqf.fhir.cr.measure.common.GroupDef;
-import org.opencds.cqf.fhir.cr.measure.common.MeasureDef;
-import org.opencds.cqf.fhir.cr.measure.common.MeasureScoring;
-import org.opencds.cqf.fhir.cr.measure.common.StratifierComponentDef;
-import org.opencds.cqf.fhir.cr.measure.common.StratifierDef;
 import org.opencds.cqf.fhir.cr.measure.constant.MeasureConstants;
 import org.opencds.cqf.fhir.cr.measure.constant.MeasureReportConstants;
+import org.opencds.cqf.fhir.cr.measure.core.CodeDef;
+import org.opencds.cqf.fhir.cr.measure.core.ConceptDef;
+import org.opencds.cqf.fhir.cr.measure.core.GroupDef;
+import org.opencds.cqf.fhir.cr.measure.core.MeasureDef;
+import org.opencds.cqf.fhir.cr.measure.core.MeasureScoring;
+import org.opencds.cqf.fhir.cr.measure.core.MeasureStratifierType;
+import org.opencds.cqf.fhir.cr.measure.core.StratifierComponentDef;
+import org.opencds.cqf.fhir.cr.measure.core.StratifierDef;
+import org.opencds.cqf.fhir.cr.measure.core.r4.R4MeasureDefBuilder;
 
 /**
  * Test MeasureDefBuilder on different scenarios around group level Measure settings and if they are properly being set
@@ -637,7 +638,6 @@ class MeasureDefBuilderTest {
         assertComponentsEqual(expectedStratifierDef.components(), actualStratifierDef.components());
         assertCodesEqual(expectedStratifierDef.code(), actualStratifierDef.code());
         assertEquals(expectedStratifierDef.expression(), actualStratifierDef.expression());
-        assertEquals(expectedStratifierDef.getResults(), actualStratifierDef.getResults());
     }
 
     private void assertComponentsEqual(

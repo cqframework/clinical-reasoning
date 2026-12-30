@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 import jakarta.annotation.Nullable;
 import org.hl7.fhir.r4.model.Extension;
+import org.hl7.fhir.r4.model.MeasureReport.MeasureReportStatus;
 import org.hl7.fhir.r4.model.Reference;
 import org.hl7.fhir.r4.model.StringType;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -46,11 +47,12 @@ class MeasureMultipleSdeTest {
                 .when()
                 .reportType(reportType)
                 .subject(subject)
-                .measureId("measure-EXM108-8.3.000")
+                .measureId("EXM108-encounter-basis")
                 .evaluate();
 
         var report = when.then().report();
         assertNotNull(report);
+        assertEquals(MeasureReportStatus.COMPLETE, report.value().getStatus());
         assertEquals(1, report.getGroup().size());
         assertEquals(4, report.getGroupFirstRep().getPopulation().size());
 

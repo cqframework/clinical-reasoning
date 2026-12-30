@@ -19,15 +19,16 @@ import org.hl7.fhir.r4.model.Measure.MeasureGroupComponent;
 import org.hl7.fhir.r4.model.Organization;
 import org.hl7.fhir.r4.model.Parameters;
 import org.hl7.fhir.r4.model.Resource;
+import org.opencds.cqf.fhir.cql.EngineFactoryProvider;
 import org.opencds.cqf.fhir.cr.measure.CareGapsProperties;
-import org.opencds.cqf.fhir.cr.measure.MeasureEvaluationOptions;
-import org.opencds.cqf.fhir.cr.measure.common.GroupDef;
-import org.opencds.cqf.fhir.cr.measure.common.MeasurePeriodValidator;
 import org.opencds.cqf.fhir.cr.measure.common.MeasureReference;
-import org.opencds.cqf.fhir.cr.measure.common.MeasureScoring;
 import org.opencds.cqf.fhir.cr.measure.constant.CareGapsConstants;
+import org.opencds.cqf.fhir.cr.measure.core.GroupDef;
+import org.opencds.cqf.fhir.cr.measure.core.MeasureEvaluationOptions;
+import org.opencds.cqf.fhir.cr.measure.core.MeasureScoring;
+import org.opencds.cqf.fhir.cr.measure.core.r4.R4MeasureDefBuilder;
+import org.opencds.cqf.fhir.cr.measure.core.r4.utils.R4MeasureServiceUtils;
 import org.opencds.cqf.fhir.cr.measure.enumeration.CareGapsStatusCode;
-import org.opencds.cqf.fhir.cr.measure.r4.utils.R4MeasureServiceUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -49,18 +50,13 @@ public class R4CareGapsProcessor implements R4CareGapsProcessorInterface {
             IRepository repository,
             MeasureEvaluationOptions measureEvaluationOptions,
             String serverBase,
-            MeasurePeriodValidator measurePeriodValidator) {
+            EngineFactoryProvider engines) {
         this.repository = repository;
         this.careGapsProperties = careGapsProperties;
 
         r4MeasureServiceUtils = new R4MeasureServiceUtils(repository);
         r4CareGapsBundleBuilder = new R4CareGapsBundleBuilder(
-                careGapsProperties,
-                repository,
-                measureEvaluationOptions,
-                serverBase,
-                configuredResources,
-                measurePeriodValidator);
+                careGapsProperties, repository, measureEvaluationOptions, serverBase, configuredResources, engines);
         subjectProvider = new R4RepositorySubjectProvider(measureEvaluationOptions.getSubjectProviderOptions());
     }
 

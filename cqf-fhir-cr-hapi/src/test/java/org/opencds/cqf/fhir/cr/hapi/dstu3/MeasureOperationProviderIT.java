@@ -143,7 +143,7 @@ class MeasureOperationProviderIT extends BaseCrDstu3TestServer {
     }
 
     // validate dstu3 evaluate executes with additional data bundle
-    // TODO: This test is failing because the Dstu3MeasureProcessor in the evaluator is not checking the additionalData
+    // TODO: This test is failing because evaluation is not checking the additionalData
     // bundle for the patient
     @Test
     void testMeasureEvaluateWithAdditionalData() {

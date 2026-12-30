@@ -26,8 +26,8 @@ class Dstu3MeasureAdditionalDataTest {
                 .additionalData(additionalData)
                 .evaluate()
                 .then()
-                // MeasureDef assertions (pre-scoring) - verify internal state after processing
-                .def()
+                // what the pipeline calculated
+                .scored()
                 .hasNoErrors()
                 .firstGroup()
                 .population("numerator")
@@ -39,7 +39,7 @@ class Dstu3MeasureAdditionalDataTest {
                 // TODO: Add score assertion in subsequent measure scoring refactoring PR
                 .up()
                 .up()
-                // MeasureReport assertions (post-scoring) - verify FHIR resource output
+                // how the report shows it
                 .report()
                 .firstGroup()
                 .population("numerator")

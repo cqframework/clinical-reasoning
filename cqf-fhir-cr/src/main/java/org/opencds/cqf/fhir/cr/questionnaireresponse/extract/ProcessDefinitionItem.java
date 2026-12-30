@@ -80,8 +80,20 @@ public class ProcessDefinitionItem {
                 ? (IBaseResource) newBaseForVersion(resourceType, request.getFhirVersion())
                 : extractResource;
         var resourceAdapter = request.getAdapterFactory().createResource(resource);
+        setSubject(request, resourceAdapter);
         processResource(request, resourceAdapter, profile, isCreatedResource, item);
         return resource;
+    }
+
+    // Runs before the item mappings so that a subject mapped by the definition overrides this value
+    protected void setSubject(ExtractRequest request, IResourceAdapter resource) {
+        var subject = request.getQuestionnaireResponseAdapter().resolvePath("subject");
+        var resourceDefinition =
+                request.getFhirContext().getElementDefinition(resource.get().getClass());
+        var hasSubject = resourceDefinition.getChildByName("subject") != null;
+        if (subject != null && hasSubject) {
+            resource.setValue("subject", subject);
+        }
     }
 
     protected String getResourceType(

@@ -135,6 +135,18 @@ mkdocs serve  # Browse at http://127.0.0.1:8000/
 - API documentation: Generated via Javadoc task
 - Key docs: operations.md, developer-guide.md, cql.md
 
+### Docs for humans
+
+- Name the reader and what they need to do before drafting.
+- Start with what this is, why it exists, and one diagram.
+- One document type per file: tutorial, how-to, reference, or explanation.
+- Use Simple Technical English: short sentences, one idea each.
+- Use names from the code. Define any other term on first use.
+- Do not drop facts, limits, or caveats to be shorter.
+- Cite file:line for claims about behavior. Mark inferences.
+- Put agent-only implementation detail in a separate section or file.
+- Before finishing, have a sub-agent with only this doc answer 5 likely reader questions. Fix what it gets wrong.
+
 ## Related Projects
 
 - Clinical Quality Language: https://github.com/cqframework/clinical_quality_language

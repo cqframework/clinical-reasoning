@@ -2,6 +2,7 @@ package org.opencds.cqf.fhir.cr.measure.r4.utils;
 
 import java.time.OffsetDateTime;
 import java.time.ZonedDateTime;
+import org.hl7.fhir.r4.model.DateTimeType;
 import org.hl7.fhir.r4.model.Period;
 import org.opencds.cqf.cql.engine.runtime.Date;
 import org.opencds.cqf.cql.engine.runtime.DateTime;
@@ -30,7 +31,8 @@ public class R4DateHelper {
             Date dStart = (Date) measurementPeriodInterval.getStart();
             Date dEnd = (Date) measurementPeriodInterval.getEnd();
 
-            period.setStart(dStart.toJavaDate()).setEnd(dEnd.toJavaDate());
+            period.setStartElement(new DateTimeType(dStart.toStringInner()))
+                    .setEndElement(new DateTimeType(dEnd.toStringInner()));
         } else {
             throw new IllegalArgumentException("Measurement period should be an interval of CQL DateTime or Date");
         }

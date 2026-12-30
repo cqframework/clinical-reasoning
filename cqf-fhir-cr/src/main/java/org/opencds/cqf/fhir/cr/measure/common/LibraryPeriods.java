@@ -43,8 +43,8 @@ public final class LibraryPeriods {
     private final CqlEngine engine;
     private final Map<VersionedIdentifier, Object> periods = new LinkedHashMap<>();
 
-    // What each library has the parameter in: itself and those that it includes
-    private final Map<VersionedIdentifier, List<VersionedIdentifier>> withParameter = new HashMap<>();
+    // The libraries that define the parameter, among the library itself and those that it includes
+    private final Map<VersionedIdentifier, List<VersionedIdentifier>> parameterOwners = new HashMap<>();
     private final List<Group> groups;
 
     /**
@@ -74,11 +74,7 @@ public final class LibraryPeriods {
                     MeasureProcessorTimeUtils.resolveMeasurementPeriod(requested, engine, library, elm, measureUrls);
             periods.put(library, period == null ? parameters.get(MEASUREMENT_PERIOD_PARAMETER_NAME) : period);
             try {
-                withParameter.put(
-                        library,
-                        withIncluded(library, new HashSet<>(), new ArrayList<>()).stream()
-                                .filter(this::hasParameter)
-                                .toList());
+                parameterOwners.put(library, findParameterOwners(library));
             } catch (RuntimeException e) {
                 // An included library is missing, which the evaluation reports
                 logger.debug("Could not resolve what library {} includes", library.getId(), e);
@@ -101,6 +97,18 @@ public final class LibraryPeriods {
         return periods.get(library);
     }
 
+    /** Whether neither the library nor any that it includes has the parameter, so no request can change its period. */
+    public boolean isFixed(VersionedIdentifier library) {
+        var owners = parameterOwners.get(library);
+        return owners != null && owners.isEmpty();
+    }
+
+    private List<VersionedIdentifier> findParameterOwners(VersionedIdentifier library) {
+        return withIncluded(library, new HashSet<>(), new ArrayList<>()).stream()
+                .filter(this::hasParameter)
+                .toList();
+    }
+
     private boolean hasParameter(VersionedIdentifier library) {
         return Libraries.hasParameterDef(
                 MEASUREMENT_PERIOD_PARAMETER_NAME, engine.getEnvironment().resolveLibrary(library));
@@ -110,18 +118,23 @@ public final class LibraryPeriods {
         var grouped = new ArrayList<Group>();
         for (var library : libraries) {
             var needed = parametersOf(library);
-            var group = grouped.stream()
-                    .filter(candidate -> isCompatible(candidate.parameters(), needed))
-                    .findFirst()
-                    .orElseGet(() -> {
-                        var added = new Group(new ArrayList<>(), new HashMap<>(parameters));
-                        grouped.add(added);
-                        return added;
-                    });
+            var group = findCompatible(grouped, needed);
+            if (group == null) {
+                group = new Group(new ArrayList<>(), new HashMap<>(parameters));
+                grouped.add(group);
+            }
             group.libraries().add(library);
             group.parameters().putAll(needed);
         }
         return grouped;
+    }
+
+    @Nullable
+    private static Group findCompatible(List<Group> groups, Map<String, Object> needed) {
+        return groups.stream()
+                .filter(group -> isCompatible(group.parameters(), needed))
+                .findFirst()
+                .orElse(null);
     }
 
     private static boolean isCompatible(Map<String, Object> parameters, Map<String, Object> needed) {
@@ -137,11 +150,11 @@ public final class LibraryPeriods {
     private Map<String, Object> parametersOf(VersionedIdentifier library) {
         var period = periods.get(library);
         var parameters = new HashMap<String, Object>();
-        for (var each : withParameter.getOrDefault(library, List.of())) {
+        for (var owner : parameterOwners.getOrDefault(library, List.of())) {
             // Without one from the measure's library, an included library uses its own default
             parameters.put(
-                    each.getId() + "." + MEASUREMENT_PERIOD_PARAMETER_NAME,
-                    period == null ? engine.resolveParameterDefault(each, MEASUREMENT_PERIOD_PARAMETER_NAME) : period);
+                    owner.getId() + "." + MEASUREMENT_PERIOD_PARAMETER_NAME,
+                    period == null ? engine.resolveParameterDefault(owner, MEASUREMENT_PERIOD_PARAMETER_NAME) : period);
         }
         return parameters;
     }

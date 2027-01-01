@@ -23,6 +23,7 @@ import org.hl7.fhir.r4.model.Questionnaire.QuestionnaireItemType;
 import org.hl7.fhir.r4.model.QuestionnaireResponse;
 import org.hl7.fhir.r4.model.QuestionnaireResponse.QuestionnaireResponseItemAnswerComponent;
 import org.hl7.fhir.r4.model.QuestionnaireResponse.QuestionnaireResponseItemComponent;
+import org.hl7.fhir.r4.model.Reference;
 import org.hl7.fhir.r4.model.StringType;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -93,6 +94,21 @@ class ProcessDefinitionItemTests {
         var request = newExtractRequestForVersion(fhirVersion, libraryEngine, response, questionnaire);
         var actual = fixture.processDefinitionItem(request, itemPair);
         assertInstanceOf(Condition.class, actual);
+    }
+
+    @Test
+    void testItemWithContextExtensionSetsSubjectFromResponse() {
+        var fhirVersion = FhirVersionEnum.R4;
+        var item = new QuestionnaireItemComponent().setLinkId("1");
+        item.addExtension(Constants.SDC_QUESTIONNAIRE_ITEM_EXTRACTION_CONTEXT, new CodeType("Condition"));
+        var responseItem = new QuestionnaireResponseItemComponent().setLinkId("1");
+        var itemPair = new ItemPair(fhirVersion, item, responseItem);
+        var questionnaire = new Questionnaire();
+        var response = new QuestionnaireResponse();
+        response.setSubject(new Reference("Patient/123"));
+        var request = newExtractRequestForVersion(fhirVersion, libraryEngine, response, questionnaire);
+        var actual = (Condition) fixture.processDefinitionItem(request, itemPair);
+        assertEquals("Patient/123", actual.getSubject().getReference());
     }
 
     @Test

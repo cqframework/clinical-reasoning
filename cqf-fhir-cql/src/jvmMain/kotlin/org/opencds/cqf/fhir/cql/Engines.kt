@@ -163,20 +163,16 @@ object Engines {
     }
 
     private fun buildModelInfo(repository: IRepository): ModelInfoProvider {
-        val adapterFactory = IAdapterFactory.forFhirContext(repository.fhirContext())
         return RepositoryFhirModelInfoProvider(
             repository,
-            adapterFactory,
-            LibraryVersionSelector(adapterFactory),
+            LibraryVersionSelector(repository.fhirContext()),
         )
     }
 
     private fun buildLibrarySource(repository: IRepository): LibrarySourceProvider {
-        val adapterFactory = IAdapterFactory.forFhirContext(repository.fhirContext())
         return RepositoryFhirLibrarySourceProvider(
             repository,
-            adapterFactory,
-            LibraryVersionSelector(adapterFactory),
+            LibraryVersionSelector(repository.fhirContext()),
         )
     }
 

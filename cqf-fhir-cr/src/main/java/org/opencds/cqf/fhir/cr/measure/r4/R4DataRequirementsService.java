@@ -131,9 +131,8 @@ public class R4DataRequirementsService {
     }
 
     private static LibrarySourceProvider buildLibrarySource(IRepository repository) {
-        AdapterFactory adapterFactory = new AdapterFactory();
         return new RepositoryFhirLibrarySourceProvider(
-                repository, adapterFactory, new LibraryVersionSelector(adapterFactory));
+                repository, new LibraryVersionSelector(repository.fhirContext()));
     }
 
     private LibraryManager createLibraryManager(Library library) {
@@ -310,7 +309,8 @@ public class R4DataRequirementsService {
                     library = (Library) bundleList.get(0).getResource();
                 } else {
                     AdapterFactory adapterFactory = new AdapterFactory();
-                    LibraryVersionSelector libraryVersionSelector = new LibraryVersionSelector(adapterFactory);
+                    LibraryVersionSelector libraryVersionSelector =
+                            new LibraryVersionSelector(repository.fhirContext());
                     ILibraryAdapter libAdapter =
                             adapterFactory.createLibrary(bundleList.get(0).getResource());
                     VersionedIdentifier identifier = new VersionedIdentifier();

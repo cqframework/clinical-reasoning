@@ -645,17 +645,17 @@ class ResourceMatcherTest {
     @Test
     void isMatchDate_aDateCoversItsWholeDay() {
         // A Period that ends on the 15th is not after the 15th.
-        assertFalse(matches("gt2026-01-15", period("2026-01-14", "2026-01-15T18:00:00Z")));
+        assertFalse(matches("gt2026-01-15", period("2026-01-14", "2026-01-15T18:00:00")));
         // A date-only end covers the whole day.
-        assertTrue(matches("ge2026-12-31T10:00:00Z", period("2026-01-01", "2026-12-31")));
+        assertTrue(matches("ge2026-12-31T10:00:00", period("2026-01-01", "2026-12-31")));
         // A day contains the times in it; no prefix is eq.
-        var at = new DateTimeType("2026-01-15T10:00:00Z");
+        var at = new DateTimeType("2026-01-15T10:00:00");
         assertTrue(matches("2026-01-15", at));
         assertFalse(matches("2026-01-16", at));
         assertTrue(matches("2026-01", new DateType("2026-01-15")));
         // A Period that only overlaps the day is not contained in it (eq is containment, not overlap).
-        assertFalse(matches("eq2026-01-15", period("2026-01-15T10:00:00Z", "2026-01-20")));
-        assertTrue(matches("eq2026-01", period("2026-01-15T10:00:00Z", "2026-01-20")));
+        assertFalse(matches("eq2026-01-15", period("2026-01-15T10:00:00", "2026-01-20")));
+        assertTrue(matches("eq2026-01", period("2026-01-15T10:00:00", "2026-01-20")));
         // Times are instants.
         var d = createDate("2026-01-15");
         assertTrue(resourceMatcher.isDateMatch(new DateParam(ParamPrefixEnum.EQUAL, d), d));
@@ -790,7 +790,7 @@ class ResourceMatcherTest {
         var r5 = new org.hl7.fhir.r5.model.Period()
                 .setStartElement(new org.hl7.fhir.r5.model.DateTimeType("2026-01-01"))
                 .setEndElement(new org.hl7.fhir.r5.model.DateTimeType("2026-12-31"));
-        var search = new DateParam("ge2026-12-31T10:00:00Z");
+        var search = new DateParam("ge2026-12-31T10:00:00");
         // The date-only end covers all of Dec 31.
         assertTrue(new ResourceMatcherDSTU3().isMatchDate(search, dstu3));
         assertTrue(new ResourceMatcherR5().isMatchDate(search, r5));

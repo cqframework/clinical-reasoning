@@ -39,19 +39,24 @@ public class ObservationResolver {
             String linkId,
             IBaseReference subject,
             Map<String, List<IBaseCoding>> questionnaireCodeMap,
-            IBaseExtension<?, ?> categoryExt) {
+            List<IBaseExtension<?, ?>> categoryExts) {
         var fhirVersion = request.getFhirVersion();
         var questionnaireResponseAdapter = request.getQuestionnaireResponseAdapter();
         var authoredDate = (questionnaireResponseAdapter.hasAuthored()
                         ? questionnaireResponseAdapter.getAuthored().toInstant()
                         : Instant.now())
                 .toString();
-        var category = (ICompositeType) (categoryExt == null
-                        ? request.getAdapterFactory()
-                                .createCodeableConcept(newCodeableConcept(request))
-                                .addCoding(Constants.SDC_OBSERVATION_CATEGORY, Constants.SDC_CATEGORY_SURVEY, null)
-                        : request.getAdapterFactory().createCodeableConcept(categoryExt.getValue()))
-                .get();
+        var categories = new ArrayList<ICompositeType>();
+        if (categoryExts == null || categoryExts.isEmpty()) {
+            categories.add((ICompositeType) request.getAdapterFactory()
+                    .createCodeableConcept(newCodeableConcept(request))
+                    .addCoding(Constants.SDC_OBSERVATION_CATEGORY, Constants.SDC_CATEGORY_SURVEY, null)
+                    .get());
+        } else {
+            categoryExts.forEach(categoryExt -> categories.add((ICompositeType) request.getAdapterFactory()
+                    .createCodeableConcept(categoryExt.getValue())
+                    .get()));
+        }
         var code = (ICompositeType) request.getAdapterFactory()
                 .createCodeableConcept(newCodeableConcept(request))
                 .setCoding(new ArrayList<>(questionnaireCodeMap.get(linkId)))
@@ -63,7 +68,7 @@ public class ObservationResolver {
                 .setDerivedFrom(singletonList(
                         referenceTypeForVersion(fhirVersion, (IAnyResource) questionnaireResponseAdapter.get())))
                 .setStatus("final")
-                .setCategory(singletonList(category))
+                .setCategory(categories)
                 .setCode(code)
                 .setSubject(subject)
                 .setEncounter(questionnaireResponseAdapter.getEncounter())

@@ -128,12 +128,67 @@ mkdocs serve  # Browse at http://127.0.0.1:8000/
 - **Signing**: GPG signing required for releases (only when version is not SNAPSHOT)
 - **BOM**: `cqf-fhir-bom` provides dependency management for all published modules
 
+## Code for humans
+
+The [Coding Values](ARCHITECTURE.md#coding-values) say how to design. These rules are about how the code reads:
+
+- Write the cases the way you would say them. "For an individual report, score each subject. Otherwise, score them all together" is an `if` with two branches. Do not reshape data so that two cases fit one path.
+- Ask a question once. If the same condition is checked twice in a function, split the function at that condition.
+- Share the work, not the control flow. When two branches do the same thing, move that into a function that both call. Look for an existing one first.
+- One step per line. Name an intermediate result if the line would otherwise evaluate, convert and pass on.
+- Consider private extension functions where they avoid deeply nested calls. `measures.totalsFor(subjects).scored()` reads in the order that it happens, unlike `score(totals(subjects, measures))`. Give them names from the domain: `add` on a list of totals looks like it adds to the list.
+- Name things by their role. A callback is a `consumer`, not `scored`. A reader should not have to look up a type to know what an argument is for.
+- Treat an explaining comment as a warning. If it says what the code does, rewrite the code. Keep comments that say why, such as a constraint or an order that matters.
+- Prefer the plain construct. Use a sequence, a scope function or a generic helper only if the code is easier to explain with it. Add a type if it removes a check, a `!!` or a placeholder value.
+- Before finishing, have a sub-agent with only the changed file explain each main function in a sentence or two. Rewrite what it gets wrong, or can only explain by tracing values.
+
+For example, this puts a single subject in a list so that both kinds of report fit one loop. The reader has to undo that, and the condition is still checked twice:
+
+```kotlin
+// An individual report is about a cohort of one
+val cohorts =
+    if (evalType.isIndividual) subjects.asSequence().map(::listOf) else sequenceOf(subjects)
+for (cohort in cohorts) {
+    val totals = measures.map(::MeasureTotals)
+    for (subject in cohort) {
+        totals.add(evaluateSubject(subject, measures))
+    }
+    scored.accept(if (evalType.isIndividual) cohort.single() else null, score(totals))
+}
+```
+
+This says the same as two cases. The inner loop is now the extension function `totalsFor`, which other callers use too:
+
+```kotlin
+if (evalType.isIndividual) {
+    for (subject in subjects) {
+        val scores = measures.totalsFor(listOf(subject)).scored()
+        consumer.accept(subject, scores)
+    }
+} else {
+    val scores = measures.totalsFor(subjects).scored()
+    consumer.accept(null, scores)
+}
+```
+
 ## Documentation
 
 - Main documentation site: www.cqframework.org/clinical-reasoning
 - Documentation source: docs/src/doc (MkDocs Material)
 - API documentation: Generated via Javadoc task
 - Key docs: operations.md, developer-guide.md, cql.md
+
+### Docs for humans
+
+- Name the reader and what they need to do before drafting.
+- Start with what this is, why it exists, and one diagram. Use more diagrams later in the doc where they help.
+- One document type per file: tutorial, how-to, reference, or explanation.
+- Use Simple Technical English: short sentences, one idea each.
+- Use names from the code. Define any other term on first use.
+- Do not drop facts, limits, or caveats to be shorter.
+- Cite file:line for claims about behavior. Mark inferences.
+- Put agent-only implementation detail in a separate section or file.
+- Before finishing, have a sub-agent with only this doc answer 5 likely reader questions. Fix what it gets wrong.
 
 ## Related Projects
 

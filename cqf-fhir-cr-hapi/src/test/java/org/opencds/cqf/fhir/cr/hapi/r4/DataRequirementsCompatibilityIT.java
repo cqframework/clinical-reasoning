@@ -186,9 +186,18 @@ class DataRequirementsCompatibilityIT extends BaseCrR4TestServer {
                 return;
             }
             assertTrue(Files.exists(file), "No baseline recorded for " + name);
-            assertEquals(Files.readString(file, StandardCharsets.UTF_8), actual, "Response changed for " + name);
+            // A Windows checkout may have converted the baseline to CRLF line endings
+            assertEquals(
+                    normalizeLineEndings(Files.readString(file, StandardCharsets.UTF_8)),
+                    normalizeLineEndings(actual),
+                    "Response changed for " + name);
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
+    }
+
+    private static String normalizeLineEndings(String text) {
+        // Raw carriage returns never occur in the encoded JSON itself (they would be escaped)
+        return text.replace("\r", "").stripTrailing();
     }
 }

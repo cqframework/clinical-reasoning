@@ -2,6 +2,7 @@ package org.opencds.cqf.fhir.cr.hapi.config.r4;
 
 import ca.uhn.fhir.context.FhirContext;
 import ca.uhn.fhir.context.FhirVersionEnum;
+import ca.uhn.fhir.rest.api.server.IRepositoryFactory;
 import ca.uhn.fhir.rest.server.RestfulServer;
 import java.util.Arrays;
 import java.util.Map;
@@ -14,6 +15,7 @@ import org.opencds.cqf.fhir.cr.hapi.common.IValueSetProcessorFactory;
 import org.opencds.cqf.fhir.cr.hapi.config.CrProcessorConfig;
 import org.opencds.cqf.fhir.cr.hapi.config.ProviderLoader;
 import org.opencds.cqf.fhir.cr.hapi.config.ProviderSelector;
+import org.opencds.cqf.fhir.cr.hapi.r4.crmi.DataRequirementsSystemProvider;
 import org.opencds.cqf.fhir.cr.hapi.r4.graphdefinition.GraphDefinitionDataRequirementsProvider;
 import org.opencds.cqf.fhir.cr.hapi.r4.implementationguide.ImplementationGuideDataRequirements;
 import org.opencds.cqf.fhir.cr.hapi.r4.library.LibraryDataRequirementsProvider;
@@ -63,6 +65,26 @@ public class DataRequirementsOperationConfig {
         return new ImplementationGuideDataRequirements(implementationGuideProcessorFactory);
     }
 
+    /** System-level {@code [base]/$data-requirements} (CRMI 3.0.0). */
+    @Bean
+    DataRequirementsSystemProvider r4DataRequirementsSystemProvider(
+            IRepositoryFactory repositoryFactory,
+            ILibraryProcessorFactory libraryProcessorFactory,
+            IPlanDefinitionProcessorFactory planDefinitionProcessorFactory,
+            IQuestionnaireProcessorFactory questionnaireFactory,
+            IValueSetProcessorFactory valueSetFactory,
+            IGraphDefinitionProcessorFactory graphDefinitionProcessorFactory,
+            IImplementationGuideProcessorFactory implementationGuideProcessorFactory) {
+        return new DataRequirementsSystemProvider(
+                repositoryFactory,
+                libraryProcessorFactory,
+                planDefinitionProcessorFactory,
+                questionnaireFactory,
+                valueSetFactory,
+                graphDefinitionProcessorFactory,
+                implementationGuideProcessorFactory);
+    }
+
     @Bean(name = "dataRequirementsOperationLoader")
     public ProviderLoader dataRequirementsOperationLoader(
             ApplicationContext applicationContext, FhirContext fhirContext, RestfulServer restfulServer) {
@@ -76,7 +98,8 @@ public class DataRequirementsOperationConfig {
                                 QuestionnaireDataRequirementsProvider.class,
                                 ValueSetDataRequirementsProvider.class,
                                 GraphDefinitionDataRequirementsProvider.class,
-                                ImplementationGuideDataRequirements.class)));
+                                ImplementationGuideDataRequirements.class,
+                                DataRequirementsSystemProvider.class)));
 
         return new ProviderLoader(restfulServer, applicationContext, selector);
     }

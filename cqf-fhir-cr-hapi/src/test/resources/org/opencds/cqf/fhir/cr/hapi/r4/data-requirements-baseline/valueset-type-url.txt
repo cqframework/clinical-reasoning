@@ -1,0 +1,16 @@
+{
+  "resourceType": "Library",
+  "name": "EffectiveDataRequirements",
+  "status": "draft",
+  "type": {
+    "coding": [ {
+      "system": "http://hl7.org/fhir/ValueSet/library-type",
+      "code": "module-definition"
+    } ]
+  },
+  "relatedArtifact": [ {
+    "type": "depends-on",
+    "display": "ValueSet Home Based Testing Sleep Studies Codes",
+    "resource": "http://example.org/sdh/dtr/aslp/ValueSet/aslp-a1-de2"
+  } ]
+}

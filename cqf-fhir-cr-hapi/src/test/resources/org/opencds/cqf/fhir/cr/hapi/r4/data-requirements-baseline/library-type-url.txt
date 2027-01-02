@@ -1,0 +1,168 @@
+{
+  "resourceType": "Library",
+  "name": "EffectiveDataRequirements",
+  "status": "draft",
+  "type": {
+    "coding": [ {
+      "system": "http://hl7.org/fhir/ValueSet/library-type",
+      "code": "module-definition"
+    } ]
+  },
+  "relatedArtifact": [ {
+    "type": "depends-on",
+    "display": "FHIR model information",
+    "resource": "http://fhir.org/guides/cqf/common/Library/FHIR-ModelInfo|4.0.1"
+  }, {
+    "type": "depends-on",
+    "display": "Code system ASLP Codes",
+    "resource": "http://example.org/sdh/dtr/aslp/CodeSystem/aslp-codes"
+  }, {
+    "type": "depends-on",
+    "display": "Code system ConditionVerificationStatusCodes",
+    "resource": "http://terminology.hl7.org/CodeSystem/condition-ver-status"
+  }, {
+    "type": "depends-on",
+    "display": "Value set Diagnosis of Obstructive Sleep Apnea Codes",
+    "resource": "http://example.org/sdh/dtr/aslp/ValueSet/aslp-a1-de17"
+  }, {
+    "type": "depends-on",
+    "display": "Value set Active Condition",
+    "resource": "http://fhir.org/guides/cqf/common/ValueSet/active-condition"
+  }, {
+    "type": "depends-on",
+    "display": "Library ASLPConcepts, 1.0.000",
+    "resource": "http://example.org/sdh/dtr/aslp/Library/ASLPConcepts|1.0.000"
+  }, {
+    "type": "depends-on",
+    "display": "ValueSet Facility Based Testing Sleep Studies Codes",
+    "resource": "http://example.org/sdh/dtr/aslp/ValueSet/aslp-a1-de9"
+  }, {
+    "type": "depends-on",
+    "display": "Library FHIRHelpers, 4.1.000",
+    "resource": "http://example.org/sdh/dtr/aslp/Library/FHIRHelpers|4.1.000"
+  }, {
+    "type": "depends-on",
+    "display": "Library SDHCommon",
+    "resource": "http://example.org/sdh/dtr/aslp/Library/SDHCommon"
+  }, {
+    "type": "depends-on",
+    "display": "ValueSet CQF Active Condition, 4.0.1",
+    "resource": "http://fhir.org/guides/cqf/common/ValueSet/active-condition|4.0.1"
+  }, {
+    "type": "depends-on",
+    "display": "ValueSet Home Based Testing Sleep Studies Codes",
+    "resource": "http://example.org/sdh/dtr/aslp/ValueSet/aslp-a1-de2"
+  }, {
+    "type": "depends-on",
+    "display": "Library ASLPDataElements",
+    "resource": "http://example.org/sdh/dtr/aslp/Library/ASLPDataElements"
+  }, {
+    "type": "depends-on",
+    "display": "ValueSet Sleep Study Codes Grouper",
+    "resource": "http://example.org/sdh/dtr/aslp/ValueSet/aslp-a1-de1-codes-grouper"
+  }, {
+    "type": "depends-on",
+    "display": "Library FHIRCommon, 1.1.000",
+    "resource": "http://example.org/sdh/dtr/aslp/Library/FHIRCommon|1.1.000"
+  } ],
+  "dataRequirement": [ {
+    "type": "Patient",
+    "profile": [ "http://hl7.org/fhir/StructureDefinition/Patient" ]
+  }, {
+    "type": "Observation",
+    "profile": [ "http://hl7.org/fhir/StructureDefinition/Observation" ],
+    "mustSupport": [ "code", "status" ],
+    "codeFilter": [ {
+      "path": "code",
+      "code": [ {
+        "system": "http://example.org/sdh/dtr/aslp/CodeSystem/aslp-codes",
+        "code": "ASLP.A1.DE22",
+        "display": "BMI"
+      } ]
+    } ]
+  }, {
+    "type": "Condition",
+    "profile": [ "http://hl7.org/fhir/StructureDefinition/Condition" ],
+    "mustSupport": [ "code", "clinicalStatus", "verificationStatus" ],
+    "codeFilter": [ {
+      "path": "code",
+      "valueSet": "http://example.org/sdh/dtr/aslp/ValueSet/aslp-a1-de17"
+    } ]
+  }, {
+    "type": "Observation",
+    "profile": [ "http://hl7.org/fhir/StructureDefinition/Observation" ],
+    "mustSupport": [ "code", "status" ],
+    "codeFilter": [ {
+      "path": "code",
+      "code": [ {
+        "system": "http://example.org/sdh/dtr/aslp/CodeSystem/aslp-codes",
+        "code": "ASLP.A1.DE20",
+        "display": "Body height"
+      } ]
+    } ]
+  }, {
+    "type": "Condition",
+    "profile": [ "http://hl7.org/fhir/StructureDefinition/Condition" ],
+    "mustSupport": [ "code", "clinicalStatus", "verificationStatus" ],
+    "codeFilter": [ {
+      "path": "code",
+      "code": [ {
+        "system": "http://example.org/sdh/dtr/aslp/CodeSystem/aslp-codes",
+        "code": "ASLP.A1.DE19",
+        "display": "History of Diabetes"
+      } ]
+    } ]
+  }, {
+    "type": "Observation",
+    "profile": [ "http://hl7.org/fhir/StructureDefinition/Observation" ],
+    "mustSupport": [ "code", "status", "value" ],
+    "codeFilter": [ {
+      "path": "code",
+      "code": [ {
+        "system": "http://example.org/sdh/dtr/aslp/CodeSystem/aslp-codes",
+        "code": "ASLP.A1.DE19",
+        "display": "History of Diabetes"
+      } ]
+    } ]
+  }, {
+    "type": "Condition",
+    "profile": [ "http://hl7.org/fhir/StructureDefinition/Condition" ],
+    "mustSupport": [ "code", "clinicalStatus", "verificationStatus" ],
+    "codeFilter": [ {
+      "path": "code",
+      "code": [ {
+        "system": "http://example.org/sdh/dtr/aslp/CodeSystem/aslp-codes",
+        "code": "ASLP.A1.DE18",
+        "display": "History of Hypertension"
+      } ]
+    } ]
+  }, {
+    "type": "Observation",
+    "profile": [ "http://hl7.org/fhir/StructureDefinition/Observation" ],
+    "mustSupport": [ "code", "status" ],
+    "codeFilter": [ {
+      "path": "code",
+      "code": [ {
+        "system": "http://example.org/sdh/dtr/aslp/CodeSystem/aslp-codes",
+        "code": "ASLP.A1.DE23",
+        "display": "Neck Circumference"
+      } ]
+    } ]
+  }, {
+    "type": "ServiceRequest",
+    "profile": [ "http://hl7.org/fhir/StructureDefinition/ServiceRequest" ],
+    "mustSupport": [ "id" ]
+  }, {
+    "type": "Observation",
+    "profile": [ "http://hl7.org/fhir/StructureDefinition/Observation" ],
+    "mustSupport": [ "code", "status" ],
+    "codeFilter": [ {
+      "path": "code",
+      "code": [ {
+        "system": "http://example.org/sdh/dtr/aslp/CodeSystem/aslp-codes",
+        "code": "ASLP.A1.DE21",
+        "display": "Weight"
+      } ]
+    } ]
+  } ]
+}
